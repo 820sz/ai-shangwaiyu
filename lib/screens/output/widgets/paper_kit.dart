@@ -8,7 +8,7 @@
 /// 避免四个主题并行时互相改同一个全局文件。这里不引入新主题令牌,
 /// 所有颜色/字号/圆角全部来自 `V4Skin` / `AppFont` / `Gap` / `Radii`。
 ///
-/// 视觉纪律(与 docs/OUTPUT-REDESIGN-PLAN-2026-11-06.md §四 一致):
+/// 视觉纪律(与 docs/04-2026-11下_四主题整改与真机修复/前端/输出/四阶练习/OUTPUT-REDESIGN-PLAN-2026-11-06.md §四 一致):
 /// - 底色 `skin.pageBg`;面 `skin.surface`;细边 `skin.hairline` 1px;
 /// - 主色 `skin.accent` 只给:编号、选中胶囊、主按钮;
 /// - **不用阴影与渐变**(入口头图除外),层级靠细线/留白/字阶建立;

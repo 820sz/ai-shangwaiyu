@@ -371,7 +371,7 @@ class DatabaseService {
   //
   // 为什么新开四张表,而不是复用旧的 exercises / drill_logs:
   // - 旧 `exercises` 的结构是"一次练习 = 一批句子 + 一份总分",且 article_id 绑死文章,
-  //   承载不了"逐题 rubric / 能力标签 / 分档 / 依据"(见 docs/research/output-and-tutor.md §1.6);
+  //   承载不了"逐题 rubric / 能力标签 / 分档 / 依据"(见 docs/03-2026-11上_前端升级与视觉/前端/输出/四阶练习/output-and-tutor.md §1.6);
   // - 旧 `drill_logs` 只有对错计数,没有逐题作答、没有维度分、没有用时;
   // - 新结构按"题组(set)→ 题目(item)→ 作答(attempt)"三层拆开:出题器只写
   //   set/items,评分层只读 rubrics,统计层只读 attempts —— 三块可以各自演进。
@@ -4097,7 +4097,7 @@ class DatabaseService {
 
   /// 完成率/按时统计(复盘页与周报的"任务"块)。
   ///
-  /// ## 口径(按 docs/research/output-and-tutor.md §2.4.4 锁死)
+  /// ## 口径(按 docs/03-2026-11上_前端升级与视觉/前端/输出/四阶练习/output-and-tutor.md §2.4.4 锁死)
   /// - `completionRate = done / (done + skipped + expired)`;
   /// - **expired 进分母**:过期=没按时完成,是"计划不合身"的证据,不能从
   ///   分母里抹掉(否则跳过/过期越多完成率越高,复盘就失真);

@@ -28,7 +28,7 @@ String briefOneLine(String text, {int maxChars = 30}) {
 /// 全局皮肤这一轮由 Lead 管,这里只放**本板块私有**的暖纸白令牌与排版件,
 /// 不注册 ThemeExtension、不影响其他屏幕(读取 [Theme.brightness] 派生深色版)。
 ///
-/// 语言要点(见 `docs/ASSISTANT-MINE-REDESIGN-2026-11-06.md` §2.2):
+/// 语言要点(见 `docs/04-2026-11下_四主题整改与真机修复/前端/助理/ASSISTANT-MINE-REDESIGN-2026-11-06.md` §2.2):
 /// 暖纸白底 + 砖红唯一强调 + 墨绿判断句 + 40px 日期刊头 + 时间线 + 引文 + 大圆角(26)。
 class BriefTheme {
   const BriefTheme({

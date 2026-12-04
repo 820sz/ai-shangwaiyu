@@ -46,7 +46,7 @@ import 'widgets/material_topic_card.dart';
 /// ## v2.8 为什么重排(用户第 6(2) 条)
 /// 用户原话:**"你做的所有功能的展示逻辑都非常单一枯燥,没有任何想用的欲望。
 /// 整个软件全是字唉。"** 并附了参考软件(扇贝阅读)的两张截屏。
-/// 调研(见 `docs/SPEC-material-discovery-2026-10-01.md`)结论 + 本机实测:
+/// 调研(见 `docs/02-2026-10_材料与外刊/前端/材料/材料中心/SPEC-material-discovery-2026-10-01.md`)结论 + 本机实测:
 /// - 参考软件的结构是「大图卡片 + 分类 tab + 图文列表 + Lv 徽标 + 开始阅读」;
 /// - 公开图源里 Wikipedia/Openverse/Gutendex/Open Library **全部不可达**,
 ///   只有 Gutenberg 封面 / RSS 的 media:content 可用 →

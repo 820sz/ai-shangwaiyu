@@ -8,7 +8,7 @@ import 'reader_progress.dart';
 ///
 /// **零常驻按钮**是 C 方案的核心承诺之一:旧 `ReaderActionBar` 是一条单行
 /// Row 里塞 6 个控件(模型 / 翻译 / 丰富形式 / 收词 / 追问 / 更多,见
-/// `docs/READER-REDESIGN-OPTIONS-2026-11-06.md` §1.1),把屏高 22% 吃掉了还
+/// `docs/04-2026-11下_四主题整改与真机修复/前端/阅读器/READER-REDESIGN-OPTIONS-2026-11-06.md` §1.1),把屏高 22% 吃掉了还
 /// 三套控件语言混用。现在底部只剩三样东西:
 ///
 /// ```

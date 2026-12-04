@@ -18,7 +18,7 @@
 /// - [parseScoringResult] 把模型返回的 JSON 解析成 [ScoredOutput],全程容错,
 ///   **解析失败返回 null,绝不抛异常**(不能因为模型多说一句话就把批改页打崩)。
 ///
-/// 数据库对应(docs/research/output-and-tutor.md:192):
+/// 数据库对应(docs/03-2026-11上_前端升级与视觉/前端/输出/四阶练习/output-and-tutor.md:192):
 /// `rubrics(id, type, scoring_mode, dimensions_json, bands_json, prompt_template)`
 library;
 

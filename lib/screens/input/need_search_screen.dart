@@ -973,9 +973,7 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
       );
       final rewriter = MaterialAiRewriter();
       var outcome = await rewriter.generate(request);
-      final minWords = options.wordLimit != null
-          ? (options.wordLimit! * 0.75).round()
-          : 300;
+      final minWords = aiRewriteRetryMinWords(options.wordLimit);
       if (outcome.ok && outcome.material!.wordCount < minWords) {
         final retry = await rewriter.generate(request);
         if (retry.ok) outcome = retry;

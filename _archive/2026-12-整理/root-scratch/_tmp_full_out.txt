@@ -1,0 +1,133 @@
+Resolving dependencies...
+Downloading packages...
+  archive 4.0.9 (4.3.0 available)
+  audio_session 0.1.25 (0.2.4 available)
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.1.0 available)
+  cross_file 0.3.5+4 (0.3.5+5 available)
+  dio 5.10.0 (5.11.1 available)
+  dio_web_adapter 2.2.0 (2.2.2 available)
+  equatable 2.1.0 (3.0.0 available)
+  file_selector_linux 0.9.4 (0.9.4+1 available)
+  file_selector_macos 0.9.5 (0.9.5+1 available)
+  file_selector_windows 0.9.3+5 (0.9.3+6 available)
+  fl_chart 0.69.2 (1.2.0 available)
+  flutter_markdown 0.7.7+1 (discontinued replaced by flutter_markdown_plus)
+  hooks 2.0.2 (2.2.0 available)
+  image 4.9.1 (4.10.1 available)
+  image_picker_android 0.8.13+19 (0.8.13+23 available)
+  image_picker_ios 0.8.13+6 (0.8.13+7 available)
+  intl 0.19.0 (0.20.3 available)
+  jni 1.0.0 (1.0.3 available)
+  jni_flutter 1.0.1 (1.0.3 available)
+  just_audio 0.9.46 (0.10.6 available)
+  matcher 0.12.19 (0.12.20 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.0 (1.19.0 available)
+  mime 2.0.0 (2.1.0 available)
+  native_toolchain_c 0.19.2 (0.19.5 available)
+  objective_c 9.4.1 (9.6.1 available)
+  package_config 2.2.0 (3.0.0 available)
+  package_info_plus 8.3.1 (10.2.1 available)
+  package_info_plus_platform_interface 3.2.1 (4.1.0 available)
+  platform 3.1.6 (3.2.0 available)
+  posix 6.5.0 (6.5.2 available)
+  pub_semver 2.2.0 (2.2.1 available)
+  record_use 0.6.0 (1.1.1 available)
+  sqflite 2.4.3 (2.4.4 available)
+  sqflite_android 2.4.3 (2.4.4 available)
+  sqflite_common 2.5.11 (2.5.13 available)
+  sqflite_darwin 2.4.3+1 (2.4.4 available)
+  sqflite_platform_interface 2.4.1 (2.4.2 available)
+  sqlite3 3.5.2 (3.6.0 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  synchronized 3.4.1 (3.4.2 available)
+  table_calendar 3.1.3 (3.2.1 available)
+  test_api 0.7.11 (0.7.14 available)
+  vector_math 2.2.0 (2.4.3 available)
+  vm_service 15.2.0 (15.3.0 available)
+  win32 5.15.0 (6.4.0 available)
+  yaml 3.1.3 (3.1.4 available)
+Got dependencies!
+1 package is discontinued.
+47 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
++26: D:/readflow/test/db_migration_v11_test.dart: 从 v10 旧库升级:表补齐、旧词初始化复习状态、due 不是"永不到期"
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such column: source_book, SQL logic error (code 1)
+  Causing statement (at position 56): CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book), parameters: }) DatabaseException(SqliteException(1): while executing, no such column: source_book, SQL logic error (code 1)
+  Causing statement (at position 56): CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.exercises, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.exercises, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.articles, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.articles, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_bookmark_created ON bookmarks(created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.bookmarks, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_bookmark_created ON bookmarks(created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.bookmarks, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_bookmark_created ON bookmarks(created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_bookmark_created ON bookmarks(created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_writing_log_created ON writing_logs(created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.writing_logs, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_writing_log_created ON writing_logs(created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.writing_logs, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_writing_log_created ON writing_logs(created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_writing_log_created ON writing_logs(created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_recommend_category ON recommendations(category, created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.recommendations, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_recommend_category ON recommendations(category, created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.recommendations, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_recommend_category ON recommendations(category, created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_recommend_category ON recommendations(category, created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow 复习状态初始化: 3 个词
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such column: source_book, SQL logic error (code 1)
+  Causing statement (at position 56): CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book), parameters: }) DatabaseException(SqliteException(1): while executing, no such column: source_book, SQL logic error (code 1)
+  Causing statement (at position 56): CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_vocab_book ON vocabulary(source_book)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.exercises, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.exercises, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_exercise_article ON exercises(article_id, created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow create index failed (CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC)): SqfliteFfiException(sqlite_error: 1, , SqliteException(1): while executing, no such table: main.articles, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC), parameters: }) DatabaseException(SqliteException(1): while executing, no such table: main.articles, SQL logic error (code 1)
+  Causing statement: CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC), parameters: ) sql 'CREATE INDEX IF NOT EXISTS idx_article_created ON articles(created_at DESC)' {details: {database: {path: C:\Users\xi283\AppData\Local\Temp\rf_db_migration_test38de97a2\readflow.db, id: 3, readOnly: false, singleInstance: true}}}
+ReadFlow DB 自检补建: vocabulary.part_of_speech, vocabulary.grammar_note, daily_log, bookmarks, writing_logs, recommendations
++27: D:/readflow/test/db_migration_v11_test.dart: 重复打开不会重复初始化(迁移幂等)
+ReadFlow 复习状态初始化: 1 个词
++28: D:/readflow/test/db_v2_queries_test.dart: upsertMaterial:(source, source_id) 去重、元数据更新、chunks 按序读回
+ReadFlow upsertMaterial 参数不合法(kind/source/title 不能为空)
+ReadFlow upsertMaterial 参数不合法(kind/source/title 不能为空)
++43: D:/readflow/test/db_v2_queries_test.dart: bumpErrorTag:累加 + evidence 覆盖;getErrorTags 过滤;fixed 后离开 active
+ReadFlow setErrorTagStatus 非法状态(已忽略): weird
++58: D:/readflow/test/db_v2_queries_test.dart: 坏数据/坏 JSON:解析失败给 null,不抛异常
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 2)
+{坏
+ ^
+
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 1)
+not json
+^
+
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 2)
+{{
+ ^
+
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 1)
+x{
+^
+
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 1)
+x{
+^
+
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 2)
+{坏
+ ^
+
+ReadFlow JSON 解析失败(已忽略该字段): FormatException: Unexpected character (at character 1)
+not json
+^
+
++67: D:/readflow/test/doubao_parse_test.dart: parseResponse — 圈画模式(marked) 非法 JSON → FormatException
+ReadFlow parseResponse failed (7 chars): 这不是JSON
++94: D:/readflow/test/export_service_test.dart: 完整备份 JSON 缺字段/坏行被跳过,好行照常导入(不能一条坏数据毁一份备份)
+ReadFlow: bad date in DB, using epoch
++463 ~1: D:/readflow/test/v19_fixes_test.dart: SSE 解析(P1-2:中文跨包 / CRLF / 多行 data / 上限) 全是无法解析的帧 → 抛出可诊断错误(不再静默 0 输出)
+ReadFlow SSE frame parse failed: FormatException: Unexpected character (at character 1)
+not-json
+^
+
++473 ~1: D:/readflow/test/v19_fixes_test.dart: 识别结果解析(P2-15/A14:围栏与夹带说明文字) 解析失败时异常不携带全文(只报长度)
+ReadFlow parseResponse failed (450 chars): 这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 JSON，这不是 …
++575 ~1: 1 skipped test.
++575 ~1: All other tests passed!

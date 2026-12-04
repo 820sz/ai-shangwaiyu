@@ -649,6 +649,15 @@ Future<AiRewriteMeasurement?> defaultMaterialAiRewriteMeasurer(
   }
 }
 
+/// 覆盖优先：AI 改写字数明显不足时是否值得重试一次（阈值口径）。
+///
+/// free_search / need_search 两处都要用，之前各写了一份 `0.75 / 300`；
+/// 收成一处的出处，避免以后一边改了一边忘。
+int aiRewriteRetryMinWords(int? wordLimit) {
+  if (wordLimit != null && wordLimit > 0) return (wordLimit * 0.75).round();
+  return 300;
+}
+
 /// AI 改写执行者:提示词 → 模型 → 解析 → 本地量难度。
 ///
 /// 失败不抛:返回 [AiRewriteOutcome.failure] 的人话原因,界面直接展示。

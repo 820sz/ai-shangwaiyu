@@ -1,0 +1,2 @@
+Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
+24 issues found. (ran in 47.1s)

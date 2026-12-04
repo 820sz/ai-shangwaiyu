@@ -1,6 +1,6 @@
 /// 输出板块视觉 A 实施 · 逐屏真实渲染(8 屏)。
 ///
-/// 与 `docs/OUTPUT-IMPLEMENT.md` 对照表配套:每个必须交付的屏各出一张 PNG,
+/// 与 `docs/04-2026-11下_四主题整改与真机修复/前端/输出/四阶练习/OUTPUT-IMPLEMENT.md` 对照表配套:每个必须交付的屏各出一张 PNG,
 /// 390×844 @3x(真字体 + 真图标),用**生产组件 + 假数据**渲染,
 /// 不画示意图 —— 渲染出来的就是用户会看到的版面。
 ///
@@ -605,7 +605,7 @@ void main() {
   });
 }
 
-// 供 `docs/OUTPUT-IMPLEMENT.md` 对照表引用的渲染清单(避免文档里手抄文件名)
+// 供 `docs/04-2026-11下_四主题整改与真机修复/前端/输出/四阶练习/OUTPUT-IMPLEMENT.md` 对照表引用的渲染清单(避免文档里手抄文件名)
 const List<String> outputImplRenderFiles = <String>[
   'output-impl-home.png',
   'output-impl-practice-center.png',

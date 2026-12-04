@@ -41,7 +41,7 @@ import 'package:readflow/services/tutor_snapshot.dart';
 /// 助理 / 我的 两板块 v5 实施的**逐屏真实渲染 + 交互测试**。
 ///
 /// 为什么要真渲:用户验收口径是"不是一张代表图,而是每个屏都渲染出来自检"
-/// (`docs/IMPLEMENT-PLAN-2026-11-06.md` §0.2)。这里用真的屏幕组件 +
+/// (`docs/04-2026-11下_四主题整改与真机修复/工程/计划与交接/IMPLEMENT-PLAN-2026-11-06.md` §0.2)。这里用真的屏幕组件 +
 /// 真的数据库(sqflite ffi)+ 真的 Hive + 真的中文字体渲染,和装到手机上的
 /// 观感一致;唯一不同的是数据是播种的(不联网)。
 ///
@@ -390,7 +390,7 @@ void main() {
     if (_tmp != null && _tmp!.existsSync()) _tmp!.deleteSync(recursive: true);
   });
 
-  // ── 逐屏渲染(命名与 docs/ASSISTANT-MINE-IMPLEMENT.md 对照表一一对应)──
+  // ── 逐屏渲染(命名与 docs/04-2026-11下_四主题整改与真机修复/前端/助理/ASSISTANT-MINE-IMPLEMENT.md 对照表一一对应)──
   testWidgets('render 助理首页(B 每日简报)', (WidgetTester tester) async {
     await _render(
       tester,

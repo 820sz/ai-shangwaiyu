@@ -908,9 +908,7 @@ class _FreeSearchScreenState extends State<FreeSearchScreen> {
     final usedThinking = rewriter.thinkingLabel;
     var outcome = await rewriter.generate(request);
     // 覆盖优先：篇幅明显不够时重试一次（同一请求，模型通常会写得更完整）
-    final minWords = options.wordLimit != null
-        ? (options.wordLimit! * 0.75).round()
-        : 300;
+    final minWords = aiRewriteRetryMinWords(options.wordLimit);
     if (outcome.ok && outcome.material!.wordCount < minWords) {
       final retry = await rewriter.generate(request);
       if (retry.ok) outcome = retry;
