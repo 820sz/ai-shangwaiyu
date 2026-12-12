@@ -652,7 +652,9 @@ class _WeekBars extends StatelessWidget {
         ),
         const SizedBox(height: RfGap.xs),
         SizedBox(
-          height: 40,
+          // 40 会 overflow（柱 24 + 间距 2 + 星期字 17 ≈ 43）——
+          // 改成 48 留出行高余量，系统字号放大到 1.2× 也不炸。
+          height: 48,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.end,
