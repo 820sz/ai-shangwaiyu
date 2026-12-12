@@ -17,8 +17,10 @@ import 'package:just_audio/just_audio.dart' show PlayerState, ProcessingState;
 import '../../../config/v4_theme.dart';
 import '../../../services/audio_service.dart';
 import '../../../services/listening/listening_catalog.dart';
+import '../../../services/listening/listening_exercise.dart';
 import '../../../services/listening/listening_store.dart';
 import '../../../widgets/rf/rf.dart';
+import 'listening_exercise_screen.dart';
 
 class ListeningPlayerScreen extends StatefulWidget {
   const ListeningPlayerScreen({
@@ -262,12 +264,27 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     ),
                   ),
                   const SizedBox(height: RfGap.md),
-                  RfNotice(
-                    text: _loading
-                        ? '正在缓冲音频…网络不好时多等几秒,或换一个源。'
-                        : '理解题 / 听写 / 跟读还没接上(下一步做)；现在先把这一集听完，进度会自动记住。',
-                    icon: Icons.info_outline_rounded,
-                  ),
+                  if (_loading)
+                    const RfNotice(
+                      text: '正在缓冲音频…网络不好时多等几秒,或换一个源。',
+                      icon: Icons.info_outline_rounded,
+                    )
+                  else if (ListeningExercise.canMakeQuiz(widget.episode)) ...<Widget>[
+                    RfPrimaryButton(
+                      label: '做理解题',
+                      icon: Icons.quiz_outlined,
+                      onPressed: _openExercise,
+                    ),
+                    const SizedBox(height: RfGap.xs),
+                    const RfNotice(
+                      icon: Icons.info_outline_rounded,
+                      text: '题目按节目简介出（拿不到逐字稿，也不转写版权音频）；听写 / 跟读下一步接上。',
+                    ),
+                  ] else
+                    const RfNotice(
+                      icon: Icons.info_outline_rounded,
+                      text: '这一集简介太短，做不了理解题；听写 / 跟读下一步接上。',
+                    ),
                   if ((widget.episode.summary).isNotEmpty) ...<Widget>[
                     const RfSectionTitle(index: '01', title: '这一集讲什么'),
                     RfCard(
@@ -346,5 +363,18 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   Future<void> _toggleSaved() async {
     final bool now = await ListeningStore.toggleSaved(widget.episode);
     if (mounted) setState(() => _saved = now);
+  }
+
+  void _openExercise() {
+    // 做题时先暂停，免得"边听边答"变成听写（那是下一步的功能）
+    _audio.pause().catchError((_) {});
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ListeningExerciseScreen(
+          episode: widget.episode,
+          sourceLabel: widget.sourceLabel,
+        ),
+      ),
+    );
   }
 }
