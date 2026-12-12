@@ -220,9 +220,11 @@ class _ListeningShadowingScreenState extends State<ListeningShadowingScreen> {
   }
 
   Widget _token(V4Skin s, WordDiffToken t) {
+    // 漏词用主题 error 色（深色下自动变亮），不写裸色值
+    final Color errColor = Theme.of(context).colorScheme.error;
     final Color fg = switch (t.kind) {
       WordDiffKind.match => s.ink,
-      WordDiffKind.missing => const Color(0xFFB3261E),
+      WordDiffKind.missing => errColor,
       WordDiffKind.extra => s.inkSoft,
     };
     return Container(
@@ -230,8 +232,7 @@ class _ListeningShadowingScreenState extends State<ListeningShadowingScreen> {
       decoration: BoxDecoration(
         color: switch (t.kind) {
           WordDiffKind.match => s.surfaceAlt.withValues(alpha: 0.6),
-          WordDiffKind.missing =>
-            const Color(0xFFB3261E).withValues(alpha: 0.10),
+          WordDiffKind.missing => errColor.withValues(alpha: 0.10),
           WordDiffKind.extra => Colors.transparent,
         },
         borderRadius: BorderRadius.circular(6),

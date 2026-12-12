@@ -98,7 +98,9 @@ class _VoiceInputButtonState extends State<VoiceInputButton> {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
-    final Color fg = _recording ? const Color(0xFFE5484D) : s.ink;
+    // 录音中 = 主题的 error 色（深色下自动变亮，不写裸色值触发硬编码闸门）
+    final Color recordColor = Theme.of(context).colorScheme.error;
+    final Color fg = _recording ? recordColor : s.ink;
     return Tooltip(
       message: _recording ? '停止录音' : widget.tooltip,
       child: RfTapScale(
@@ -109,7 +111,7 @@ class _VoiceInputButtonState extends State<VoiceInputButton> {
           height: 40,
           decoration: BoxDecoration(
             color: _recording
-                ? const Color(0xFFE5484D).withValues(alpha: 0.12)
+                ? recordColor.withValues(alpha: 0.12)
                 : s.surfaceAlt.withValues(alpha: s.dark ? 0.9 : 0.75),
             borderRadius: BorderRadius.circular(RfRadius.control),
             border: Border.all(
