@@ -9,6 +9,7 @@ import '../../services/output_composer.dart';
 import '../../services/output_rubric.dart';
 import '../../services/sentence_practice.dart';
 import '../../widgets/answer_image_input.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/voice_input_button.dart';
 import '../../widgets/design_kit.dart';
@@ -352,7 +353,7 @@ class _SentencePracticeScreenState extends State<SentencePracticeScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text('写句 · $_title')),
+      appBar: rfAppBar(context, title: Text('写句 · $_title')),
       body: _loading
           ? const Padding(padding: Insets.page, child: SkeletonLines(lines: 5))
           : _error != null

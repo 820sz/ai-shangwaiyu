@@ -11,6 +11,7 @@ import '../../services/drill_planner.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/tts_service.dart';
 import '../../widgets/app_ui.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 
 /// 练习模式(v2.8 起;v2.9 重做)
@@ -657,7 +658,7 @@ class _DrillScreenState extends State<DrillScreen> {
         if (leave == true) navigator.pop();
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: rfAppBar(context, 
           title: Text(widget.mode.label),
           actions: [
             if (!_finished && _questions.isNotEmpty)

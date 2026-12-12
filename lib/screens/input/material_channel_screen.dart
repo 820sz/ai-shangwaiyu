@@ -20,6 +20,7 @@ import '../../services/material_source.dart';
 import '../../services/material_taxonomy.dart';
 import '../../services/original_search.dart';
 import '../../widgets/app_ui.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/confirm_destructive.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/material_result_list.dart';
@@ -1578,10 +1579,9 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
   @override
   Widget build(BuildContext context) {
     final skin = V4Skin.of(context);
-    return Scaffold(
-      backgroundColor: skin.pageBg,
-      appBar: V4JellyAppBar(
-        title: _shortTitle,
+    return RfPage(
+      scroll: false,
+              title: _shortTitle,
         actions: <Widget>[
           V4IconAction(
             icon: Icons.refresh_rounded,
@@ -1595,7 +1595,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
           ),
           const SizedBox(width: Gap.xs),
         ],
-        bottom: TabBar(
+        subHeader: TabBar(
           controller: _tab,
           labelColor: skin.ink,
           unselectedLabelColor: skin.inkSoft,
@@ -1611,7 +1611,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
             Tab(text: '我的'),
           ],
         ),
-      ),
+      
       body: _loading
           ? const Center(child: Text('正在打开频道…', style: TextStyle(fontSize: 12)))
           : Stack(

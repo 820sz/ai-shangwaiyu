@@ -8,6 +8,7 @@ import '../../services/cloze_practice.dart';
 import '../../services/database.dart';
 import '../../services/output_feedback.dart';
 import '../../widgets/app_ui.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/graphics/graphics.dart';
 
@@ -127,7 +128,7 @@ class _ClozePracticeScreenState extends State<ClozePracticeScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: rfAppBar(context, 
         title: const Text('语境选词填空'),
       ),
       body: _finished ? _buildSummary(theme, cs) : _buildQuestion(theme, cs),

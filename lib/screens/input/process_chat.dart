@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import 'package:provider/provider.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
@@ -1293,9 +1294,9 @@ class _ProcessChatScreenState extends State<ProcessChatScreen>
           if (mounted) Navigator.of(context).pop(result);
         }
       },
-      child: Scaffold(
-        appBar: V4JellyAppBar(
-          title: _appBarTitle,
+      child: RfPage(
+        scroll: false,
+                  title: _appBarTitle,
           actions: [
             // 暂存入口已移入返回确认弹窗的「暂时离开」——不再占用 AppBar
             if (_phase == _StreamPhase.results &&
@@ -1357,7 +1358,7 @@ class _ProcessChatScreenState extends State<ProcessChatScreen>
               ),
             ],
           ],
-        ),
+        
         body: Column(
           children: [
             // ── 主屏内容 ──

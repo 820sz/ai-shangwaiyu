@@ -8,6 +8,7 @@ import '../../services/database.dart';
 import '../../services/material_library.dart';
 import '../../services/material_source.dart';
 import '../../widgets/app_ui.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/confirm_destructive.dart';
 import '../../widgets/v4/v4_kit.dart';
 import 'material_reader_screen.dart';
@@ -290,10 +291,9 @@ class _MaterialLibraryScreenState extends State<MaterialLibraryScreen> {
     final hidden = _hiddenItems;
     return DefaultTabController(
       length: 3,
-      child: Scaffold(
-        backgroundColor: skin.pageBg,
-        appBar: V4JellyAppBar(
-          title: _selecting ? '已选 ${_selected.length} 篇' : '我的材料库',
+      child: RfPage(
+        scroll: false,
+                  title: _selecting ? '已选 ${_selected.length} 篇' : '我的材料库',
           actions: <Widget>[
             if (_selecting) ...<Widget>[
               V4IconAction(
@@ -313,7 +313,7 @@ class _MaterialLibraryScreenState extends State<MaterialLibraryScreen> {
               ),
             const SizedBox(width: Gap.xs),
           ],
-          bottom: TabBar(
+          subHeader: TabBar(
             labelColor: skin.ink,
             unselectedLabelColor: skin.inkSoft,
             indicatorColor: skin.accent,
@@ -323,7 +323,7 @@ class _MaterialLibraryScreenState extends State<MaterialLibraryScreen> {
               Tab(text: '已隐藏 ${hidden.length}'),
             ],
           ),
-        ),
+        
         body: _loading
             ? const Center(
                 child: Text('正在读取材料库…', style: TextStyle(fontSize: 12)))

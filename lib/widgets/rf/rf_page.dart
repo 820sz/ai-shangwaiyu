@@ -261,6 +261,72 @@ class RfPageHeader extends StatelessWidget {
   }
 }
 
+/// 统一页头（**AppBar 形态**）：给"必须保留 `Scaffold(appBar:)`"的页面用。
+///
+/// 为什么还要留一个 AppBar 版本：纸面练习页（答题/批改/阅读）的 body 里有自己的
+/// 固定底栏与滚动结构，整体换 `RfPage` 风险大；但**页头必须与全 App 同款**，
+/// 所以这里把"柔光玻璃带 + 26/w800 标题 + 玻璃动作"做成一个函数，
+/// 页面只把 `AppBar(` 换成 `rfAppBar(context, ` 即可（括号数不变）。
+///
+/// [title] 同时接受 `String` 与 `Widget`（老的 `Text(...)` 调用点不用改）。
+AppBar rfAppBar(
+  BuildContext context, {
+  required Object title,
+  List<Widget>? actions,
+  PreferredSizeWidget? bottom,
+  bool centerTitle = false,
+}) {
+  final V4Skin s = V4Skin.of(context);
+  final String? fam = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+  final Color bandTop = s.dark
+      ? const Color(0xFF171A24)
+      : Colors.white.withValues(alpha: 0.75);
+  final Color bandBottom =
+      s.dark ? const Color(0x00171A24) : Colors.white.withValues(alpha: 0);
+  final TextStyle titleStyle = TextStyle(
+    fontFamily: fam,
+    color: s.ink,
+    fontSize: 26,
+    height: 1.15,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.4,
+  );
+  return AppBar(
+    backgroundColor: Colors.transparent,
+    surfaceTintColor: Colors.transparent,
+    elevation: 0,
+    scrolledUnderElevation: 0,
+    centerTitle: centerTitle,
+    // 留 16 的左内边距：`titleSpacing: 0` 在"没有 leading 的页面"上会把标题
+    // 顶到屏幕最左边（长标题还会被裁掉半个字）；16 与 RfPage 的 20 接近，
+    // 有返回键时也只是在返回键后多一点呼吸，不会挤。
+    titleSpacing: 16,
+    toolbarHeight: 64,
+    iconTheme: IconThemeData(size: 20, color: s.ink),
+    actionsIconTheme: IconThemeData(color: s.ink),
+    flexibleSpace: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[bandTop, bandBottom],
+        ),
+      ),
+      child: const SizedBox.expand(),
+    ),
+    title: title is String
+        ? Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
+          )
+        : DefaultTextStyle.merge(style: titleStyle, child: title as Widget),
+    actions: (actions == null || actions.isEmpty) ? null : actions,
+    bottom: bottom,
+  );
+}
+
 /// 底部固定行动条：玻璃底 + 安全区 + 主按钮。
 ///
 /// 为什么单独一层：主按钮如果放在滚动内容末尾，用户永远滚不到；

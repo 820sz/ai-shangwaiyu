@@ -12,13 +12,10 @@ import '../../services/database.dart';
 import '../../services/doubao_api.dart';
 import '../../services/output_composer.dart';
 import '../../services/output_draft.dart';
-import '../../services/output_expression.dart';
 import '../../services/output_feedback.dart';
 import '../../services/output_rubric.dart';
-import '../../services/input_prefs.dart';
 import '../../widgets/answer_image_input.dart';
 import '../../widgets/app_ui.dart';
-import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 import 'widgets/paper_kit.dart';
 import 'widgets/practice_result_view.dart';
@@ -68,24 +65,11 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
   /// 每题作答草稿(按题目下标):跳题不丢、退出写进草稿(下次继续)。
   final Map<int, String> _texts = <int, String>{};
 
-  /// 「改一版」用:每题**上一版原文/上一版批改**(只在内存里,不进草稿库)
-  final Map<int, String> _previousTexts = <int, String>{};
-  final Map<int, ScoredOutput> _previousScored = <int, ScoredOutput>{};
 
-  /// 已经提交过第二版的对照(原句 ↔ 新句 + 一句话"好在哪")
-  final Map<int, RevisionDiff> _revisions = <int, RevisionDiff>{};
 
-  /// 正在改一版的题(编辑态,原答案留在上方只读对照)
-  final Set<int> _revising = <int>{};
 
-  /// 错误回流回执(已记入错误档案 N 处 · 生词 M 个)
-  final Map<int, FeedbackReceipt> _receipts = <int, FeedbackReceipt>{};
 
-  /// "只存档、没判分"的降级说明(没配置 Key / 网络失败)
-  final Map<int, String> _offlineNotes = <int, String>{};
 
-  /// 是否显示折叠的「评分详情」:只有设了考试目标或练的是真题才给分数口径。
-  bool _showScoreDetails = false;
 
   /// 当前题的批改结果(UI 唯一读口,保持旧代码语义)
   ScoredOutput? get _result => _scored[_index];

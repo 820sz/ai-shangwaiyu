@@ -1,3 +1,4 @@
+import '../../widgets/rf/rf.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
@@ -55,7 +56,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     final sentences = widget.exercise.sourceSentences;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: rfAppBar(context, 
         title: const Text('回译练习'),
         actions: [
           if (_submitted && _score != null)

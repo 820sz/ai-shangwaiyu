@@ -6,6 +6,7 @@ import '../../models/article.dart';
 import '../../providers/article_provider.dart';
 import '../../services/reader_settings.dart';
 import '../../widgets/reader_text.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/word_action_sheet.dart';
 import '../../widgets/waiting.dart';
 import 'exercise_screen.dart';
@@ -114,7 +115,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
         article.translation != null && article.translation!.isNotEmpty;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: rfAppBar(context, 
         title: Text(article.title),
         actions: [
           TextButton(

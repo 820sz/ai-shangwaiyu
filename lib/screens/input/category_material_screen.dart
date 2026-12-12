@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/learner_model.dart';
@@ -374,9 +374,9 @@ class _CategoryMaterialScreenState extends State<CategoryMaterialScreen> {
     final muted = theme.colorScheme.onSurfaceVariant;
     return DefaultTabController(
       length: 2,
-      child: Scaffold(
-        appBar: V4JellyAppBar(
-          title: widget.category,
+      child: RfPage(
+        scroll: false,
+                  title: widget.category,
           actions: [
             // v2.8(用户第 6(5) 条):分类区里的 **AI 对话入口** ——
             // "在每个找材料分类区点击后增加 ai 对话的功能,方便用户自行补充需求、
@@ -387,13 +387,13 @@ class _CategoryMaterialScreenState extends State<CategoryMaterialScreen> {
               icon: const Icon(Icons.forum_outlined),
             ),
           ],
-          bottom: const TabBar(
+          subHeader: const TabBar(
             tabs: [
               Tab(text: '资料原文'),
               Tab(text: 'AI 整理编写'),
             ],
           ),
-        ),
+        
         body: TabBarView(
           children: [
             _buildOriginalTab(theme, muted),

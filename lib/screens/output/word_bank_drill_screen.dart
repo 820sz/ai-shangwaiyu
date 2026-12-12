@@ -8,6 +8,7 @@ import '../../services/database.dart';
 import '../../services/output_bank.dart';
 import '../../services/output_feedback.dart';
 import '../../widgets/app_ui.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/graphics/graphics.dart';
 
@@ -148,7 +149,7 @@ class _WordBankDrillScreenState extends State<WordBankDrillScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: rfAppBar(context, 
         title: Text(widget.sourceTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: _finished ? _buildSummary(theme, cs) : _buildQuestion(theme, cs),

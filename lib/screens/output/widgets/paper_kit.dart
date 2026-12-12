@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 
 import '../../../config/design_tokens.dart';
 import '../../../config/v4_theme.dart';
+import '../../../widgets/rf/rf.dart';
 
 /// 等级筛选选项(题库 / 四阶设置共用;顺序即 UI 顺序)。
 const List<({String value, String label})> examFilterOptions =
@@ -366,31 +367,8 @@ AppBar paperAppBar(
   String title, {
   List<Widget> actions = const <Widget>[],
 }) {
-  final skin = V4Skin.of(context);
-  // AppBar 的 titleTextStyle 会**完全替换** DefaultTextStyle,所以这里必须显式带上
-  // 主题字体族,否则部分环境下标题会落到没有中文字形的回退字体(显示成方块)。
-  final fontFamily = Theme.of(context).textTheme.bodyMedium?.fontFamily;
-  return AppBar(
-    backgroundColor: skin.pageBg,
-    surfaceTintColor: Colors.transparent,
-    elevation: 0,
-    scrolledUnderElevation: 0,
-    centerTitle: true,
-    title: Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: AppFont.tagStyle.copyWith(
-        color: skin.inkFaint,
-        fontFamily: fontFamily,
-        fontSize: 10.5,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.6,
-      ),
-    ),
-    iconTheme: IconThemeData(size: 20, color: skin.ink),
-    actions: actions,
-  );
+  // v2.33：纸面页也统一页头（设计系统 §2.1：内容皮肤可以不同，页头必须同款）
+  return rfAppBar(context, title: title, actions: actions);
 }
 
 /// 纸面页骨架:顶部细工具行 + 可滚动内容 + 可选底部固定行动。
