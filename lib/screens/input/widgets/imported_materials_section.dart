@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
 
-import '../../../config/design_tokens.dart';
-import '../../../config/theme.dart';
+import '../../../config/v4_theme.dart';
 import '../../../services/database.dart';
 import '../../../services/learner_model_store.dart';
 import '../../../services/material_library.dart';
 import '../../../services/material_source.dart';
-import '../../../widgets/app_ui.dart';
-import '../../../widgets/art_cover.dart';
 import '../../../widgets/material_cover.dart';
-import '../../../widgets/waiting.dart';
+import '../../../widgets/rf/rf.dart';
+
 import '../material_import_flow.dart';
 import '../material_reader_screen.dart';
 
-/// 「材料导入」(v2.9,用户 10/2 第 5 条)。
+/// 「已导入的材料」(v2.9,用户 10/2 第 5 条)。
 ///
 /// 用户原话:"'我的学习材料'现在本质是个**词汇本**,需改为
 /// **'材料导入'**(支持用户外部导入材料,并保存,软件内阅读,比如我导入一本新视野的
@@ -21,13 +19,12 @@ import '../material_reader_screen.dart';
 /// **'我的词汇本'**(然后子功能就是现有的教程、等等这些逻辑)"
 ///
 /// 于是原来的「我的学习材料」一分为二:
-/// - **本组件 = 材料导入**:外部导入的材料本体(教材 / 论文 / 文章),
+/// - **本组件 = 已导入的材料**:外部导入的材料本体(教材 / 论文 / 文章),
 ///   可以分组(如「新视野教材」)、重命名分组、删除分组,点开就是阅读器;
 /// - `MyMaterialsSection` = 我的词汇本:原有按分类/教材的**生词**逻辑,原样保留。
 ///
-/// 数据:`materials` 表(v2.9 新增 `origin` 与 `group_name` 两列)。
-/// 分类是**用户自己定的分组名**,不是我们硬编的枚举 —— 他导一本《新视野》就叫
-/// 「新视野教材」,导论文就叫「论文」,软件不去猜。
+/// v2.32:输入首页只留「上传材料」一个入口,这份列表成为
+/// [ImportedMaterialsScreen] 的正文;卡片/行/弹层统一到 Rf 层。
 class ImportedMaterialsSection extends StatefulWidget {
   const ImportedMaterialsSection({super.key});
 
@@ -39,7 +36,6 @@ class ImportedMaterialsSection extends StatefulWidget {
 class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
   List<ShelfItem> _items = const [];
   bool _loading = true;
-  bool _open = true;
 
   @override
   void initState() {
@@ -50,9 +46,7 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
   Future<void> _load() async {
     try {
       // v2.10 修(用户 10/4 第 3 条):这里**只放用户自己导入的材料**。
-      // 旧实现用 shelf() 拉全库,材料中心点过的公版书/论文/外刊全跑进来了 ——
-      // 用户原话:"我说了啊,这个功能是用来保存用户自己手动导入的东西啊,
-      // 不是材料中心那些东西。"
+      // 旧实现用 shelf() 拉全库,材料中心点过的公版书/论文/外刊全跑进来了。
       final items = await MaterialLibrary.importedShelf(limit: 200);
       if (!mounted) return;
       setState(() {
@@ -70,7 +64,8 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
   Map<String, List<ShelfItem>> get _groups {
     final out = <String, List<ShelfItem>>{};
     for (final m in _items) {
-      final key = (m.group ?? '').trim().isEmpty ? _originLabel(m) : m.group!.trim();
+      final key =
+          (m.group ?? '').trim().isEmpty ? _originLabel(m) : m.group!.trim();
       out.putIfAbsent(key, () => []).add(m);
     }
     // 组名按材料数倒序,"其它"垫底
@@ -92,8 +87,7 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
 
   Future<void> _import() async {
     // v2.31:收窄导入通道 —— 不再提供「从图片提取」(image)。
-    // 拍照/相册的唯一入口是输入首页的「拍照识别」卡;这里保留文本/文件/链接,
-    // 否则输入页又会出现第三处拍照入口(用户 2026-12-10 反馈⑧)。
+    // 拍照/相册的唯一入口是输入首页「上传材料」弹层。
     final ingested = await MaterialImportFlow.run(
       context,
       model: LearnerModelStore.load(),
@@ -108,7 +102,6 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
     await _load();
     if (!mounted) return;
     // 导完立刻打开阅读器:用户导材料的目的就是读,不该再点一次
-    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -128,14 +121,17 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
     await _load();
   }
 
-  /// 给材料分组/改名(用户 5 条说的"分类")
-  Future<void> _setGroup(ShelfItem m) async {
-    final ctrl = TextEditingController(text: m.group ?? '');
-    final name = await showDialog<String>(
+  /// 读一个分类名(改单份分类 / 重命名整组共用)。
+  Future<String?> _askGroupName({required String title, String initial = ''}) async {
+    final ctrl = TextEditingController(text: initial);
+    BuildContext? sheetCtx;
+    final name = await showRfSheet<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('归到哪个分类?'),
-        content: TextField(
+      title: title,
+      subtitle: '分类名由你自己定,如「新视野教材」「考研阅读」',
+      body: (ctx) {
+        sheetCtx = ctx;
+        return TextField(
           controller: ctrl,
           autofocus: true,
           decoration: const InputDecoration(
@@ -144,20 +140,22 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
             border: OutlineInputBorder(),
             isDense: true,
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+        );
+      },
+      primaryLabel: '保存',
+      onPrimary: () {
+        final ctx = sheetCtx;
+        if (ctx != null) Navigator.of(ctx).pop(ctrl.text.trim());
+      },
     );
-    ctrl.dispose();
+    // 弹层退出动画还没走完时 controller 仍被 TextField 引用,帧后再释放
+    WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
+    return name;
+  }
+
+  /// 给材料分组/改名(用户 5 条说的"分类")
+  Future<void> _setGroup(ShelfItem m) async {
+    final name = await _askGroupName(title: '归到哪个分类?', initial: m.group ?? '');
     if (name == null || !mounted) return;
     await DatabaseService.setMaterialGroup(m.id, name);
     if (!mounted) return;
@@ -166,57 +164,39 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
 
   /// 整组操作:重命名(改名所有同组材料)/ 删除分组(只解组,不删材料)
   Future<void> _groupActions(String group, List<ShelfItem> items) async {
-    final action = await showModalBottomSheet<String>(
+    String? action;
+    await showRfSheet<void>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.drive_file_rename_outline),
-              title: Text('重命名「$group」'),
-              onTap: () => Navigator.pop(ctx, 'rename'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: const Text('解散这个分组(材料都留着)'),
-              subtitle: const Text('材料会回到按来源自动分的组里'),
-              onTap: () => Navigator.pop(ctx, 'detach'),
-            ),
-            const SizedBox(height: Gap.xs),
-          ],
-        ),
+      title: '「$group」',
+      subtitle: '${items.length} 份材料 · 只动分组,不删材料',
+      body: (ctx) => Column(
+        children: <Widget>[
+          RfListRow(
+            title: '重命名分组',
+            subtitle: '组里 ${items.length} 份材料一起改名',
+            icon: Icons.drive_file_rename_outline_rounded,
+            onTap: () {
+              action = 'rename';
+              Navigator.of(ctx).maybePop();
+            },
+          ),
+          RfListRow(
+            title: '解散这个分组',
+            subtitle: '材料都留着,回到按来源自动分的组里',
+            icon: Icons.folder_off_outlined,
+            tintIndex: 3,
+            last: true,
+            onTap: () {
+              action = 'detach';
+              Navigator.of(ctx).maybePop();
+            },
+          ),
+        ],
       ),
     );
-    if (action == null || !mounted) return;
+    if (!mounted || action == null) return;
     if (action == 'rename') {
-      final ctrl = TextEditingController(text: group);
-      final name = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('重命名分组'),
-          content: TextField(
-            controller: ctrl,
-            autofocus: true,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      );
-      ctrl.dispose();
+      final name = await _askGroupName(title: '重命名分组', initial: group);
       if (name == null || !mounted) return;
       for (final m in items) {
         await DatabaseService.setMaterialGroup(m.id, name);
@@ -232,194 +212,108 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
+    final V4Skin s = V4Skin.of(context);
     final groups = _groups;
-    return AppCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 标题行:点标题收放(与其他长区块一致)
-          InkWell(
-            onTap: () => setState(() => _open = !_open),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
-              child: Row(
-                children: [
-                  AnimatedRotation(
-                    turns: _open ? 0 : -0.25,
-                    duration: const Duration(milliseconds: 160),
-                    child: Icon(Icons.expand_more,
-                        size: 20, color: _open ? null : muted),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(Icons.upload_file_outlined,
-                      size: 18, color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('材料导入',
-                            style: theme.textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w600)),
-                        Text(
-                          _loading
-                              ? '正在读取…'
-                              : (_items.isEmpty
-                                  ? '还没有导入的材料 — 教材、论文、文章都能导进来读'
-                                  : '已导入 ${_items.length} 份 · ${groups.length} 个分类'),
-                          style: TextStyle(fontSize: 11.5, color: muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: _import,
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('导入'),
-                  ),
-                ],
-              ),
-            ),
+    if (_loading) {
+      return const RfLoading(label: '正在读取已导入的材料…');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        RfCard(
+          padding: EdgeInsets.zero,
+          child: RfListRow(
+            title: '导入新材料',
+            subtitle: '粘贴文本 / 文件 / 网页链接,导完直接进阅读器',
+            icon: Icons.upload_file_outlined,
+            tintIndex: 1,
+            last: true,
+            onTap: _import,
           ),
-          if (_open) ...[
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(14, 0, 14, 14),
-                child: SkeletonLines(lines: 2, seed: 4),
-              )
-            else if (_items.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '可以导入:TXT / MD 文件、粘贴文本、图片(识别成文本)、网页链接。'
-                      '导入时填个分类名(如「新视野教材」),以后就按分类找。',
-                      style: TextStyle(fontSize: 11.5, height: 1.5, color: muted),
-                    ),
-                    const SizedBox(height: Gap.xs),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.tonalIcon(
-                        onPressed: _import,
-                        icon: const Icon(Icons.upload_file, size: 16),
-                        label: const Text('导入第一份材料'),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              for (final entry in groups.entries)
-                _buildGroup(theme, muted, entry.key, entry.value),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroup(
-    ThemeData theme,
-    Color muted,
-    String group,
-    List<ShelfItem> items,
-  ) {
-    final custom = items.any((m) => (m.group ?? '').trim().isNotEmpty);
-    return Theme(
-      data: theme.copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        initiallyExpanded: custom,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-        childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-        leading: Icon(
-          custom ? Icons.folder : Icons.folder_outlined,
-          size: 20,
-          color: custom ? AppTheme.amber(context) : muted,
         ),
-        title: Text(group, style: const TextStyle(fontSize: 14)),
-        subtitle: Text('${items.length} 份材料',
-            style: TextStyle(fontSize: 11.5, color: muted)),
-        children: [
-          for (final m in items) _buildRow(theme, muted, m),
-          if (custom)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: Gap.xs,
-                runSpacing: Gap.xs,
-                children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.drive_file_rename_outline, size: 15),
-                    label: const Text('重命名分组'),
-                    onPressed: () => _groupActions(group, items),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.folder_off_outlined, size: 15),
-                    label: const Text('解散分组'),
-                    onPressed: () => _groupActions(group, items),
-                  ),
+        if (groups.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: RfGap.sm),
+            child: RfEmptyState(
+              title: '还没有导入的材料',
+              hint: '可以导入:TXT / MD 文件、粘贴文本、网页链接。导入时填个分类名,以后按分类找。',
+              icon: Icons.folder_open_outlined,
+            ),
+          )
+        else
+          for (final entry in groups.entries) ...<Widget>[
+            RfSectionTitle(
+              title: entry.key,
+              action: entry.value.any((m) => (m.group ?? '').trim().isNotEmpty)
+                  ? RfTertiaryButton(
+                      label: '管理',
+                      onPressed: () => _groupActions(entry.key, entry.value),
+                    )
+                  : Text(
+                      '${entry.value.length} 份',
+                      style: RfType.meta(s),
+                    ),
+            ),
+            RfCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: <Widget>[
+                  for (var i = 0; i < entry.value.length; i++)
+                    _buildRow(
+                      entry.value[i],
+                      last: i == entry.value.length - 1,
+                    ),
                 ],
               ),
             ),
-        ],
-      ),
+          ],
+        const SizedBox(height: RfGap.xl),
+      ],
     );
   }
 
-  Widget _buildRow(ThemeData theme, Color muted, ShelfItem m) {
-    final lv = MaterialLevel.of(m.cefr, kind: m.kind);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Gap.xs),
-      child: InkWell(
-        borderRadius: Radii.controlRadius,
-        onTap: () => _openReader(m.id),
-        child: Row(
-          children: [
-            ArtCover(
-              title: m.title,
+  Widget _buildRow(ShelfItem m, {required bool last}) {
+    final int lv = MaterialLevel.of(m.cefr, kind: m.kind);
+    return RfListRow(
+      title: m.title,
+      subtitle:
+          'Lv$lv · ${m.wordCount} 词 · 约 ${m.estMinutes} 分钟 · ${m.progressLabel}',
+      showChevron: false,
+      last: last,
+      trailing: RfHeaderAction(
+        icon: Icons.folder_outlined,
+        size: 17,
+        tooltip: '改分类',
+        onTap: () => _setGroup(m),
+      ),
+      titleWidget: Row(
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(RfRadius.tile),
+            child: MaterialCover(
+              seed: m.title,
               kind: m.kind,
-              // v2.11:导入列表以前也没传图(导入的链接材料同样可能有头图)
               imageUrl: MaterialSourceService.coverFor(
                 storedCoverUrl: m.coverUrl,
                 sourceUrl: m.url,
               ),
-              width: 52,
-              height: 52,
-              radius: Radii.control,
+              width: 34,
+              height: 34,
+              radius: RfRadius.tile,
             ),
-            const SizedBox(width: Gap.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(m.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Lv$lv · ${m.wordCount} 词 · 约 ${m.estMinutes} 分钟 · ${m.progressLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: muted),
-                  ),
-                ],
-              ),
+          ),
+          const SizedBox(width: RfGap.sm),
+          Expanded(
+            child: Text(
+              m.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: RfType.rowTitle(V4Skin.of(context)),
             ),
-            IconButton(
-              tooltip: '改分类',
-              icon: const Icon(Icons.folder_outlined, size: 16),
-              onPressed: () => _setGroup(m),
-            ),
-            Icon(Icons.chevron_right, size: 18, color: muted),
-          ],
-        ),
+          ),
+        ],
       ),
+      onTap: () => _openReader(m.id),
     );
   }
 }

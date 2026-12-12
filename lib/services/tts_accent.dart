@@ -41,3 +41,20 @@ String loadTtsAccent() {
     return 'system';
   }
 }
+
+/// 把任意输入归一成合法音色档位(纯函数)。
+/// v2.32:设置页与朗读共用这一处判定,避免"存进去的值不在表里"导致静默失效。
+String normalizeTtsAccent(Object? raw) =>
+    AppConstants.ttsAccentOptions.containsKey(raw) ? raw as String : 'system';
+
+/// 写用户选择的音色档位(v2.32 起「外观 → 语音与发音」也会改它)。
+/// 与 API 设置一致:不需要"保存"按钮,落盘即生效。失败返回 false,不抛。
+Future<bool> saveTtsAccent(String accent) async {
+  try {
+    await Hive.box(AppConstants.hiveBoxSettings)
+        .put(AppConstants.keyTtsAccent, normalizeTtsAccent(accent));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}

@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 
-import '../../config/design_tokens.dart';
+import '../../config/v4_theme.dart';
 import '../../services/about_content.dart';
-import '../../widgets/dash_kit.dart';
-import '../../widgets/graphics/graphics.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import 'about_doc_screen.dart';
 import 'about_notice_screen.dart';
 
-/// 「关于与更新」页。
+/// 「关于与更新」页（v2.32 统一骨架）。
 ///
 /// v5.1(2026-11-07,用户第 8 条):在原有「数据与隐私 / 更新与诊断 / 关于软件」
 /// 之上新增**关于三入口**(软件声明 / 软件特色 / 软件思想)、**开屏公告重看**
 /// 与**开源许可**(软件声明里承诺过的入口 → `showLicensePage` 汇总依赖许可证)。
+///
+/// v2.32 只换骨架：`Scaffold(appBar:)`→[RfPage]，`DashCard/DashListRow/
+/// DashSectionTitle`→[RfCard]/[RfListRow]/[RfSectionTitle]，字阶改 [RfType]。
+/// 功能与文案不动。
 class AboutScreen extends StatelessWidget {
   const AboutScreen({
     super.key,
@@ -60,171 +62,142 @@ class AboutScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final DashTheme d = DashTheme.of(context);
-    return Scaffold(
-      backgroundColor: d.skin.pageBg,
-      appBar: const V4JellyAppBar(
-        title: '关于与更新',
-        domain: GraphicDomain.custom,
-      ),
-      body: ListView(
-        padding: Insets.page,
+    final V4Skin s = V4Skin.of(context);
+    return RfPage(
+      back: true,
+      eyebrow: '版本 ${AboutContent.versionLabel}',
+      title: '关于与更新',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const SizedBox(height: Gap.xs),
-          Row(
-            children: <Widget>[
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  gradient: d.skin.accentFill,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.auto_stories_outlined,
-                  color: Colors.white,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(width: Gap.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      'ReadFlow · 语流',
-                      style: AppFont.titleStyle.copyWith(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: d.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${AboutContent.versionLabel} · AI 外语学习:读进去,写出来',
-                      style: AppFont.metaStyle.copyWith(
-                        fontSize: 12,
-                        color: d.inkSoft,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Gap.lg),
-
-          // ── 01 关于软件(三入口 + 开屏公告)──
-          const DashSectionTitle(index: '01', title: '关于软件', top: 0),
-          DashCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
+          // ── 软件身份（一句定位，不抢页头）──
+          RfCard(
+            child: Row(
               children: <Widget>[
-                for (final AboutDoc doc in AboutDoc.values) ...<Widget>[
-                  DashListRow(
-                    title: doc.title,
-                    subtitle: doc.subtitle,
-                    leading: Icon(
-                      switch (doc) {
-                        AboutDoc.declaration => Icons.gavel_outlined,
-                        AboutDoc.features => Icons.auto_awesome_outlined,
-                        AboutDoc.philosophy => Icons.psychology_alt_outlined,
-                      },
-                      size: 20,
-                      color: d.inkSoft,
-                    ),
-                    onTap: () => _openDoc(context, doc),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    gradient: s.accentFill,
+                    borderRadius: BorderRadius.circular(RfRadius.tile),
                   ),
-                  Divider(height: 1, thickness: 0.8, color: d.line),
-                ],
-                DashListRow(
-                  title: '开屏公告',
-                  subtitle: '首次启动的三份说明',
-                  leading: Icon(Icons.campaign_outlined, size: 20, color: d.inkSoft),
-                  onTap: () => _openNotice(context),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.auto_stories_outlined,
+                    color: s.onAccent,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: RfGap.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'ReadFlow · 语流',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RfType.cardTitle(s),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'AI 外语学习:读进去,写出来',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RfType.meta(s),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
 
+          // ── 01 关于软件(三入口 + 开屏公告)──
+          const RfSectionTitle(index: '01', title: '关于软件'),
+          _group(<Widget>[
+            for (int i = 0; i < AboutDoc.values.length; i++)
+              RfListRow(
+                icon: switch (AboutDoc.values[i]) {
+                  AboutDoc.declaration => Icons.gavel_outlined,
+                  AboutDoc.features => Icons.auto_awesome_outlined,
+                  AboutDoc.philosophy => Icons.psychology_alt_outlined,
+                },
+                tintIndex: i,
+                title: AboutDoc.values[i].title,
+                subtitle: AboutDoc.values[i].subtitle,
+                onTap: () => _openDoc(context, AboutDoc.values[i]),
+              ),
+            RfListRow(
+              icon: Icons.campaign_outlined,
+              tintIndex: 3,
+              title: '开屏公告',
+              subtitle: '首次启动的三份说明',
+              last: true,
+              onTap: () => _openNotice(context),
+            ),
+          ]),
+
           // ── 02 数据与隐私 ──
-          const DashSectionTitle(index: '02', title: '数据与隐私'),
-          DashCard(
+          const RfSectionTitle(index: '02', title: '数据与隐私'),
+          RfCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                _line(d, Icons.phone_iphone_rounded, '学习数据只存在这台手机上',
+                _line(s, Icons.phone_iphone_rounded, '学习数据只存在这台手机上',
                     '生词、材料、统计都在本机,不上传。'),
-                const SizedBox(height: Gap.sm),
-                _line(d, Icons.cloud_off_outlined, '统计与周报都是本地计算',
+                const SizedBox(height: RfGap.sm),
+                _line(s, Icons.cloud_off_outlined, '统计与周报都是本地计算',
                     '不联网,只有你用 AI 时才发请求。'),
-                const SizedBox(height: Gap.sm),
-                _line(d, Icons.key_outlined, 'API Key 只保存在本机设置里',
+                const SizedBox(height: RfGap.sm),
+                _line(s, Icons.key_outlined, 'API Key 只保存在本机设置里',
                     '诊断里只显示厂商与长度。'),
               ],
             ),
           ),
 
           // ── 03 更新与诊断 ──
-          const DashSectionTitle(index: '03', title: '更新与诊断'),
-          DashCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                DashListRow(
-                  title: '检查更新',
-                  subtitle: 'GitHub 最新 Release',
-                  leading: Icon(Icons.system_update_alt, size: 20, color: d.inkSoft),
-                  onTap: () async => onCheckUpdate(),
-                ),
-                Divider(height: 1, thickness: 0.8, color: d.line),
-                DashListRow(
-                  title: '诊断信息',
-                  subtitle: '配置摘要(打码)+ 崩溃日志',
-                  leading: Icon(Icons.medical_information, size: 20, color: d.inkSoft),
-                  onTap: () async => onShowDiagnostics(),
-                ),
-                Divider(height: 1, thickness: 0.8, color: d.line),
-                DashListRow(
-                  title: '开源许可',
-                  subtitle: '第三方开源库许可证',
-                  leading: Icon(Icons.workspace_premium_outlined,
-                      size: 20, color: d.inkSoft),
-                  onTap: () => _openLicenses(context),
-                ),
-              ],
+          const RfSectionTitle(index: '03', title: '更新与诊断'),
+          _group(<Widget>[
+            RfListRow(
+              icon: Icons.system_update_alt_rounded,
+              tintIndex: 1,
+              title: '检查更新',
+              subtitle: 'GitHub 最新 Release',
+              onTap: () async => onCheckUpdate(),
             ),
-          ),
-
-          // ── 04 关于这份软件 ──
-          const DashSectionTitle(index: '04', title: '关于这份软件'),
-          DashCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '读真实材料 · 收词复习 · 写译批改',
-                  style: AppFont.bodyStyle.copyWith(
-                    fontSize: 12.5,
-                    height: 1.6,
-                    color: d.inkSoft,
-                  ),
-                ),
-              ],
+            RfListRow(
+              icon: Icons.medical_information_outlined,
+              tintIndex: 2,
+              title: '诊断信息',
+              subtitle: '配置摘要(打码)+ 崩溃日志',
+              onTap: () async => onShowDiagnostics(),
             ),
-          ),
-          const SizedBox(height: Gap.xl),
+            RfListRow(
+              icon: Icons.workspace_premium_outlined,
+              tintIndex: 3,
+              title: '开源许可',
+              subtitle: '第三方开源库许可证',
+              last: true,
+              onTap: () => _openLicenses(context),
+            ),
+          ]),
+          const SizedBox(height: RfGap.xl),
         ],
       ),
     );
   }
 
-  Widget _line(DashTheme d, IconData icon, String title, String body) {
+  Widget _group(List<Widget> rows) => RfCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        child: Column(children: rows),
+      );
+
+  Widget _line(V4Skin s, IconData icon, String title, String body) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Icon(icon, size: 18, color: d.good),
+        Icon(icon, size: 18, color: s.accent),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -232,20 +205,16 @@ class AboutScreen extends StatelessWidget {
             children: <Widget>[
               Text(
                 title,
-                style: AppFont.bodyStyle.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: d.ink,
-                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: RfType.label(s),
               ),
               const SizedBox(height: 2),
               Text(
                 body,
-                style: AppFont.metaStyle.copyWith(
-                  fontSize: 12,
-                  height: 1.6,
-                  color: d.inkSoft,
-                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: RfType.meta(s),
               ),
             ],
           ),

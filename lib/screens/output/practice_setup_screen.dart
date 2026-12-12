@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../config/design_tokens.dart';
+import '../../config/v4_theme.dart';
 import '../../models/learner_model.dart';
 import '../../services/cloze_practice.dart';
 import '../../services/database.dart';
@@ -20,9 +21,12 @@ import '../../widgets/app_ui.dart';
 import '../../widgets/art_cover.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/graphics/graphics.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 import '../review/review_screen.dart';
 import 'cloze_practice_screen.dart';
+import 'drill_plan_screen.dart';
+import 'drill_screen.dart' show DrillMode;
 import 'practice_flow_screen.dart';
 import 'sentence_practice_screen.dart';
 import 'widgets/paper_kit.dart';
@@ -643,35 +647,30 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // 纸面:本页所有显式取的色也走纸面主题(否则图标/文字会残留果冻紫)
-    final theme = paperThemeOf(context);
+    final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final exam = _effectiveExam;
     final levelLabel = exam == null ? '' : examLabelFor(exam);
-    return PaperScaffold(
-      topBar: PaperTopBar(eyebrow: '出题来源'),
+    return RfPage(
+      // 练习中心 = 出题/自定义：页头统一走 RfPage（v2.32 全 App 一套骨架）
+      title: '练习中心',
+      eyebrow: _tierTitle,
+      subtitle: _tierHint,
+      subHeader: _buildLevelFilter(),
+      // 自己控制滚动（底部主行动固定，长列表要留出 CTA 高度）
+      scroll: false,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-            Gap.page, Gap.xs, Gap.page, 120),
+            Gap.page, RfGap.xs, Gap.page, 120),
         children: [
-          // ① 标题区(A 纸面:大标题 + 一句说明;不用彩色头图抢注意力)
-          PaperTitle(title: _tierTitle, subtitle: _tierHint),
-          const SizedBox(height: Gap.md),
-          // P0-2 等级筛选:这一屏选完,真题/考纲词/内置来源都跟着走
-          PaperLevelTabs(value: _levelOverride, onChanged: _applyLevel),
-          const SizedBox(height: 8),
+          // P0-2 等级筛选在这一屏选完，真题/考纲词/内置来源都跟着走
           Text(
             exam == null
                 ? '先在「输入 → 我的需求」选考试目标'
                 : '本次按「$levelLabel」出题',
-            style: AppFont.tagStyle.copyWith(
-              color: cs.onSurfaceVariant,
-              fontSize: 10.5,
-              height: 1.4,
-            ),
+            style: RfType.meta(V4Skin.of(context)).copyWith(height: 1.4),
           ),
-          const SizedBox(height: Gap.lg),
-          const PaperSectionHead(
+          const RfSectionTitle(
             index: '01',
             title: '按目标练',
           ),
@@ -991,17 +990,16 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
             ),
           ],
           const SizedBox(height: Gap.lg),
-          PaperSectionHead(
+          RfSectionTitle(
             index: '02',
-            title: '从你读过的材料出题',
-            trailing: _loadingMaterials
-                ? '正在读取…'
-                : (_materials.isEmpty ? '' : '${_materials.length} 篇'),
+            title: _materials.isEmpty
+                ? '从你读过的材料出题'
+                : '从你读过的材料出题 · ${_materials.length} 篇',
             action: _materials.isEmpty
                 ? null
-                : TextButton(
+                : RfTertiaryButton(
+                    label: '去输入',
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('去输入'),
                   ),
           ),
           const SizedBox(height: Gap.sm),
@@ -1097,11 +1095,68 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                   ),
                 ),
               ),
+          // 03 自定义：旧「练习计划」页收进练习中心（v2.32 首页不再有它的入口）。
+          // 旧计划只覆盖写词(拼写)/写句(回译)两种 DrillMode，写段/写篇不渲染，
+          // 避免出现点进去没用的死入口。
+          if (widget.tier == OutputTier.word ||
+              widget.tier == OutputTier.sentence) ...[
+            const SizedBox(height: Gap.lg),
+            const RfSectionTitle(index: '03', title: '自定义'),
+            RfCard(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: RfGap.md, vertical: 2),
+              child: RfListRow(
+                icon: Icons.tune_rounded,
+                tintIndex: 3,
+                title: '自定义练习计划',
+                subtitle: '按周计划 / 今日包 / 自适应',
+                onTap: _busy ? null : _openDrillPlan,
+                last: true,
+              ),
+            ),
+          ],
           const SizedBox(height: Gap.lg),
         ],
       ),
       // 唯一主行动:按当前阶推"最该点的那个入口"(写词/写句/写段/写篇各不相同)
       bottomBar: _buildBottomAction(context),
+    );
+  }
+
+  /// 进「自定义练习计划」（= 旧 DrillPlanScreen）。
+  ///
+  /// 它不再是首页入口：只从练习中心 03 进，且带着当前阶对应的 DrillMode 进去，
+  /// 用户返回后本页的等级筛选/出题状态原样保留。
+  Future<void> _openDrillPlan() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DrillPlanScreen(
+          initialMode: widget.tier == OutputTier.word
+              ? DrillMode.spelling
+              : DrillMode.translation,
+        ),
+      ),
+    );
+  }
+
+  /// 等级筛选（全部 / CET-4 / CET-6 / 考研 / 雅思）：横向可滚，不折行。
+  Widget _buildLevelFilter() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: <Widget>[
+          for (final option in examFilterOptions)
+            Padding(
+              padding: const EdgeInsets.only(right: RfGap.xs),
+              child: RfPillButton(
+                label: option.label,
+                selected: _levelOverride == option.value,
+                onTap: () => _applyLevel(option.value),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -1146,13 +1201,10 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
             : () => _practiceFromSource(recommended);
     }
     if (onTap == null) return null;
-    return PaperBottomAction(
-      child: PaperPillButton(
-        label: label,
-        icon: icon,
-        onTap: onTap,
-        expand: true,
-      ),
+    return RfPrimaryButton(
+      label: label,
+      icon: icon,
+      onPressed: onTap,
     );
   }
 

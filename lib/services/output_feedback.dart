@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/vocabulary.dart';
 import 'database.dart';
+import 'output_expression.dart';
 import 'output_rubric.dart';
 
 /// 输出回流层(v2.18.0,批 3 收尾):把「批改结果」变成**可积累的薄弱点**
@@ -168,10 +170,89 @@ class OutputFeedback {
     return written;
   }
 
+  /// 三段反馈里的「哪里不自然」→ 既有 [ScoredIssue] 形状(错误档案复用同一套归一)。
+  ///
+  /// 为什么不合并进 `scored.issues`:两者语义不同(issues 是 rubric 的逐条问题,
+  /// natural 是"人话层面的不自然"),结果页要分开展示;只有**写错误档案**时
+  /// 才合流,避免同一个坑被记两次(标签层层去重)。
+  static List<ScoredIssue> expressionIssues(ExpressionFeedback expression) {
+    return <ScoredIssue>[
+      for (final issue in expression.natural)
+        ScoredIssue(
+          span: issue.span,
+          type: issue.kind,
+          reason: issue.why,
+          suggestion: issue.fix,
+        ),
+    ];
+  }
+
+  /// 一次提交 → 错误档案,并给出**回执**(结果页那句
+  /// 「已记入错误档案 3 处 · 生词 2 个」的数据来源)。
+  ///
+  /// 与 [recordOutputFeedback] 的区别:它把三段反馈里"哪里不自然"也并进来,
+  /// 所以即使模型只给了三段、没给 rubric issues,错误档案也不会是空的。
+  /// 失败静默(回执里如实显示 0 处),绝不影响用户正在看的结果页。
+  static Future<FeedbackReceipt> recordScored(
+    ScoredOutput scored, {
+    String source = 'output',
+  }) async {
+    final expression = scored.expression;
+    final issues = <ScoredIssue>[
+      ...scored.issues,
+      if (expression != null) ...expressionIssues(expression),
+    ];
+    final tags = canonicalErrorTags(issues);
+    var written = 0;
+    if (tags.isNotEmpty) {
+      try {
+        written = await recordOutputFeedback(issues: issues, source: source);
+      } catch (_) {
+        // 同上:写错误档案失败不影响结果页
+      }
+    }
+    final vocabWords = expression?.vocabCandidates ?? const <String>[];
+    return FeedbackReceipt(
+      errorTags:
+          written > 0 ? tags.take(written).toList(growable: false) : const [],
+      vocabWords: vocabWords,
+    );
+  }
+
+  /// 把"哪里不自然"里点名要记的词加进生词本(复用既有查重/合并出现逻辑)。
+  ///
+  /// 只由用户点按钮触发 —— 不自动塞词,词库不被一次批改污染。
+  /// 返回**处理成功的词数**(已存在的词会合并出现,用户视角也算"加进去了")。
+  static Future<int> addVocabWords(
+    Iterable<String> words, {
+    String? originalSentence,
+    String sourceBook = '表达反馈',
+  }) async {
+    final list = <Vocabulary>[];
+    final seen = <String>{};
+    for (final raw in words) {
+      final word = raw.trim();
+      if (word.isEmpty || !seen.add(word.toLowerCase())) continue;
+      list.add(Vocabulary(
+        word: word,
+        sourceBook: sourceBook,
+        originalSentence: originalSentence,
+        category: '输出表达',
+        wordType: RegExp(r'\s').hasMatch(word) ? 'phrase' : 'word',
+      ));
+    }
+    if (list.isEmpty) return 0;
+    try {
+      final outcome = await DatabaseService.insertVocabularies(list);
+      return outcome.added + outcome.merged;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// 从问题里挑一条能支撑这个 tag 的原文片段作为证据(错误档案要能"想起来")。
   /// 没有 span 时退化成中文原因;再长就截断(证据列是给人看的一句话)。
-  static String? _evidenceFor(String tag, List<ScoredIssue> issues) {
-    for (final issue in issues) {
+  static String? _evidenceFor(String tag, List<ScoredIssue> issues) {    for (final issue in issues) {
       if (canonicalTagFor('${issue.type} ${issue.reason}') != tag) continue;
       final span = issue.span.trim();
       final text = span.isNotEmpty ? span : issue.reason.trim();
@@ -357,3 +438,57 @@ class OutputFeedback {
     return const [];
   }
 }
+
+/// 一次提交后的**回执**:结果页只显示一句人话,细节留给错误档案/词汇本。
+///
+/// 为什么要有它:错误回流层(v2.18)早就把标签写进库了,但界面上**没有任何回执**,
+/// 用户感觉"写完就没了"(OUTPUT-FUNCTION-V2 §1 #15「UI 无回执」)。
+/// 回执同时告诉用户两件事:哪些点被记住了、哪些词可以顺手收进来。
+class FeedbackReceipt {
+  /// 本轮写进错误档案的既有标签(去重后)
+  final List<String> errorTags;
+
+  /// 可加入生词本的词/搭配(模型在「哪里不自然」里点名的)
+  final List<String> vocabWords;
+
+  /// 已经加进去的词数(0 = 还没点按钮)
+  final int vocabAdded;
+
+  const FeedbackReceipt({
+    this.errorTags = const <String>[],
+    this.vocabWords = const <String>[],
+    this.vocabAdded = 0,
+  });
+
+  int get errorTagCount => errorTags.length;
+
+  int get vocabCount => vocabAdded > 0 ? vocabAdded : vocabWords.length;
+
+  bool get isEmpty => errorTags.isEmpty && vocabWords.isEmpty;
+
+  /// 还有没加的词(按钮要不要显示)
+  bool get canAddVocab => vocabAdded == 0 && vocabWords.isNotEmpty;
+
+  /// 「已记入错误档案 3 处 · 生词 2 个」
+  String get line {
+    final parts = <String>[
+      errorTagCount == 0
+          ? '这次没有记到新的错误类型'
+          : '已记入错误档案 $errorTagCount 处',
+    ];
+    if (vocabAdded > 0) {
+      parts.add('已加入生词 $vocabAdded 个');
+    } else if (vocabWords.isNotEmpty) {
+      parts.add('${vocabWords.length} 个生词可加入词汇本');
+    }
+    return parts.join(' · ');
+  }
+
+  /// 用户点了"加入生词"之后的新回执
+  FeedbackReceipt withVocabAdded(int added) => FeedbackReceipt(
+        errorTags: errorTags,
+        vocabWords: vocabWords,
+        vocabAdded: added > 0 ? added : vocabWords.length,
+      );
+}
+

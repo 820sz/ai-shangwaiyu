@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../../config/constants.dart';
 import '../../../config/design_tokens.dart';
 import '../../../config/theme.dart';
+import '../../../config/v4_theme.dart';
+import '../../../widgets/rf/rf.dart';
 import '../../../providers/vocab_provider.dart';
 import '../../../services/database.dart';
 import '../../../services/docx_export.dart';
@@ -36,65 +38,61 @@ class MyMaterialsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final V4Skin s = V4Skin.of(context);
     final vocab = context.watch<VocabProvider>();
     final byCategory = vocab.vocabByCategory;
-
-    // 统计总数
     final totalVocab = vocab.vocabularies.length;
 
-    return AppCard(
-      // v2.7(第 1 条):与同页其他卡片统一几何(旧写法 Card(margin: h16)+ 圆角 12 +
-      // tilePadding 16 → 左边缘比别的卡片多缩进 16px)
-      padding: EdgeInsets.zero,
-      child: ExpansionTile(
-        initiallyExpanded: true,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        childrenPadding:
-            const EdgeInsets.fromLTRB(14, 0, 14, 12),
-        leading: Icon(Icons.folder_open, color: theme.colorScheme.primary),
-        title: Text(
-          '我的词汇本',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
+    if (totalVocab == 0) {
+      return RfCard(
+        child: RfEmptyState(
+          title: '还没有生词',
+          hint: '拍照取词、或在阅读器里点词收藏,分类会按材料自动归好',
+          icon: Icons.inbox_outlined,
+          action: RfSecondaryButton(
+            label: '查看全部生词',
+            icon: Icons.list_alt_rounded,
+            onPressed: () => _openAllVocab(context),
           ),
         ),
-        subtitle: totalVocab == 0
-            ? const Text('暂无材料', style: TextStyle(fontSize: 12))
-            : Text('共 $totalVocab 个生词',
-                style: const TextStyle(fontSize: 12)),
-        children: [
-          if (totalVocab == 0)
-            _buildEmptyState(theme)
-          else ...[
-            // 分类统计列表
-            for (final cat in AppConstants.learningCategories)
-              _CategoryRow(
-                name: cat,
-                icon: _icons[cat] ?? Icons.folder,
-                count: byCategory[cat] ?? 0,
-                onTap: () => _showCategoryVocabList(context, cat),
-              ),
-            const SizedBox(height: 8),
-            // 查看全部按钮
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const VocabListScreen(),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.list_alt, size: 16),
-                label: const Text('查看全部生词'),
-              ),
-            ),
-          ],
-        ],
-      ),
+      );
+    }
+
+    final cats = AppConstants.learningCategories;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        RfCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: <Widget>[
+              for (var i = 0; i < cats.length; i++)
+                _CategoryRow(
+                  name: cats[i],
+                  icon: _icons[cats[i]] ?? Icons.folder_rounded,
+                  count: byCategory[cats[i]] ?? 0,
+                  tintIndex: i % 4,
+                  last: i == cats.length - 1,
+                  onTap: () => _showCategoryVocabList(context, cats[i]),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: RfGap.md),
+        RfSecondaryButton(
+          label: '查看全部生词',
+          icon: Icons.list_alt_rounded,
+          expand: true,
+          onPressed: () => _openAllVocab(context),
+        ),
+      ],
+    );
+  }
+
+  void _openAllVocab(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const VocabListScreen()),
     );
   }
 
@@ -139,37 +137,27 @@ class _CategoryRow extends StatelessWidget {
   final String name;
   final IconData icon;
   final int count;
+  final int tintIndex;
+  final bool last;
   final VoidCallback onTap;
 
   const _CategoryRow({
     required this.name,
     required this.icon,
     required this.count,
+    required this.tintIndex,
+    required this.last,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, size: 22, color: theme.colorScheme.primary),
-      title: Text(name, style: const TextStyle(fontSize: 14)),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$count',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: count > 0 ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Icon(Icons.chevron_right, size: 18, color: theme.colorScheme.onSurfaceVariant),
-        ],
-      ),
+    return RfListRow(
+      title: name,
+      icon: icon,
+      tintIndex: tintIndex,
+      last: last,
+      trailingText: '$count',
       onTap: count > 0 ? onTap : null,
     );
   }

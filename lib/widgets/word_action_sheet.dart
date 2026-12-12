@@ -9,6 +9,7 @@ import '../models/vocabulary.dart';
 import '../providers/vocab_provider.dart';
 import '../services/doubao_api.dart';
 import '../services/tts_service.dart';
+import '../services/voice/voice_service.dart';
 import '../screens/input/widgets/category_picker.dart';
 import '../screens/input/widgets/sub_category_input.dart';
 import 'app_ui.dart';
@@ -154,6 +155,10 @@ class _WordActionSheetState extends State<_WordActionSheet> {
   String? _aiError;
   StreamSubscription<SseChunk>? _aiSub;
 
+  /// v2.32:上一次发音的降级说明(如"网络不通,已用系统发音")。
+  /// 如实告诉用户当前用的是什么引擎 —— 不假装 DeepSeek 成功。
+  String? _voiceNote;
+
   @override
   void initState() {
     super.initState();
@@ -170,6 +175,26 @@ class _WordActionSheetState extends State<_WordActionSheet> {
   void dispose() {
     _aiSub?.cancel();
     super.dispose();
+  }
+
+  /// 朗读单词(按设置里的音色/慢速)
+  Future<void> _speakWord() => _speakText(widget.word, sentence: false);
+
+  /// 朗读整句(v2.32 整句发音):词所在句 / 例句
+  Future<void> _speakSentence(String text) =>
+      _speakText(text, sentence: true);
+
+  Future<void> _speakText(String text, {required bool sentence}) async {
+    final service = VoiceService.instance;
+    final result = sentence
+        ? await service.speakSentence(text)
+        : await service.speakPreferredWord(text);
+    if (!mounted) return;
+    setState(() {
+      _voiceNote = result.ok
+          ? result.note
+          : (result.note ?? '暂时无法朗读,请检查设备语音引擎');
+    });
   }
 
   Future<void> _askAi() async {

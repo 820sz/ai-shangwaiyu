@@ -229,6 +229,8 @@ class BriefDateHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final BriefTheme t = BriefTheme.of(context);
+    // v2.32：40px 巨型日期是"字体膨出"的典型（用户投诉原话），
+    // 收到与 Rf 页头一致的 28/w800；右列两行小字统一 12。
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -236,15 +238,27 @@ class BriefDateHead extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              BriefLabel(eyebrow),
-              const SizedBox(height: Gap.xs),
+              Text(
+                eyebrow,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  fontWeight: FontWeight.w400,
+                  color: t.inkSoft,
+                ),
+              ),
+              const SizedBox(height: 2),
               Text(
                 bigDate,
-                style: AppFont.displayStyle.copyWith(
-                  fontSize: 40,
-                  height: 1.0,
-                  letterSpacing: -1.4,
-                  fontWeight: FontWeight.w900,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 28,
+                  height: 1.15,
+                  letterSpacing: -0.4,
+                  fontWeight: FontWeight.w800,
                   color: t.ink,
                 ),
               ),
@@ -257,8 +271,9 @@ class BriefDateHead extends StatelessWidget {
             if (rightTop != null)
               Text(
                 rightTop!,
-                style: AppFont.metaStyle.copyWith(
+                style: TextStyle(
                   fontSize: 12,
+                  height: 1.4,
                   color: t.inkSoft,
                 ),
               ),
@@ -266,8 +281,9 @@ class BriefDateHead extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 rightBottom!,
-                style: AppFont.metaStyle.copyWith(
-                  fontSize: 12.5,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
                   fontWeight: FontWeight.w800,
                   color: t.ink,
                 ),

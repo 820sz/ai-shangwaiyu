@@ -19,6 +19,7 @@ import '../../config/design_tokens.dart';
 import '../../config/theme.dart';
 import '../../config/v4_theme.dart';
 import '../graphics/graphics.dart';
+import '../rf/rf.dart';
 
 /// 压在"白/浅色面"上的墨色:深色主题下白玻璃/白胶囊仍是浅色,
 /// 上面的字必须用深墨(不能用 skin.ink —— 它本身是浅色的)。
@@ -59,27 +60,33 @@ class V4PageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
+    // v2.32：页面底统一到 Rf 琉璃底（底色 + 三枚柔光斑），内容区照旧。
     return Scaffold(
-      backgroundColor: skin.pageBg,
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: <Widget>[
-            V4HeroHeader(
-              domain: domain,
-              title: title,
-              eyebrow: eyebrow,
-              subtitle: subtitle,
-              actions: actions,
-              leadingBack: showAppBarBack,
-              chips: chips,
-              onTap: onHeaderTap,
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          const RfBackdrop(),
+          SafeArea(
+            bottom: false,
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: <Widget>[
+                V4HeroHeader(
+                  domain: domain,
+                  title: title,
+                  eyebrow: eyebrow,
+                  subtitle: subtitle,
+                  actions: actions,
+                  leadingBack: showAppBarBack,
+                  chips: chips,
+                  onTap: onHeaderTap,
+                ),
+                Padding(padding: bodyPadding, child: body),
+              ],
             ),
-            Padding(padding: bodyPadding, child: body),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -118,143 +125,29 @@ class V4HeroHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
-    final pastel = skin.pastelAt(domain.index);
-    final content = Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.page, Gap.sm, Gap.page, Gap.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              if (leadingBack)
-                IconButton(
-                  onPressed: () => Navigator.maybePop(context),
-                  icon: Icon(Icons.arrow_back_rounded, color: skin.ink),
-                  tooltip: '返回',
-                ),
-              Expanded(
-                child: eyebrow == null
-                    ? const SizedBox.shrink()
-                    : Text(
-                        eyebrow!,
-                        style: AppFont.tagStyle.copyWith(
-                          color: skin.inkSoft,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 10.5,
-                          letterSpacing: 1.8,
-                        ),
-                      ),
-              ),
-              if (actions != null)
-                for (final a in actions!) ...[
-                  a,
-                  const SizedBox(width: Gap.xs),
-                ],
-            ],
-          ),
-          const SizedBox(height: Gap.md),
-          Text(
-            title,
-            style: AppFont.displayStyle.copyWith(
-              color: skin.ink,
-              fontSize: 34,
-              height: 1.1,
-              letterSpacing: -1.2,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              subtitle!,
-              style: AppFont.bodyStyle.copyWith(
-                color: skin.inkSoft,
-                fontSize: 13,
-                height: 1.6,
-              ),
-            ),
-          ],
-          if (chips != null && chips!.isNotEmpty) ...[
-            const SizedBox(height: Gap.md),
-            Wrap(spacing: Gap.xs, runSpacing: Gap.xs, children: chips!),
-          ],
-          const SizedBox(height: Gap.md),
-        ],
-      ),
+    // v2.32：头图不再是"34px 巨型标题 + 两团光斑"（用户投诉"字体膨出"），
+    // 改成与全 App 同一个 Rf 页头（28/w800 + 柔光玻璃带）+ 可选的玻璃胶囊行。
+    final Widget header = RfPageHeader(
+      title: title,
+      eyebrow: eyebrow,
+      subtitle: subtitle,
+      actions: actions,
+      showBack: leadingBack,
     );
-
-    return ClipRRect(
-      borderRadius: BorderRadius.vertical(bottom: Radius.circular(bottomRadius)),
-      child: Stack(
-        children: <Widget>[
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: skin
-                    .copyWith(
-                      heroGradient: <Color>[
-                        skin.heroGradient.first,
-                        pastel.first.withValues(alpha: 0.55),
-                      ],
-                    )
-                    .heroGradient,
-              ),
-            ),
-            child: Stack(
-              children: <Widget>[
-                // 光斑:左上主色、右上粉,低透明度大半径 —— 只给底子"透气",
-                // 不干扰文字(文字是深墨,压在极浅的光斑上)
-                Positioned(
-                  left: -70,
-                  top: -90,
-                  child: _Blob(
-                    color: skin.accent.withValues(alpha: 0.30),
-                    size: 220,
-                  ),
-                ),
-                Positioned(
-                  right: -60,
-                  top: -40,
-                  child: _Blob(
-                    color: skin.accentAlt.withValues(alpha: 0.28),
-                    size: 200,
-                  ),
-                ),
-                onTap == null
-                    ? content
-                    : InkWell(onTap: onTap, child: content),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        onTap == null ? header : RfTapScale(onTap: onTap, child: header),
+        if (chips != null && chips!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(
+              spacing: RfGap.xs,
+              runSpacing: RfGap.xs,
+              children: chips!,
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  final Color color;
-  final double size;
-
-  const _Blob({required this.color, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: <Color>[
-            color,
-            color.withValues(alpha: 0),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
@@ -340,112 +233,15 @@ class V4DetailHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
-    final pastel = skin.pastelAt(domain.index);
-    return ClipRRect(
-      borderRadius:
-          BorderRadius.vertical(bottom: Radius.circular(bottomRadius)),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[
-              skin.heroGradient.first,
-              pastel.first.withValues(alpha: 0.55),
-            ],
-          ),
-        ),
-        child: Stack(
-          children: <Widget>[
-            Positioned(
-              left: -60,
-              top: -80,
-              child: _Blob(
-                color: skin.accent.withValues(alpha: 0.26),
-                size: 190,
-              ),
-            ),
-            Positioned(
-              right: -55,
-              top: -30,
-              child: _Blob(
-                color: skin.accentAlt.withValues(alpha: 0.22),
-                size: 170,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.page, Gap.xs, Gap.page, Gap.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      if (leading != null)
-                        leading!
-                      else if (leadingBack)
-                        V4IconAction(
-                          icon: Icons.arrow_back_rounded,
-                          tooltip: '返回',
-                          onTap: () => Navigator.maybePop(context),
-                        )
-                      else
-                        const SizedBox(width: 2),
-                      const SizedBox(width: Gap.xs),
-                      Expanded(
-                        child: eyebrow == null
-                            ? const SizedBox.shrink()
-                            : Text(
-                                eyebrow!,
-                                style: AppFont.tagStyle.copyWith(
-                                  color: skin.inkSoft,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 10,
-                                  letterSpacing: 1.6,
-                                ),
-                              ),
-                      ),
-                      if (actions != null)
-                        for (final a in actions!) ...[
-                          a,
-                          const SizedBox(width: Gap.xs),
-                        ],
-                    ],
-                  ),
-                  const SizedBox(height: Gap.sm),
-                  Padding(
-                    padding: EdgeInsets.only(left: leadingBack ? 2 : 0),
-                    child: Text(
-                      title,
-                      style: AppFont.displayStyle.copyWith(
-                        color: skin.ink,
-                        fontSize: 26,
-                        height: 1.1,
-                        letterSpacing: -0.8,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: EdgeInsets.only(left: leadingBack ? 2 : 0),
-                      child: Text(
-                        subtitle!,
-                        style: AppFont.bodyStyle.copyWith(
-                          color: skin.inkSoft,
-                          fontSize: 12.5,
-                          height: 1.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    // v2.32：内页头图与 Rf 页头同款（原来是"渐变大圆角 + 两团光斑"的另一套皮肤，
+    // 这正是用户说的"输入和输出顶部玻璃 ui 也不一样"）。
+    return RfPageHeader(
+      title: title,
+      eyebrow: eyebrow,
+      subtitle: subtitle,
+      actions: actions,
+      leading: leading,
+      showBack: leadingBack,
     );
   }
 }
@@ -465,24 +261,13 @@ class V4IconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: skin.dark
-            ? skin.surfaceAlt.withValues(alpha: 0.85)
-            : Colors.white.withValues(alpha: 0.85),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Icon(icon, size: 19, color: _inkOnLight(skin)),
-          ),
-        ),
-      ),
+    return RfHeaderAction(
+      icon: icon,
+      onTap: onTap,
+      tooltip: tooltip,
+      size: 19,
+      dimension: 32,
+      glass: true,
     );
   }
 }
@@ -520,25 +305,16 @@ class V4JellyAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final skin = V4Skin.of(context);
-    final radius = BorderRadius.vertical(
-      bottom: Radius.circular(skin.cardRadius),
-    );
-    // 标题样式从 textTheme 派生(而不是裸 TextStyle):
-    // 这样字体族跟着主题走 —— 真机上 CJK 回落正常,预览/测试里也不会掉进
-    // 默认 Ahem 字体变成方块。
+    // v2.32：不再是"域色渐变 + 底部大圆角"的第二套头图，改成全 App 同一条
+    // 柔光玻璃带（与 RfPage 页头同一像素规格），标题收到 26 以免与 28 差太多。
+    final Color bandTop = skin.dark
+        ? const Color(0xFF171A24)
+        : Colors.white.withValues(alpha: 0.75);
+    final Color bandBottom = skin.dark
+        ? const Color(0x00171A24)
+        : Colors.white.withValues(alpha: 0);
     final baseTitle = Theme.of(context).textTheme.titleMedium ??
         const TextStyle(fontSize: 16);
-    final pastel = skin.pastelAt(domain.index);
-    // 与 V4DetailHeader 同一套渐变:页面底色 → 域色浅染,保证"有颜色"而不是白加白
-    final headerGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: <Color>[
-        Color.alphaBlend(pastel.first.withValues(alpha: 0.55), skin.pageBg),
-        Color.alphaBlend(
-            skin.heroGradient.last.withValues(alpha: 0.75), skin.pageBg),
-      ],
-    );
     return AppBar(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -546,16 +322,16 @@ class V4JellyAppBar extends StatelessWidget implements PreferredSizeWidget {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleSpacing: 0,
-      shape: RoundedRectangleBorder(borderRadius: radius),
       iconTheme: IconThemeData(color: skin.ink),
       actionsIconTheme: IconThemeData(color: skin.ink),
       flexibleSpace: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: headerGradient,
-          borderRadius: radius,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[bandTop, bandBottom],
+          ),
         ),
-        // 必须给一个 expand 子节点:RenderDecoratedBox 没有 child 时在
-        // AppBar 里会塌成 0 尺寸(渐变直接不显示)。
         child: const SizedBox.expand(),
       ),
       leading: leading,
@@ -565,9 +341,9 @@ class V4JellyAppBar extends StatelessWidget implements PreferredSizeWidget {
         overflow: TextOverflow.ellipsis,
         style: baseTitle.copyWith(
           color: skin.ink,
-          fontSize: 17,
+          fontSize: 26,
           fontWeight: FontWeight.w800,
-          letterSpacing: -0.2,
+          letterSpacing: -0.4,
         ),
       ),
       bottom: bottom,

@@ -138,6 +138,25 @@ class OutputSourceService {
     }
   }
 
+  /// 高频薄弱点(今日表达题源用):错误档案 → [weakGrammarPoints] 排序。
+  ///
+  /// 为什么要在服务层兜一层:这个纯函数在 v2.31 还是**零调用**(见
+  /// OUTPUT-FUNCTION-V2 §3.1「weakGrammarPoints 目前零调用,正好接上来按薄弱点排序」),
+  /// 输出首页/出题器拿不到"你总在这几个点上栽",今日表达就只能随机抽题。
+  ///
+  /// 返回空 = 还没积累错误标签(或库读失败):调用方走内置话题兜底,
+  /// **不许**把空当成错误、也不许因此拦住用户开始表达。
+  static Future<List<String>> weakGrammarTags({int limit = 5}) async {
+    if (limit <= 0) return const <String>[];
+    try {
+      final rows = await DatabaseService.getErrorTags();
+      return weakGrammarPoints(rows, limit: limit);
+    } catch (e) {
+      debugPrint('ReadFlow 读取薄弱语法点失败(当空处理): $e');
+      return const <String>[];
+    }
+  }
+
   /// 把某篇材料的正文分块按顺序拼起来,最多 [kMaxCharsPerMaterial] 字符。
   ///
   /// 分块之间用空行连接:下游的 `pickSummaryParagraphs` 正是按空行分段,

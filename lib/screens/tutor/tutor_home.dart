@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app.dart';
-import '../../config/design_tokens.dart';
+import '../../config/v4_theme.dart';
 import '../../models/learner_model.dart';
 import '../../models/material_recommendation.dart' show LearnerProfile;
 import '../../providers/stats_provider.dart';
@@ -15,10 +15,7 @@ import '../../services/tutor_insights.dart';
 import '../../services/tutor_snapshot.dart';
 import '../../services/widget_service.dart';
 import '../../widgets/bottom_nav.dart';
-import '../../widgets/brief_kit.dart';
-import '../../widgets/error_state.dart';
-import '../../widgets/v4/v4_kit.dart';
-import '../../widgets/waiting.dart';
+import '../../widgets/rf/rf.dart';
 import '../input/learner_preferences_screen.dart';
 import 'placement_test_screen.dart';
 import 'tutor_chat_screen.dart';
@@ -26,18 +23,21 @@ import 'tutor_interview_screen.dart';
 import 'tutor_review_screen.dart';
 import 'tutor_task_detail_screen.dart';
 
-/// 助理首页 · B「每日简报」语言。
+/// 助理首页 ·「今天做什么」（v2.32 统一 IA）。
 ///
-/// v5(2026-11-06,用户选型):从「大卡瀑布」改成**每天早上的一张纸**——
-/// 40px 日期刊头 + 一句"今天有什么" + 时间线 + 这周事实 + 一句提醒 + 入口。
-/// 数据仍然由 [TutorSnapshotService] 一次组装(五维/任务/复盘),文案由
-/// [TutorBriefing] 纯函数生成;页面只负责排版与跳转。
+/// 信息架构（设计系统 §3.4，与「我的」的数据定位明确区分）：
+/// 1. Hero 一张：今天有 N 件事 · 约 M 分钟（每屏最多 1 张主角卡）；
+/// 2. 今天任务 3~5 条：标题 / 时长 / 开始，点一行进任务详情；
+/// 3. 复盘入口 1 行：近 7 天完成 X/Y；
+/// 4. 快捷（访谈 / 聊天 / 偏好 / 速测 / 自定义任务）全部收进「更多」，
+///    不再和主任务平级并列。
 ///
-/// 与旧版的区别(用户抱怨的"点进去又是一坨屎"):
-/// 1. 五维现状与复盘**搬进独立页面**([TutorReviewScreen]),首页只留摘要;
-/// 2. 每条任务可**点进详情页**([TutorTaskDetailScreen])做开始/完成/跳过/编辑,
-///    不再只有底部 `ListTile` 弹层;
-/// 3. 所有卡/色/字都走 [BriefTheme],与「我的」同一个语言。
+/// 页面骨架一律走 [RfPage]：页头 = 日期 eyebrow + 「助理」标题，不再自造
+/// 刊头/渐变头；旧 `BriefDateHead`/`BriefCard`/`BriefTimelineRow` 的语义
+/// 收敛到 Rf 层（Hero / 列表行 / 区块标题）。
+///
+/// 数据仍由 [TutorSnapshotService] 一次组装，文案仍由 [TutorBriefing] 纯函数
+/// 生成 —— 页面只负责排版与跳转，不在这里补数字/编文案。
 class TutorHomeScreen extends StatefulWidget {
   const TutorHomeScreen({super.key, this.previewDashboard, this.previewTasks});
 
@@ -58,7 +58,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
   TutorDashboard? _dash;
   List<Map<String, Object?>> _taskRows = const <Map<String, Object?>>[];
 
-  /// 最近一条对话摘要(对话在独立窗口,这里只做入口卡副标题)
+  /// 最近一条对话摘要(对话在独立窗口,这里只做入口行副标题)
   String _lastChatLine = '';
   bool _loading = true;
 
@@ -264,6 +264,36 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
     }
   }
 
+  /// 任务行右侧的「开始 / 继续」:标记 active + 按 payload.jump 跳到对应板块;
+  /// 没有跳转目标就进任务详情(与旧版主页主按钮同一套语义)。
+  Future<void> _startToday(BriefToday item) async {
+    final int? id = item.rawId;
+    if (id == null) {
+      await _addSuggestedTaskByTitle(item.title);
+      return;
+    }
+    Map<String, Object?>? row;
+    for (final Map<String, Object?> r in _taskRows) {
+      if (r['id'] == id) {
+        row = r;
+        break;
+      }
+    }
+    if (row == null) {
+      await _openTaskDetail(item);
+      return;
+    }
+    await _startTask(row);
+    if (!mounted) return;
+    final Object? payload = row['payload'];
+    final String jump = payload is Map ? '${payload['jump'] ?? ''}'.trim() : '';
+    if (jump.isNotEmpty) {
+      _jumpByActionId(jump);
+    } else {
+      await _openTaskDetail(item);
+    }
+  }
+
   Future<void> _addSuggestedTaskByTitle(String title) async {
     final List<TaskSuggestion> pool = _dash?.suggestions ?? const <TaskSuggestion>[];
     TaskSuggestion? hit;
@@ -320,7 +350,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                 hintText: '例如:把昨天的作文重写一遍',
               ),
             ),
-            const SizedBox(height: Gap.xs),
+            const SizedBox(height: RfGap.xs),
             TextField(
               controller: minCtrl,
               keyboardType: TextInputType.number,
@@ -384,22 +414,23 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final BriefTheme t = BriefTheme.of(context);
     if (_loading) {
-      return BriefScaffold(
-        child: Padding(
-          padding: const EdgeInsets.only(top: 24),
-          child: SkeletonLines(lines: 6, seed: 0),
-        ),
+      return const RfPage(
+        title: '助理',
+        back: false,
+        scroll: false,
+        body: RfLoading(label: '正在整理今天的事…'),
       );
     }
     final TutorDashboard? dash = _dash;
     final LearnerSnapshot? snap = _snapshot;
     if (dash == null || snap == null) {
-      return BriefScaffold(
-        child: Padding(
-          padding: const EdgeInsets.only(top: 40),
-          child: ErrorState(
+      return RfPage(
+        title: '助理',
+        back: false,
+        scroll: false,
+        body: Center(
+          child: RfErrorState(
             message: '诊断数据暂时读不到',
             onRetry: _refresh,
           ),
@@ -413,292 +444,315 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
       dailyLogs: logs.cast(),
       now: snap.now,
     );
-    final BriefToday? first = b.today.isEmpty ? null : b.today.first;
+    final List<BriefToday> today = _todayList(b);
+    final int totalMinutes = _totalMinutes(today);
+    final Map<String, num> metrics = dash.review.metrics;
+    final int planned = (metrics['planned'] ?? 0).toInt();
+    final int done = (metrics['done'] ?? 0).toInt();
+    final List<String> pending = b.pendingDimensions;
 
-    return BriefScaffold(
-      refresh: _refresh,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          BriefDateHead(
-            eyebrow: b.eyebrow,
-            bigDate: b.dateBig,
-            rightTop: b.weekday,
-            rightBottom: b.streakText,
-          ),
-          const SizedBox(height: Gap.md),
-          Text(
-            b.greeting,
-            style: AppFont.headingStyle.copyWith(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: t.ink,
+    return RfPage(
+      title: '助理',
+      eyebrow: _dateEyebrow(snap.now, b.weekday),
+      subtitle: snap.streakDays > 0 ? '连续 ${snap.streakDays} 天' : null,
+      back: false,
+      scroll: false,
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        color: V4Skin.of(context).accent,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: RfGap.page,
+          children: <Widget>[
+            // ── Hero:今天有 N 件事 · 约 M 分钟（每屏唯一主角卡）──
+            RfHeroCard(
+              eyebrow: '今天',
+              title: today.isEmpty
+                  ? '今天还没有排任务'
+                  : '今天有 ${today.length} 件事 · 约 $totalMinutes 分钟',
+              meta: today.isEmpty
+                  ? (b.dueWords > 0
+                      ? '有 ${b.dueWords} 个到期词，先清一件。'
+                      : '在「更多」里加一条自己的任务，或先做一次速测。')
+                  : b.lead,
+              trailingValue: b.dueWords > 0 ? '${b.dueWords}' : null,
+              trailingLabel: b.dueWords > 0 ? '个到期词' : null,
             ),
-          ),
-          const SizedBox(height: Gap.xs),
-          BriefLead(title: b.headline),
-          const SizedBox(height: Gap.md),
+            if (b.reminder != null) ...<Widget>[
+              const SizedBox(height: RfGap.xs),
+              RfNotice(text: b.reminder!),
+            ],
 
-          // ── 今天:时间线 + 主行动 ──
-          BriefCard(
-            highlight: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    const BriefLabel('今天的简报'),
-                    const Spacer(),
-                    if (b.totalMinutes > 0)
-                      Text(
-                        '约 ${b.totalMinutes} 分钟',
-                        style: AppFont.metaStyle.copyWith(
-                          fontSize: 12,
-                          color: t.inkFaint,
-                        ),
+            // ── 01 今天做什么:3~5 条（标题 / 时长 / 开始）──
+            const RfSectionTitle(index: '01', title: '今天做什么'),
+            RfCard(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: today.isEmpty
+                  ? RfEmptyState(
+                      compact: true,
+                      icon: Icons.event_available_outlined,
+                      title: '今天还没有任务',
+                      hint: '助理还没排建议；也可以自己加一条。',
+                      action: RfSecondaryButton(
+                        label: '自己加一条',
+                        onPressed: _addCustomTask,
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (b.today.isEmpty)
-                  BriefEmpty(
-                    title: '今天还没有任务',
-                    hint: b.dueWords > 0
-                        ? '有 ${b.dueWords} 个到期词,先清一件。'
-                        : '助理还没排建议,自己加一条。',
-                    actionLabel: '自己加一条',
-                    onAction: _addCustomTask,
-                  )
-                else
-                  for (var i = 0; i < b.today.length; i++)
-                    BriefTimelineRow(
-                      when: b.today[i].when,
-                      title: b.today[i].title,
-                      detail: b.today[i].detail,
-                      last: i == b.today.length - 1,
-                      onTap: () => _openTaskDetail(b.today[i]),
+                    )
+                  : Column(
+                      children: <Widget>[
+                        for (var i = 0; i < today.length; i++)
+                          _taskRow(today[i], i, today.length),
+                      ],
                     ),
-                if (b.todayNote.isNotEmpty) ...[
-                  const SizedBox(height: Gap.xs),
-                  Text(
-                    briefOneLine(b.todayNote),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFont.metaStyle.copyWith(
-                      fontSize: 12,
-                      color: t.inkFaint,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: Gap.md),
-                BriefPrimaryButton(
-                  label: first == null ? '自己加一条任务' : '开始:${_short(first.title)}',
-                  icon: first == null ? Icons.add : Icons.play_arrow,
-                  onTap: first == null
-                      ? _addCustomTask
-                      : () {
-                          if (first.rawId == null) {
-                            _addSuggestedTaskByTitle(first.title);
-                            return;
-                          }
-                          for (final Map<String, Object?> row in _taskRows) {
-                            if (row['id'] != first.rawId) continue;
-                            _startTask(row);
-                            final Object? payload = row['payload'];
-                            final String jump = payload is Map
-                                ? '${payload['jump'] ?? ''}'
-                                : '';
-                            if (jump.isNotEmpty) {
-                              _jumpByActionId(jump);
-                            } else {
-                              _openTaskDetail(first);
-                            }
-                            break;
-                          }
-                        },
-                ),
-                const SizedBox(height: Gap.xs),
-                BriefOutlineButton(
-                  label: '看全部任务与复盘',
-                  onTap: _openReview,
-                ),
-              ],
             ),
-          ),
-          const SizedBox(height: 14),
 
-          // ── 这周:真实数字 + 7 天柱 ──
-          BriefCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const BriefSectionTitle(eyebrow: '这周'),
-                if (b.weekStats.isEmpty)
-                  BriefEmpty(
-                    title: '本周还没有结算过的任务',
-                    hint: briefOneLine(b.weekNote),
-                    actionLabel: '去复盘',
-                    onAction: _openReview,
-                  )
-                else ...[
-                  BriefStatRow(
-                    stats: <BriefStat>[
-                      for (final BriefFact f in b.weekStats.take(3))
-                        BriefStat(
-                          value: f.value,
-                          label: f.label,
-                          valueSize: 24,
-                          color: switch (f.tone) {
-                            BriefTone.good => t.accent2,
-                            BriefTone.accent => t.accent,
-                            BriefTone.warn => t.warn,
-                            BriefTone.neutral => t.ink,
-                          },
-                        ),
-                    ],
-                  ),
-                  if (b.weekBarsTotal > 0) ...[
-                    const SizedBox(height: 14),
-                    BriefBars(values: b.weekBars, height: 30),
-                    const SizedBox(height: 6),
-                    Text(
-                      '近 7 天 合计 ${b.weekBarsTotal}',
-                      style: AppFont.metaStyle.copyWith(
-                        fontSize: 12,
-                        color: t.inkFaint,
-                      ),
-                    ),
-                  ],
-                ],
-              ],
+            // ── 02 复盘:1 行入口（近 7 天完成 X/Y）──
+            const RfSectionTitle(index: '02', title: '复盘'),
+            RfCard(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: RfListRow(
+                title: '现状与复盘',
+                subtitle: planned > 0
+                    ? '近 7 天完成 $done/$planned 条 · 五维现状'
+                    : '近 7 天还没有结算过的任务',
+                icon: Icons.insights_rounded,
+                tintIndex: 1,
+                trailingText: '${dash.insights.length} 维',
+                last: true,
+                onTap: _openReview,
+              ),
             ),
-          ),
 
-          // ── 一句提醒(有真实依据才出现)──
-          if (b.reminder != null) ...[
-            const SizedBox(height: 14),
-            BriefQuote(text: b.reminder!),
-          ],
+            // ── 画像缺口:缺什么问什么（有缺口才出现，选项点一下就存）──
+            if (_model.missingFields.isNotEmpty) ...<Widget>[
+              const RfSectionTitle(title: '补全画像'),
+              RfCard(child: _buildGapBody()),
+            ],
 
-          // ── 待测:没有数据就明说,并给"怎么测" ──
-          if (b.pendingDimensions.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            BriefCard(
+            // ── 03 更多:快捷全部收进来（不再与主任务平级并列）──
+            const RfSectionTitle(index: '03', title: '更多'),
+            RfCard(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  BriefLabel(
-                    '待测 ${b.pendingDimensions.length} 项',
-                    color: t.warn,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    briefOneLine(b.pendingHint),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFont.bodyStyle.copyWith(
-                      fontSize: 12,
-                      height: 1.55,
-                      color: t.inkSoft,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  BriefOutlineButton(
-                    label: '去做速测(5 分钟)',
+                  RfListRow(
+                    title: '词汇量速测',
+                    subtitle: pending.isEmpty
+                        ? '校准基线 · 约 5 分钟'
+                        : '待测:${pending.join('、')}',
+                    icon: Icons.speed_rounded,
+                    tintIndex: 0,
+                    trailingText: '约 5 分钟',
                     onTap: _openPlacement,
                   ),
-                ],
-              ),
-            ),
-          ],
-
-          // ── 访谈 / 画像缺口 ──
-          if ((snap.model.extras['interview_at'] as String?) == null) ...[
-            const SizedBox(height: 14),
-            BriefCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const BriefLabel('先聊两句'),
-                  const SizedBox(height: 8),
-                  Text(
-                    '6 个问题 · 1 分钟',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFont.bodyStyle.copyWith(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: t.inkSoft,
-                    ),
+                  RfListRow(
+                    title: '学习访谈',
+                    subtitle: (snap.model.extras['interview_at'] as String?) == null
+                        ? '还没聊过 · 6 个问题 1 分钟'
+                        : '目标 / 时长 / 题材，随时可改',
+                    icon: Icons.record_voice_over_outlined,
+                    tintIndex: 2,
+                    onTap: _openInterview,
                   ),
-                  const SizedBox(height: 12),
-                  BriefOutlineButton(label: '开始访谈', onTap: _openInterview),
+                  RfListRow(
+                    title: _lastChatLine.isEmpty ? '与 AI 聊聊' : '继续上次的对话',
+                    subtitle: _lastChatLine.isEmpty
+                        ? '聊卡点与计划，会记进长期记忆'
+                        : _clip(_lastChatLine, 40),
+                    icon: Icons.chat_bubble_outline_rounded,
+                    tintIndex: 3,
+                    onTap: () => _openChat(),
+                  ),
+                  RfListRow(
+                    title: '学习偏好',
+                    subtitle: _preferencesSubtitle(),
+                    icon: Icons.tune_rounded,
+                    tintIndex: 1,
+                    onTap: _openPreferences,
+                  ),
+                  RfListRow(
+                    title: '加一条自己的任务',
+                    subtitle: '自己定标题与预计时长',
+                    icon: Icons.add_task_rounded,
+                    tintIndex: 0,
+                    last: true,
+                    onTap: _addCustomTask,
+                  ),
                 ],
               ),
             ),
+            const SizedBox(height: RfGap.xs),
           ],
-          if (_model.missingFields.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            _buildGapCard(t),
-          ],
-
-          const SizedBox(height: 14),
-
-          // ── 入口 ──
-          BriefCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                BriefEntryRow(
-                  title: '现状分析与复盘',
-                  subtitle: _reviewSubtitle(b),
-                  trailingText: '${dash.insights.length} 维',
-                  dense: true,
-                  onTap: _openReview,
-                ),
-                BriefEntryRow(
-                  title: '学习任务',
-                  subtitle: _taskRows.isEmpty
-                      ? '今天还没有任务'
-                      : '${_taskRows.length} 条 · 点开看详情',
-                  dense: true,
-                  onTap: _openReview,
-                ),
-                BriefEntryRow(
-                  title: _lastChatLine.isEmpty ? '与 AI 聊聊' : '继续上次的对话',
-                  subtitle: _lastChatLine.isEmpty
-                      ? '聊卡点与计划,会记进长期记忆'
-                      : _clip(_lastChatLine, 40),
-                  dense: true,
-                  onTap: () => _openChat(),
-                ),
-                BriefEntryRow(
-                  title: '学习偏好',
-                  subtitle: _preferencesSubtitle(),
-                  dense: true,
-                  onTap: _openPreferences,
-                ),
-                BriefEntryRow(
-                  title: '学习访谈',
-                  subtitle: '目标 / 时长 / 题材',
-                  dense: true,
-                  showDivider: false,
-                  onTap: _openInterview,
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  String _reviewSubtitle(Briefing b) {
-    if (b.weekStats.isEmpty) return '五维现状 · 还没有结算数据';
-    return '五维现状 · 近 7 天';
+  /// 今天任务的一行:标题 / 副标(依据) / 时长 / 开始。
+  Widget _taskRow(BriefToday item, int index, int total) {
+    return RfListRow(
+      title: item.title,
+      subtitle: item.detail.isEmpty ? _statusText(item.status) : item.detail,
+      icon: _iconOf(item.status),
+      tintIndex: index % 4,
+      trailingText: _minutesOfItem(item) > 0 ? '${_minutesOfItem(item)} 分钟' : null,
+      trailing: RfPillButton(
+        label: item.status == 'active' ? '继续' : (item.rawId == null ? '加进今天' : '开始'),
+        icon: item.rawId == null ? Icons.add_rounded : Icons.play_arrow_rounded,
+        onTap: () => _startToday(item),
+      ),
+      showChevron: false,
+      last: index == total - 1,
+      onTap: () => _openTaskDetail(item),
+    );
   }
 
-  String _short(String s) => s.length <= 14 ? s : '${s.substring(0, 14)}…';
+  /// 画像缺口(缺什么问什么):选项点一下就存,不跳页。
+  Widget _buildGapBody() {
+    final List<String> missing = _model.missingFields;
+    final bool needGoal = (_model.goal?.value ?? '').isEmpty;
+    final bool needMinutes = (_model.dailyMinutes?.value ?? 0) <= 0;
+    final bool needInterests =
+        (_model.interests?.value ?? const <String>[]).isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          '助理还缺 ${missing.length} 项：${missing.join(' · ')}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: RfType.meta(V4Skin.of(context)),
+        ),
+        if (needGoal) ...<Widget>[
+          const SizedBox(height: RfGap.sm),
+          Text('你想把英语用在哪', style: RfType.label(V4Skin.of(context))),
+          const SizedBox(height: RfGap.xs),
+          Wrap(
+            spacing: RfGap.xs,
+            runSpacing: RfGap.xs,
+            children: <Widget>[
+              for (final String g in LearnerProfile.goalOptions)
+                RfPillButton(label: g, onTap: () => _saveSelf(goal: g)),
+            ],
+          ),
+        ],
+        if (needMinutes) ...<Widget>[
+          const SizedBox(height: RfGap.sm),
+          Text('每天能拿出多少时间', style: RfType.label(V4Skin.of(context))),
+          const SizedBox(height: RfGap.xs),
+          Wrap(
+            spacing: RfGap.xs,
+            runSpacing: RfGap.xs,
+            children: <Widget>[
+              for (final int m in const <int>[15, 30, 45, 60])
+                RfPillButton(
+                  label: '每天 $m 分钟',
+                  onTap: () => _saveSelf(dailyMinutes: m),
+                ),
+            ],
+          ),
+        ],
+        if (needInterests) ...<Widget>[
+          const SizedBox(height: RfGap.sm),
+          Text('想读什么题材', style: RfType.label(V4Skin.of(context))),
+          const SizedBox(height: RfGap.xs),
+          Wrap(
+            spacing: RfGap.xs,
+            runSpacing: RfGap.xs,
+            children: <Widget>[
+              for (final String i in LearnerProfile.interestOptions)
+                RfPillButton(
+                  label: i,
+                  onTap: () {
+                    final List<String> cur =
+                        List<String>.from(_model.interests?.value ?? const <String>[]);
+                    if (!cur.contains(i)) cur.add(i);
+                    _saveSelf(interests: cur);
+                  },
+                ),
+            ],
+          ),
+        ],
+        if (!_model.hasVocabBaseline) ...<Widget>[
+          const SizedBox(height: RfGap.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: RfTertiaryButton(
+              label: '去做词汇量速测(约 5 分钟)',
+              onPressed: _openPlacement,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ── 简报 → 展示模型 ────────────────────────────────────────────────
+
+  /// 今天任务:优先取落库任务(最多 5 条),一条都没有时退回简报里的建议。
+  ///
+  /// 简报侧 `Briefing.today` 只保留 3 条(它服务"一句话标题"),首页列表要
+  /// 3~5 条,所以这里按同一份 `todayTasks` 重新取、不查库。
+  List<BriefToday> _todayList(Briefing b) {
+    final List<BriefToday> out = <BriefToday>[];
+    for (final Map<String, Object?> row in _taskRows) {
+      final String status = _statusOf(row);
+      if (status == 'done' || status == 'skipped') continue;
+      if (out.length >= 5) break;
+      final Object? payload = row['payload'];
+      final String reason = payload is Map ? '${payload['reason'] ?? ''}'.trim() : '';
+      final int? minutes = row['target_minutes'] is num
+          ? (row['target_minutes'] as num).toInt()
+          : null;
+      out.add(
+        BriefToday(
+          when: minutes == null ? _statusText(status) : '$minutes 分钟',
+          title: '${row['title'] ?? ''}'.trim().isEmpty
+              ? '（未命名任务）'
+              : '${row['title']}',
+          detail: reason,
+          rawId: row['id'] is int ? row['id'] as int : null,
+          status: status,
+        ),
+      );
+    }
+    return out.isEmpty ? b.today : out;
+  }
+
+  static String _statusOf(Map<String, Object?> row) =>
+      '${row['status'] ?? (row['done_at'] != null ? 'done' : 'pending')}';
+
+  static String _statusText(String status) => switch (status) {
+        'done' => '已完成',
+        'skipped' => '已跳过',
+        'active' => '进行中',
+        'suggestion' => '助理建议',
+        _ => '待做',
+      };
+
+  static IconData _iconOf(String status) => switch (status) {
+        'active' => Icons.play_circle_outline_rounded,
+        'suggestion' => Icons.lightbulb_outline_rounded,
+        _ => Icons.radio_button_unchecked_rounded,
+      };
+
+  static int _minutesOfItem(BriefToday item) {
+    final RegExpMatch? m = RegExp(r'(\d+)\s*分钟').firstMatch(item.when);
+    if (m == null) return 0;
+    return int.tryParse(m.group(1) ?? '') ?? 0;
+  }
+
+  static int _totalMinutes(List<BriefToday> items) {
+    var total = 0;
+    for (final BriefToday t in items) {
+      total += _minutesOfItem(t);
+    }
+    return total;
+  }
+
+  /// 页头 eyebrow:「12 月 13 日 · 周六」
+  static String _dateEyebrow(DateTime at, String weekday) =>
+      '${at.month} 月 ${at.day} 日 · $weekday';
 
   static String _clip(String s, int max) =>
       s.length <= max ? s : '${s.substring(0, max)}…';
@@ -710,74 +764,6 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
     if (total == 0) return '朗读音色 · 屏蔽题材与关键词';
     final String shown = <String>[...topics, ...keywords].take(3).join('、');
     return '已屏蔽:$shown${total > 3 ? ' 等 $total 项' : ''}';
-  }
-
-  /// 画像缺口卡:缺什么问什么(选项点一下就存,不跳页)
-  Widget _buildGapCard(BriefTheme t) {
-    final List<String> missing = _model.missingFields;
-    return BriefCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          BriefLabel('助理还缺 ${missing.length} 项', color: t.warn),
-          const SizedBox(height: 6),
-          Text(
-            missing.join(' · '),
-            style: AppFont.metaStyle.copyWith(fontSize: 12, color: t.inkSoft),
-          ),
-          const SizedBox(height: 10),
-          if ((_model.goal?.value ?? '').isEmpty)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: <Widget>[
-                for (final String g in LearnerProfile.goalOptions)
-                  ActionChip(
-                    label: Text(g),
-                    onPressed: () => _saveSelf(goal: g),
-                  ),
-              ],
-            ),
-          if ((_model.dailyMinutes?.value ?? 0) <= 0) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: <Widget>[
-                for (final int m in const <int>[15, 30, 45, 60])
-                  ActionChip(
-                    label: Text('每天 $m 分钟'),
-                    onPressed: () => _saveSelf(dailyMinutes: m),
-                  ),
-              ],
-            ),
-          ],
-          if ((_model.interests?.value ?? const <String>[]).isEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: <Widget>[
-                for (final String i in LearnerProfile.interestOptions)
-                  ActionChip(
-                    label: Text(i),
-                    onPressed: () {
-                      final List<String> cur =
-                          List<String>.from(_model.interests?.value ?? const <String>[]);
-                      if (!cur.contains(i)) cur.add(i);
-                      _saveSelf(interests: cur);
-                    },
-                  ),
-              ],
-            ),
-          ],
-          if (!_model.hasVocabBaseline) ...[
-            const SizedBox(height: 10),
-            BriefOutlineButton(label: '去做词汇量速测(约 5 分钟)', onTap: _openPlacement),
-          ],
-        ],
-      ),
-    );
   }
 }
 
@@ -822,15 +808,19 @@ class _ReviewEntryPointState extends State<_ReviewEntryPoint> {
   Widget build(BuildContext context) {
     final TutorDashboard? dash = _dash;
     if (_loading) {
-      return const Scaffold(body: Padding(
-        padding: EdgeInsets.all(20),
-        child: SkeletonLines(lines: 6, seed: 1),
-      ));
+      return const RfPage(
+        title: '复盘',
+        scroll: false,
+        body: RfLoading(label: '正在汇总复盘数据…'),
+      );
     }
     if (dash == null) {
-      return Scaffold(
-        appBar: const V4JellyAppBar(title: '复盘'),
-        body: ErrorState(message: _error ?? '复盘数据读不到', onRetry: _load),
+      return RfPage(
+        title: '复盘',
+        scroll: false,
+        body: Center(
+          child: RfErrorState(message: _error ?? '复盘数据读不到', onRetry: _load),
+        ),
       );
     }
     return TutorReviewScreen(dashboard: dash, onChanged: _load);

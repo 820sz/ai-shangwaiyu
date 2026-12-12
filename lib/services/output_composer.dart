@@ -35,6 +35,7 @@ import 'package:flutter/foundation.dart';
 import 'base_api.dart';
 import 'deepseek_api.dart';
 import 'deepseek_search.dart';
+import 'output_expression.dart';
 import 'output_paper.dart';
 import 'output_rubric.dart';
 
@@ -1236,25 +1237,36 @@ class OutputComposer {
     );
   }
 
-  /// 评分(一次 AI rubric 调用)。
+  /// 评分 + 三段反馈(一次 AI 调用)。
   ///
   /// [task] 是题面/题目要求(评分提示词必须带题目,否则"内容切题"没法判);
-  /// [answer] 是用户作答。失败(未配置/解析失败/网络)返回 null。
+  /// [answer] 是用户作答。失败(未配置/网络)返回 null;
+  /// **模型返回了文字但不是可解析 JSON** 时降级为 [ScoredOutput.degraded]
+  /// (只存档、展示原文,不判分)—— 不许把用户拿到的反馈丢掉。
+  ///
+  /// [previousAnswer] 只给「改一版」用:同一套提示词追加一句"这是修改后的第二版",
+  /// 让模型先说这一版哪里变好;diff 由本地纯函数算,所以**不额外增加调用**。
   Future<ScoredOutput?> score({
     required OutputRubric rubric,
     required String task,
     required String answer,
     String? notes,
+    String? previousAnswer,
   }) async {
     if (answer.trim().isEmpty) return null;
     if (rubric.dimensions.isEmpty) return null;
+    final revisionNotes = revisionNote(previousAnswer: previousAnswer ?? '');
+    final mergedNotes = <String>[
+      if (notes != null && notes.trim().isNotEmpty) notes.trim(),
+      if (revisionNotes.isNotEmpty) revisionNotes,
+    ].join('\n\n');
     final prompt = OutputPrompt(
       system: '你是严谨的英语评分员,只输出 JSON。',
       user: buildScoringPrompt(
         rubric: rubric,
         task: task,
         answer: answer,
-        notes: notes,
+        notes: mergedNotes.isEmpty ? null : mergedNotes,
       ),
     );
     final content = await _complete(
@@ -1268,7 +1280,11 @@ class OutputComposer {
       thinkingLevel: BaseApiService.thinkingForTask('scoring'),
     );
     if (content == null) return null;
-    return parseScoringResult(content, rubric: rubric);
+    final scored = parseScoringResult(content, rubric: rubric);
+    if (scored != null) return scored;
+    // 容错降级:模型没按 JSON 返回 → 原文当纯文本反馈,不判分、不白屏。
+    debugPrint('ReadFlow 评分结果非结构化(已降级为纯文本反馈)');
+    return ScoredOutput.degraded(content);
   }
 
   // ── HTTP(复用现有 DeepseekApiService,不新建 Dio) ───────────────────

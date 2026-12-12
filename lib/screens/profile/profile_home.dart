@@ -3,13 +3,11 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/constants.dart';
-import '../../config/design_tokens.dart';
-import '../../config/theme.dart';
+import '../../config/v4_theme.dart';
 import '../../models/learner_model.dart';
 import '../../providers/bookmark_provider.dart';
 import '../../providers/stats_provider.dart';
 import '../../providers/vocab_provider.dart';
-import '../../services/about_content.dart';
 import '../../services/api_endpoint.dart';
 import '../../services/database.dart';
 import '../../services/doubao_api.dart';
@@ -22,15 +20,13 @@ import '../../services/translation_diagnostics.dart';
 import '../../services/update_service.dart';
 import '../../services/widget_service.dart';
 import '../../utils/crash_logger.dart';
-import '../../widgets/brief_kit.dart';
 import '../../widgets/profile_name_card.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/update_dialog.dart';
-import '../../widgets/waiting.dart';
 import '../input/learner_preferences_screen.dart';
 import '../review/review_screen.dart';
 import '../tutor/placement_test_screen.dart';
 import '../writing/writing_logs_screen.dart';
-import 'about_doc_screen.dart';
 import 'about_screen.dart';
 import 'api_settings.dart';
 import 'appearance_screen.dart';
@@ -42,13 +38,21 @@ import 'vocab_list.dart';
 import 'weekly_report_screen.dart';
 import 'widget_settings_screen.dart';
 
-/// 「我的」首页 · B「每日简报」语言。
+/// 「我的」首页（v2.32 IA 收敛版）。
 ///
-/// 用户选型(2026-11-06):助理/我的 = B 每日简报 + A 数据内页。
-/// 这一页从「9 个入口行平铺」改成**本周简报**:
-/// 刊头 → 一句本周结论 + 一段事实 → 名片 → 本周事实卡(真实数字 + 7 天柱)
-/// → 分组入口(学习 / 数据 / 设置)。数据全部来自现有 Provider 与 Hive:
-/// `StatsProvider` / `LearnerModelStore` / 错误档案条数 / 写译记录条数。
+/// 定位：**数据页**，与「助理」的今日简报明确区分——
+/// 助理回答"今天做什么"，我的回答"我积累了多少、数据在哪看"。
+/// 所以页头不用 `BriefDateHead`（那是助理的刊头），改成 [RfPage] 数据型页头：
+/// 日期做 eyebrow、状态数字做 subtitle。
+///
+/// 入口从旧版「9 个并列入口 + 3 张关于卡」收敛成 3 组（设计系统 §3.3）：
+/// 1. Hero 学习概览（本周 X 点 / 连续 N 天 / 词汇量 + 近 7 天柱）
+/// 2. 名片（1 张卡，点开编辑）
+/// 3. 数据（统计 / 周报 / 错误档案 / 写译记录）+ 内容（生词本 / 收藏 / 复习 / 词汇量测试）
+///    + 设置（API / 学习偏好 / 外观 / 备份 / 小组件 / 关于与更新）
+///
+/// 数据全部来自现有 Provider 与 Hive：`StatsProvider` / `BookmarkProvider` /
+/// `LearnerModelStore` / 错误档案条数 / 写译记录条数；没有的数据不假装有。
 class ProfileHomeScreen extends StatefulWidget {
   const ProfileHomeScreen({super.key});
 
@@ -94,6 +98,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     } catch (_) {
       // 同上:写译记录读失败只是少一个数字
     }
+    if (!mounted) return;
     await Future.wait(<Future<void>>[
       context.read<StatsProvider>().loadStats(),
       context.read<VocabProvider>().loadVocabularies(),
@@ -106,15 +111,18 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final StatsProvider stats = context.watch<StatsProvider>();
-    final BriefTheme t = BriefTheme.of(context);
+    final BookmarkProvider bookmarks = context.watch<BookmarkProvider>();
+    final V4Skin s = V4Skin.of(context);
+
     if (_loading) {
-      return BriefScaffold(
-        child: Padding(
-          padding: const EdgeInsets.only(top: 24),
-          child: SkeletonLines(lines: 6, seed: 2),
-        ),
+      return const RfPage(
+        back: false,
+        eyebrow: '我的 · PROFILE',
+        title: '我的',
+        body: RfLoading(label: '正在准备你的数据…'),
       );
     }
+
     final MineBriefing b = MineBriefing.build(
       totalVocab: stats.totalVocab,
       streakDays: stats.streakDays,
@@ -127,301 +135,258 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
       vocabLow: _learnerModel.vocabLow,
       vocabHigh: _learnerModel.vocabHigh,
     );
+    final int bookmarkCount = bookmarks.items.length;
 
-    return BriefScaffold(
-      refresh: _loadAll,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          BriefDateHead(
-            eyebrow: '我的 · PROFILE',
-            bigDate: b.dateBig,
-            rightTop: b.weekday,
-            rightBottom:
-                b.streakDays > 0 ? '连续 ${b.streakDays} 天' : '还没形成连续记录',
-          ),
-          const SizedBox(height: Gap.md),
-          Text(
-            b.greeting,
-            style: AppFont.headingStyle.copyWith(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: t.ink,
-            ),
-          ),
-          const SizedBox(height: Gap.xs),
-          BriefLead(title: b.headline, body: _safeLead(b.lead)),
-          const SizedBox(height: Gap.md),
-
-          // ── 个性化名片(保留原有头像/背景/签名能力)──
-          ProfileNameCard(vocabCount: stats.totalVocab),
-          const SizedBox(height: Gap.md),
-
-          // ── 本周事实 ──
-          BriefCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                BriefSectionTitle(
-                  eyebrow: '本周',
-                  trailing: '看本周报告',
-                  onTrailingTap: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const WeeklyReportScreen(),
+    return RfPage(
+      back: false,
+      eyebrow: '${b.dateBig} · ${b.weekday}',
+      title: '我的',
+      subtitle: _headerSubtitle(stats),
+      scroll: false,
+      body: RefreshIndicator(
+        onRefresh: _loadAll,
+        color: s.accent,
+        child: ListView(
+          padding: RfGap.page,
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: <Widget>[
+            // ── Hero：学习概览（全屏唯一一张渐变主角卡）──
+            RfHeroCard(
+              eyebrow: '学习概览 · 本周',
+              title: b.headline,
+              meta: b.gaps.isEmpty ? null : '还缺：${b.gaps.join('、')}',
+              bottom: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: <Widget>[
+                      _HeroStat(
+                        value: '${b.weekBarsTotal}',
+                        label: '本周点',
                       ),
-                    );
-                    if (mounted) await _loadAll();
-                  },
-                ),
-                if (b.facts.isEmpty)
-                  BriefEmpty(
-                    title: '这周还没有学习记录',
-                    hint: '收词或练习后,这里出现真实数字。',
-                    actionLabel: '去输入页',
-                    onAction: () => Navigator.maybePop(context),
-                  )
-                else
-                  BriefStatRow(
-                    stats: <BriefStat>[
-                      for (final BriefFact f in b.facts.take(3))
-                        BriefStat(
-                          value: f.value,
-                          label: f.label,
-                          valueSize: 24,
-                          color: switch (f.tone) {
-                            BriefTone.good => t.accent2,
-                            BriefTone.accent => t.accent,
-                            BriefTone.warn => t.warn,
-                            BriefTone.neutral => t.ink,
-                          },
-                        ),
+                      _HeroStat(
+                        value: '${b.streakDays}',
+                        label: '连续天',
+                      ),
+                      _HeroStat(
+                        value: _vocabMetric(),
+                        label: '词汇量',
+                      ),
                     ],
                   ),
-                if (b.weekBars.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  BriefBars(values: b.weekBars, height: 30),
-                  const SizedBox(height: 6),
-                  Text(
-                    '近 7 天 合计 ${b.weekBarsTotal}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFont.metaStyle.copyWith(
-                      fontSize: 11,
-                      color: t.inkFaint,
-                    ),
-                  ),
+                  const SizedBox(height: RfGap.sm),
+                  _WeekBars(values: b.weekBars, total: b.weekBarsTotal),
                 ],
-                if (b.gaps.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    '还缺:${b.gaps.join('、')}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFont.metaStyle.copyWith(
-                      fontSize: 11,
-                      height: 1.5,
-                      color: t.warn,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: Gap.sm),
 
-          // ── 学习 ──
-          BriefCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                BriefEntryRow(
-                  title: '词汇量测试',
-                  subtitle: b.vocabText,
-                  dense: true,
-                  onTap: _pickPlacement,
-                ),
-                BriefEntryRow(
-                  title: '我的生词本',
-                  subtitle: '${stats.totalVocab} 个词',
-                  dense: true,
-                  onTap: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const VocabListScreen(),
-                      ),
-                    );
-                    if (mounted) await _loadAll();
-                  },
-                ),
-                BriefEntryRow(
-                  title: '复习模式',
-                  subtitle: '抽认卡记忆',
-                  dense: true,
-                  onTap: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(builder: (_) => const ReviewScreen()),
-                    );
-                    if (mounted) await _loadAll();
-                  },
-                ),
-                BriefEntryRow(
-                  title: '收藏夹',
-                  subtitle: '洞见与好句',
-                  dense: true,
-                  showDivider: false,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(builder: (_) => const BookmarksScreen()),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: Gap.sm),
+            // ── 名片：1 张卡，点开编辑（原有头像/背景/签名能力不变）──
+            const SizedBox(height: RfGap.md),
+            ProfileNameCard(vocabCount: stats.totalVocab),
 
-          // ── 数据与回顾 ──
-          BriefCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                BriefEntryRow(
-                  title: '学习统计',
-                  subtitle: '趋势 / 热力图 / 月度',
-                  dense: true,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(builder: (_) => const StatsPageScreen()),
-                  ),
+            // ── 01 数据 ──
+            const RfSectionTitle(index: '01', title: '数据'),
+            _group(<Widget>[
+              RfListRow(
+                icon: Icons.insights_rounded,
+                tintIndex: 0,
+                title: '学习统计',
+                subtitle: '趋势 / 热力图 / 月度',
+                trailingText: stats.totalExercises > 0
+                    ? '累计 ${stats.totalExercises} 次'
+                    : null,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const StatsPageScreen()),
                 ),
-                BriefEntryRow(
-                  title: '本周报告',
-                  subtitle: '本周做了什么、下周改什么',
-                  dense: true,
-                  onTap: () => Navigator.push(
+              ),
+              RfListRow(
+                icon: Icons.calendar_view_week_rounded,
+                tintIndex: 1,
+                title: '本周报告',
+                subtitle: '本周做了什么 · 下周改什么',
+                onTap: () async {
+                  await Navigator.push(
                     context,
                     MaterialPageRoute<void>(
                       builder: (_) => const WeeklyReportScreen(),
                     ),
-                  ),
-                ),
-                BriefEntryRow(
-                  title: '错误档案',
-                  subtitle: _activeErrorKinds > 0
-                      ? '待处理 $_activeErrorKinds 类'
-                      : '写译 / 测验 / 复习错题',
-                  trailingText: _activeErrorKinds > 0 ? '$_activeErrorKinds 类' : null,
-                  dense: true,
-                  onTap: _openErrorArchive,
-                ),
-                BriefEntryRow(
-                  title: '写译记录',
-                  subtitle: _writingLogCount > 0
-                      ? '$_writingLogCount 篇 · 按日期归档'
-                      : '按日期归档的写译记录',
-                  trailingText: _writingLogCount > 0 ? '$_writingLogCount 篇' : null,
-                  dense: true,
-                  onTap: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const WritingLogsScreen(),
-                      ),
-                    );
-                    if (mounted) await _loadAll();
-                  },
-                ),
-                BriefEntryRow(
-                  title: '备份与导出',
-                  subtitle: '备份 / CSV / Anki 包',
-                  dense: true,
-                  showDivider: false,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(builder: (_) => const BackupScreen()),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: Gap.sm),
-
-          // ── 设置 ──
-          BriefCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                BriefEntryRow(
-                  title: 'API 设置',
-                  subtitle: '配置 API Key',
-                  dense: true,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(builder: (_) => const ApiSettingsScreen()),
-                  ),
-                ),
-                BriefEntryRow(
-                  title: '学习偏好',
-                  subtitle: _preferencesSubtitle(),
-                  dense: true,
-                  onTap: _openPreferences,
-                ),
-                BriefEntryRow(
-                  title: '外观',
-                  subtitle: '主题 · 开屏文案',
-                  dense: true,
-                  onTap: () => Navigator.push(
+                  );
+                  if (mounted) await _loadAll();
+                },
+              ),
+              RfListRow(
+                icon: Icons.fact_check_outlined,
+                tintIndex: 2,
+                title: '错误档案',
+                subtitle: _activeErrorKinds > 0
+                    ? '待处理 $_activeErrorKinds 类'
+                    : '写译 / 测验 / 复习错题',
+                trailingText:
+                    _activeErrorKinds > 0 ? '$_activeErrorKinds 类' : null,
+                onTap: _openErrorArchive,
+              ),
+              RfListRow(
+                icon: Icons.edit_note_rounded,
+                tintIndex: 3,
+                title: '写译记录',
+                subtitle: _writingLogCount > 0
+                    ? '$_writingLogCount 篇 · 按日期归档'
+                    : '按日期归档的写译记录',
+                trailingText: _writingLogCount > 0 ? '$_writingLogCount 篇' : null,
+                last: true,
+                onTap: () async {
+                  await Navigator.push(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) => const AppearanceScreen(),
+                      builder: (_) => const WritingLogsScreen(),
                     ),
-                  ),
-                ),
-                BriefEntryRow(
-                  title: '桌面小组件',
-                  subtitle: '任务与待复习数',
-                  dense: true,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => const WidgetSettingsScreen(),
-                    ),
-                  ),
-                ),
-                BriefEntryRow(
-                  title: '关于与更新',
-                  subtitle: '版本 / 更新 / 许可',
-                  dense: true,
-                  showDivider: false,
-                  onTap: _openAbout,
-                ),
-              ],
-            ),
-          ),
+                  );
+                  if (mounted) await _loadAll();
+                },
+              ),
+            ]),
 
-          // ── 关于(用户第 8 条:底部新增关于栏,三个入口)──
-          BriefCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                for (final AboutDoc doc in AboutDoc.values) ...<Widget>[
-                  BriefEntryRow(
-                    title: doc.title,
-                    subtitle: doc.subtitle,
-                    dense: true,
-                    showDivider: doc != AboutDoc.values.last,
-                    onTap: () => _openDoc(doc),
+            // ── 02 内容 ──
+            const RfSectionTitle(index: '02', title: '内容'),
+            _group(<Widget>[
+              RfListRow(
+                icon: Icons.menu_book_rounded,
+                tintIndex: 1,
+                title: '我的生词本',
+                subtitle: '生词 / 短语 / 句子',
+                trailingText: '${stats.totalVocab} 词',
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const VocabListScreen()),
+                  );
+                  if (mounted) await _loadAll();
+                },
+              ),
+              RfListRow(
+                icon: Icons.bookmark_rounded,
+                tintIndex: 2,
+                title: '收藏夹',
+                subtitle: '洞见与好句',
+                trailingText: '$bookmarkCount 条',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const BookmarksScreen()),
+                ),
+              ),
+              RfListRow(
+                icon: Icons.style_rounded,
+                tintIndex: 0,
+                title: '复习模式',
+                subtitle: '按 FSRS 排期抽认',
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const ReviewScreen()),
+                  );
+                  if (mounted) await _loadAll();
+                },
+              ),
+              RfListRow(
+                icon: Icons.speed_rounded,
+                tintIndex: 3,
+                title: '词汇量测试',
+                subtitle: '区间估计 · 约 5 分钟 · 可重测',
+                last: true,
+                onTap: _pickPlacement,
+              ),
+            ]),
+
+            // ── 03 设置 ──
+            const RfSectionTitle(index: '03', title: '设置'),
+            _group(<Widget>[
+              RfListRow(
+                icon: Icons.key_rounded,
+                tintIndex: 3,
+                title: 'API 设置',
+                subtitle: 'Key / 模型 / 翻译槽位',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const ApiSettingsScreen()),
+                ),
+              ),
+              RfListRow(
+                icon: Icons.tune_rounded,
+                tintIndex: 0,
+                title: '学习偏好',
+                subtitle: _preferencesSubtitle(),
+                onTap: _openPreferences,
+              ),
+              RfListRow(
+                icon: Icons.palette_outlined,
+                tintIndex: 1,
+                title: '外观',
+                subtitle: '主题 · 开屏文案',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AppearanceScreen(),
                   ),
-                ],
-              ],
-            ),
-          ),
-        ],
+                ),
+              ),
+              RfListRow(
+                icon: Icons.cloud_upload_outlined,
+                tintIndex: 2,
+                title: '备份与导出',
+                subtitle: '备份 / CSV / Anki 包',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const BackupScreen()),
+                ),
+              ),
+              RfListRow(
+                icon: Icons.widgets_outlined,
+                tintIndex: 0,
+                title: '桌面小组件',
+                subtitle: '任务与待复习数',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const WidgetSettingsScreen(),
+                  ),
+                ),
+              ),
+              RfListRow(
+                icon: Icons.info_outline_rounded,
+                tintIndex: 1,
+                title: '关于与更新',
+                subtitle: '版本 / 更新 / 开源许可',
+                last: true,
+                onTap: _openAbout,
+              ),
+            ]),
+            const SizedBox(height: RfGap.xl),
+          ],
+        ),
       ),
     );
+  }
+
+  /// 一组列表行 = 一张玻璃卡（卡中卡 0 层）。
+  Widget _group(List<Widget> rows) => RfCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        child: Column(children: rows),
+      );
+
+  /// 页头 subtitle：一行真实状态数字（不是"欢迎回来"这类废话）。
+  String _headerSubtitle(StatsProvider stats) {
+    final List<String> parts = <String>['词库 ${stats.totalVocab} 词'];
+    if (stats.totalExercises > 0) parts.add('练习 ${stats.totalExercises} 次');
+    if (_writingLogCount > 0) parts.add('写译 $_writingLogCount 篇');
+    return parts.join(' · ');
+  }
+
+  /// Hero 的词汇量：只认真实基线；没测就写「未测」，不拿词库数冒充。
+  String _vocabMetric() {
+    final int estimate = _learnerModel.vocabEstimate?.value ?? 0;
+    return estimate > 0 ? '$estimate' : '未测';
   }
 
   Future<void> _openErrorArchive() async {
@@ -454,78 +419,34 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     );
   }
 
-  /// 关于三入口(软件声明 / 软件特色 / 软件思想)
-  Future<void> _openDoc(AboutDoc doc) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => AboutDocScreen(doc: doc)),
-    );
-  }
-
   /// 词汇量测试:基线有/没有都给同一入口,弹层选速测或完整版
   Future<void> _pickPlacement() async {
     final bool hasBaseline = (_learnerModel.vocabEstimate?.value ?? 0) > 0;
-    final String? choice = await showModalBottomSheet<String>(
+    final String? choice = await showRfSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (BuildContext ctx) {
-        final ThemeData theme = Theme.of(ctx);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.md),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '词汇量测试',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: Gap.xxs),
-                Text(
-                  '区间估计,可随时重测。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.5,
-                  ),
-                ),
-                if (hasBaseline) ...[
-                  const SizedBox(height: Gap.xs),
-                  Text(
-                    '当前基线:${_baselineDetail()}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: Gap.md),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(ctx, 'quick'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                    ),
-                    child: const Text('速测(约 5 分钟)'),
-                  ),
-                ),
-                const SizedBox(height: Gap.xs),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(ctx, 'full'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                    ),
-                    child: const Text('完整版(约 10 分钟)'),
-                  ),
-                ),
-              ],
-            ),
+      title: '词汇量测试',
+      subtitle: hasBaseline
+          ? '当前基线：${_baselineDetail()}'
+          : '区间估计，可随时重测。',
+      body: (BuildContext ctx) => Column(
+        children: <Widget>[
+          RfListRow(
+            icon: Icons.bolt_rounded,
+            tintIndex: 1,
+            title: '速测',
+            subtitle: '约 5 分钟 · 快速给出区间',
+            onTap: () => Navigator.of(ctx).pop('quick'),
           ),
-        );
-      },
+          RfListRow(
+            icon: Icons.straighten_rounded,
+            tintIndex: 3,
+            title: '完整版',
+            subtitle: '约 10 分钟 · 估计更稳',
+            last: true,
+            onTap: () => Navigator.of(ctx).pop('full'),
+          ),
+        ],
+      ),
     );
     if (choice == null || !mounted) return;
     await _startPlacement(full: choice == 'full');
@@ -544,31 +465,6 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
   }
 
   String _baselineDetail() => LearnerContext.describeBaseline(_learnerModel);
-
-  /// 我的首页 lead 的安全截断(v2.31)。
-  ///
-  /// 旧实现直接用 `briefOneLine(b.lead)`(30 字硬截),把
-  /// 「词汇量约 4250 词（2741-…」截成半截括号 —— 用户截图里就是一行乱码感。
-  /// 时间/词数等真实数据不丢:删掉的是**补充性的括号区间**,
-  /// 词库数、词汇量、连续天数这些主数据仍在正文与卡片里。
-  static String _safeLead(String raw) {
-    String s = raw.trim();
-    if (s.isEmpty) return s;
-    // 括号里的"参考范围"是补充信息:截断时宁可整段去掉,不要留半个括号
-    s = s.replaceAll(RegExp(r'[（(][^）)]*[）)]'), ' ');
-    // 收拢分隔符与空段
-    s = s.replaceAll(RegExp(r'\s*[·,;]\s*'), ' · ');
-    s = s.replaceAll(RegExp(r'^[\s·,;]+'), '').trim();
-    // 只留第一句
-    final int cut = s.indexOf(RegExp(r'[。;;!！?？]'));
-    if (cut >= 0) s = s.substring(0, cut).trim();
-    const int max = 46;
-    if (s.length <= max) return s;
-    // 按「·」边界裁,保证不会切在数字/单词中间
-    final int lastSep = s.substring(0, max).lastIndexOf(' · ');
-    if (lastSep >= 12) return s.substring(0, lastSep).trim();
-    return s.substring(0, max).trim();
-  }
 
   String _preferencesSubtitle() {
     final List<String> topics = _learnerModel.blockedTopics;
@@ -659,54 +555,151 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     ].join('\n');
 
     if (!mounted) return;
-    showDialog<void>(
+    await showRfSheet<void>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('诊断信息'),
-        content: SingleChildScrollView(
-          child: SelectableText(
+      title: '诊断信息',
+      subtitle: '截图给开发者即可定位；Key 只显示厂商与长度。',
+      body: (BuildContext ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SelectableText(
             summary,
-            style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+            style: RfType.meta(V4Skin.of(ctx)).copyWith(fontFamily: 'monospace'),
           ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: AppTheme.dangerColor(ctx),
-            ),
+          const SizedBox(height: RfGap.sm),
+          RfSecondaryButton(
+            label: '清空崩溃日志',
+            danger: true,
             onPressed: () async {
-              final bool? confirmed = await showDialog<bool>(
-                context: ctx,
-                builder: (BuildContext c) => AlertDialog(
-                  title: const Text('清空崩溃日志?'),
-                  content: const Text(
-                    '只会删除本机保存的崩溃诊断记录,不影响生词、材料、'
+              final bool ok = await showRfConfirm(
+                ctx,
+                title: '清空崩溃日志?',
+                message: '只会删除本机保存的崩溃诊断记录,不影响生词、材料、'
                     '学习统计与 API Key。清空后无法恢复。',
-                  ),
-                  actions: <Widget>[
-                    TextButton(
-                      onPressed: () => Navigator.pop(c, false),
-                      child: const Text('取消'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(c, true),
-                      child: const Text('清空'),
-                    ),
-                  ],
-                ),
+                confirmLabel: '清空',
+                danger: true,
               );
-              if (confirmed != true) return;
+              if (!ok) return;
               await CrashLogger.clearCrashLog();
-              if (ctx.mounted) Navigator.pop(ctx);
+              if (ctx.mounted) Navigator.of(ctx).maybePop();
             },
-            child: const Text('清空日志'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
+        ],
+      ),
+      primaryLabel: '关闭',
+    );
+  }
+}
+
+/// Hero 卡里的一个指标：20 w800 数字 + 12 标签。
+class _HeroStat extends StatelessWidget {
+  const _HeroStat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final V4Skin s = V4Skin.of(context);
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RfType.heroNumber(s),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RfType.meta(s),
           ),
         ],
       ),
     );
   }
+}
+
+/// 近 7 天活动柱（Hero 卡内的迷你图，不占一张卡）。
+class _WeekBars extends StatelessWidget {
+  const _WeekBars({required this.values, required this.total});
+
+  final List<double> values;
+  final int total;
+
+  static const List<String> _labels = <String>['一', '二', '三', '四', '五', '六', '日'];
+
+  @override
+  Widget build(BuildContext context) {
+    final V4Skin s = V4Skin.of(context);
+    double maxV = 0;
+    for (final double v in values) {
+      if (v > maxV) maxV = v;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(child: Text('近 7 天', style: RfType.meta(s))),
+            Text('合计 $total', style: RfType.metaFaint(s)),
+          ],
+        ),
+        const SizedBox(height: RfGap.xs),
+        SizedBox(
+          height: 40,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              for (int i = 0; i < values.length; i++)
+                _bar(
+                  s,
+                  height: maxV <= 0 ? 3 : 4 + 20 * (values[i] / maxV),
+                  label: _labels[i % _labels.length],
+                  muted: values[i] <= 0,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _bar(
+    V4Skin s, {
+    required double height,
+    required String label,
+    required bool muted,
+  }) =>
+      SizedBox(
+        width: 24,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 10,
+              height: height,
+              decoration: BoxDecoration(
+                color: muted
+                    ? s.inkFaint.withValues(alpha: 0.25)
+                    : s.accent.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(height: RfGap.xxs),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: RfType.metaFaint(s),
+            ),
+          ],
+        ),
+      );
 }

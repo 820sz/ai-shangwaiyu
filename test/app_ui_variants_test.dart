@@ -62,7 +62,14 @@ void main() {
         isNotEmpty,
         reason: '浅色下必须能看到柔影 —— 果冻质感的主要来源之一',
       );
-      expect(decoOf(tester).color, V4Skin.jellyLight.surface);
+      // v2.32：卡片表面从「纯白面」改成「琉璃玻璃面」——
+      // 半透玻璃色 + 1px 高光边（用户 2026-12-13 要的原味琉璃）。
+      expect(decoOf(tester).color, V4Skin.jellyLight.glass);
+      expect(
+        (decoOf(tester).border as Border?)?.top.width,
+        1,
+        reason: '玻璃必须有一层 1px 高光边，否则只是"半透明的白卡"',
+      );
       expect(padOf(tester), Insets.card);
     });
 

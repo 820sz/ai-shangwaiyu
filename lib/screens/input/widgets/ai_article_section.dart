@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../config/v4_theme.dart';
 import '../../../models/article.dart';
 import '../../../providers/article_provider.dart';
 import '../../../providers/vocab_provider.dart';
-import '../../../widgets/app_ui.dart';
-import '../../../widgets/waiting.dart';
+import '../../../widgets/rf/rf.dart';
 import '../../output/article_reader.dart';
 
 /// 特色功能 · AI 生词定制文章(v1.8.0:从「输出」页迁到「输入」页)。
 ///
 /// 用生词本里的词现写一篇文章,读它 = 在语境里复习自己的生词。
+///
+/// v2.32:输入首页只留一行入口,这里改成独立二级页里的内容块(
+/// AppCard/ExpansionTile → RfCard + RfListRow + RfPrimaryButton,
+/// 删除确认走 showRfConfirm),与全 App 同一套卡片/按钮/弹层。
 class AiArticleSection extends StatefulWidget {
   const AiArticleSection({super.key});
 
@@ -75,83 +79,103 @@ class _AiArticleSectionState extends State<AiArticleSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final V4Skin s = V4Skin.of(context);
     final articleProv = context.watch<ArticleProvider>();
     final articles = articleProv.articles;
 
-    // v2.7(第 1 条):改用统一的 AppCard —— 与「材料中心」「上传分析材料」同一套
-    // 圆角/内边距/外边距。旧写法是 `Card(margin: h16, radius 12)` + `tilePadding 16`,
-    // 与同页其他卡片的左边缘差 16px、圆角差 4px,用户看到的就是"大小不统一"。
-    return AppCard(
-      padding: EdgeInsets.zero,
-      child: ExpansionTile(
-        initiallyExpanded: false,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-        leading: Icon(Icons.auto_stories, color: theme.colorScheme.primary),
-        // v2.31.1：外层已有区块标题「AI 生词定制文章」，卡内不再重复长标题，
-        // 只保留一句状态（避免标题换行/与图标挤在一起）。
-        title: Text(
-          articles.isEmpty ? '用生词写一篇' : '生成或查看',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        RfCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      gradient: RfGlass.tileGradient(s, 2),
+                      borderRadius: BorderRadius.circular(RfRadius.tile),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(Icons.auto_stories_outlined,
+                        size: 18, color: s.ink),
+                  ),
+                  const SizedBox(width: RfGap.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '用生词写一篇',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RfType.rowTitle(s),
+                        ),
+                        Text(
+                          articles.isEmpty
+                              ? '用你收的生词现写一篇'
+                              : '已有 ${articles.length} 篇',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RfType.meta(s),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: RfGap.sm),
+              RfPrimaryButton(
+                label: articleProv.generating ? 'AI 正在写…' : '生成文章',
+                icon: articleProv.generating
+                    ? Icons.hourglass_top_rounded
+                    : Icons.auto_awesome,
+                loading: articleProv.generating,
+                onPressed: articleProv.generating ? null : _generate,
+              ),
+            ],
           ),
         ),
-        subtitle: Text(
-          articles.isEmpty ? '用你收的生词现写一篇' : '已有 ${articles.length} 篇',
-          style: const TextStyle(fontSize: 12),
-        ),
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: articleProv.generating ? null : _generate,
-              icon: articleProv.generating
-                  // 按钮内联位 16×16,骨架屏放这里只会是一条脏灰线;
-                  // 用三点跳动,文案同时已变成"AI 正在写…",状态不会被误解。
-                  ? const ThinkingDots(label: '', compact: true)
-                  : const Icon(Icons.auto_awesome, size: 18),
-              label: Text(articleProv.generating ? 'AI 正在写…' : '生成文章'),
+        if (articles.isNotEmpty) ...<Widget>[
+          const RfSectionTitle(title: '生成过的文章'),
+          RfCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: <Widget>[
+                for (var i = 0; i < articles.take(10).length; i++)
+                  _articleRow(articles[i], last: i == articles.take(10).length - 1),
+              ],
             ),
           ),
-          if (articles.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                '生成的文章会出现在这里，点开可精读',
-                style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
-              ),
-            )
-          else
-            ...articles.take(10).map((a) => _articleTile(theme, a)),
-        ],
-      ),
+        ] else
+          Padding(
+            padding: const EdgeInsets.only(top: RfGap.sm),
+            child: RfEmptyState(
+              title: '还没有生成过文章',
+              hint: '生成的文章会出现在这里,点开可精读',
+              icon: Icons.article_outlined,
+              compact: true,
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _articleTile(ThemeData theme, Article a) {
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        Icons.article_outlined,
-        size: 20,
-        color: theme.colorScheme.primary,
-      ),
-      title: Text(
-        a.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-      ),
-      subtitle: Text(
-        '${a.vocabCount} 生词 · ${a.createdAt.month}/${a.createdAt.day}',
-        style: TextStyle(fontSize: 11, color: theme.colorScheme.onSurfaceVariant),
-      ),
-      trailing: IconButton(
-        tooltip: '删除',
-        icon: const Icon(Icons.delete_outline, size: 16),
-        onPressed: () => _confirmDelete(a),
+  Widget _articleRow(Article a, {required bool last}) {
+    return RfListRow(
+      title: a.title,
+      subtitle: '${a.vocabCount} 生词 · ${a.createdAt.month}/${a.createdAt.day}',
+      icon: Icons.article_outlined,
+      tintIndex: 1,
+      showChevron: false,
+      last: last,
+      trailing: RfHeaderAction(
+        icon: Icons.delete_outline_rounded,
+        size: 17,
+        onTap: () => _confirmDelete(a),
       ),
       onTap: () {
         Navigator.push(
@@ -162,29 +186,15 @@ class _AiArticleSectionState extends State<AiArticleSection> {
     );
   }
 
-  void _confirmDelete(Article a) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除文章'),
-        content: Text('确定删除《${a.title}》吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () {
-              context.read<ArticleProvider>().deleteArticle(a.id!);
-              Navigator.pop(ctx);
-            },
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+  Future<void> _confirmDelete(Article a) async {
+    final ok = await showRfConfirm(
+      context,
+      title: '删除这篇文章？',
+      message: '《${a.title}》删掉后不能再读。',
+      confirmLabel: '删除',
+      danger: true,
     );
+    if (!ok || !mounted) return;
+    context.read<ArticleProvider>().deleteArticle(a.id!);
   }
 }

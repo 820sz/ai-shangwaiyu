@@ -205,29 +205,23 @@ class AppSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = V4Skin.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: Gap.lg, bottom: Gap.sm),
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // v4(2026-11-04):区块头从"两行大黑字(编号换行)"改成
           // "编号胶囊 + 一行大标题",右侧动作变成淡底胶囊 ——
           // 这是之前和渲染图不符最明显的一处(材料中心/我的/助理/输出都在用)。
+          // v2.32：编号从"胶囊"退回**裸数字**（11 w800 强调色），标题从 18/w900
+          // 收到 16/w800 —— 用户投诉过"字体膨出"，区块标题不该压过页面标题。
           if (indexLabel != null) ...[
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: skin.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                indexLabel!,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.6,
-                  color: skin.accent,
-                ),
+            Text(
+              indexLabel!,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+                color: skin.accent,
               ),
             ),
             const SizedBox(width: Gap.xs),
@@ -238,9 +232,9 @@ class AppSectionHeader extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.2,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.1,
                 color: skin.ink,
               ),
             ),
@@ -251,21 +245,17 @@ class AppSectionHeader extends StatelessWidget {
             InkWell(
               onTap: onAction,
               borderRadius: BorderRadius.circular(999),
-              child: Container(
+              child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: skin.surfaceAlt,
-                  borderRadius: BorderRadius.circular(999),
-                ),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Text(
                       actionLabel!,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                         color: skin.accent,
                       ),
                     ),

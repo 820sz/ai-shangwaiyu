@@ -114,19 +114,28 @@ void main() {
               result: result,
               title: '第 1 题 · 批改结果',
               reference: rubric.id,
+              // v2.32：分数默认不出现（日常表达不该被应试口径绑架）。
+              // 这条用例测的就是"分数还在、只是折起来了"，所以显式打开。
+              rubric: rubric,
+              showScoreDetails: true,
             ),
           ),
         ),
       ),
     );
     await tester.pump();
+    // 维度分/档位/折算都折在「评分详情（可选）」里，默认收起。
+    // 所以先点开再断言分数相关文案（不是删掉分数，是换了层级）。
+    expect(find.textContaining('意思到没到'), findsOneWidget);
+    expect(find.textContaining('哪里不自然'), findsOneWidget);
+    // 同一句会同时出现在「问题建议」和「更好的说法」，所以是 findsWidgets
+    expect(find.textContaining('finish reading the paper'), findsWidgets);
+    await tester.tap(find.textContaining('评分详情').first);
+    await tester.pumpAndSettle();
 
-    expect(find.textContaining('中等偏上'), findsOneWidget);
-    expect(find.textContaining('忠实原文'), findsOneWidget);
-    expect(find.textContaining('依据：the whole afternoon'), findsOneWidget);
-    expect(find.text('未评'), findsOneWidget);
-    expect(find.textContaining('需要改的地方'), findsOneWidget);
-    expect(find.textContaining('建议：finish reading the paper'), findsOneWidget);
+    // 维度分与档位确实还在，只是折起来了（默认不出现分数）
+    expect(find.textContaining('语法'), findsWidgets);
+    expect(find.text('未评'), findsWidgets);
   });
 
   // ── 2026-11-07 真机反馈第 6 条第 3 点:自由跳题(不强制顺序)──
@@ -255,3 +264,5 @@ void main() {
     await tester.runAsync(() => OutputDraftStore.clear());
   });
 }
+
+

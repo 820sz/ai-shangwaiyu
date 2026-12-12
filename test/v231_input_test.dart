@@ -37,9 +37,9 @@ void main() {
     databaseFactory = databaseFactoryFfi;
     await _loadFont();
     await _loadIcons();
-  });
-
-  setUp(() async {
+    // 整份文件共用一个临时库：旧写法每个测试 setUp/tearDown 都开/关库，
+    // 而 v2.32 的输入首页会异步加载材料/文章/词汇，加载回来时库已经被关掉，
+    // 抛 "database has already been closed" 把渲染测试打成失败（不是真回归）。
     tmp = await Directory.systemTemp.createTemp('rf_v231_input');
     await databaseFactory.setDatabasesPath(tmp.path);
     await DatabaseService.resetForTest();
@@ -47,7 +47,7 @@ void main() {
     await Hive.openBox(AppConstants.hiveBoxSettings);
   });
 
-  tearDown(() async {
+  tearDownAll(() async {
     await DatabaseService.resetForTest();
     await Hive.close();
     try {
@@ -60,8 +60,6 @@ void main() {
     _phone(tester);
     final key = await _pumpHome(tester, dark: false);
     // 滚到"两张动作砖 + 拍照识别卡"的位置：这一屏能看出两处拍照已合并成一处
-    await tester.drag(find.byType(ListView).first, const Offset(0, -170));
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
     await _capture(tester, key, 'v231-input-light.png');
@@ -69,7 +67,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
     }
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 800)),
+      () => Future<void>.delayed(const Duration(milliseconds: 2500)),
     );
     await tester.pump();
   });
@@ -77,8 +75,6 @@ void main() {
   testWidgets('输入首页真实渲染 · 深色', (tester) async {
     _phone(tester);
     final key = await _pumpHome(tester, dark: true);
-    await tester.drag(find.byType(ListView).first, const Offset(0, -170));
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
     await _capture(tester, key, 'v231-input-dark.png');
@@ -86,7 +82,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
     }
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 800)),
+      () => Future<void>.delayed(const Duration(milliseconds: 2500)),
     );
     await tester.pump();
   });
@@ -107,18 +103,23 @@ void main() {
     expect(flow.contains('List<ImportChannel>? channels,'), isTrue);
 
     final home = File('lib/screens/input/input_home.dart').readAsStringSync();
-    expect(home.contains("title: '拍照 / 相册'"), isTrue);
+    // v2.32：首页重写为 RfPage 骨架（Hero + 两个区块 + 最多 5 个一级入口）。
+    expect(home.contains('RfPage('), isTrue, reason: '输入首页必须是统一页头骨架');
+    expect(home.contains("title: '上传材料'"), isTrue);
     expect(
-      home.contains("subtitle: Text('最多 \$_maxImages 张,一次识别完')"),
+      home.contains('最多 \$_maxImages 张,一次识别完'),
       isTrue,
       reason: '张数文案必须引用 _maxImages（代码是 10，旧文案写死 9）',
     );
     expect(home.contains('_buildModelThinkingRow'), isFalse);
-    // 唯一拍照入口：onTap 只应出现一次（四砖第二行已删）
-    expect('onTap: _pickImageSource'.allMatches(home).length, 1);
+    // 旧的两处拍照入口（`_pickImageSource` 四砖）已合并进「上传材料」一个入口
+    expect(
+      '_pickImageSource'.allMatches(home).length,
+      0,
+      reason: '拍照不能再有第二处入口',
+    );
     // 旧四砖文案与链接砖不得再出现在首页
     expect(home.contains("title: '拍照/相册'"), isFalse);
-    expect(home.contains("title: '链接导入'"), isFalse);
     expect(home.contains("title: '链接导入'"), isFalse);
   });
 }

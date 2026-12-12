@@ -1,16 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../config/design_tokens.dart';
+
 import '../../config/v4_theme.dart';
+import '../../models/vocabulary.dart';
 import '../../providers/vocab_provider.dart';
 import '../../services/word_frequency.dart';
-import '../../widgets/graphics/graphics.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/vocab_card.dart';
 import '../input/widgets/category_picker.dart';
 import '../input/widgets/sub_category_input.dart';
 import 'vocab_detail.dart';
 
+/// 生词本（v2.32 统一骨架）。
+///
+/// 结构只做两件事：
+/// 1. 页面壳换成 [RfPage]（返回钮/标题/两个页头动作），筛选条进 `subHeader`；
+/// 2. 列表仍用 [VocabCard]（语音线负责，v2.31.1 修过"竖排"），本页只负责
+///    "标题 1 行 + 副标 1 行 + 右侧值/箭头"的列表节奏与空态。
+///
+/// 业务不动：多选、批量移动（分类 + 子分类两步，取消 = 整件事取消）、
+/// 批量删除（二次确认）、搜索、按书/类型筛选、词频校验，全部保留原有逻辑。
 class VocabListScreen extends StatefulWidget {
   final String? sourceBook;
 
@@ -45,8 +54,7 @@ class _VocabListScreenState extends State<VocabListScreen> {
       // 不加这道判断会抛错并被 CrashLogger 记成"崩溃",污染诊断日志
       if (!mounted) return;
       context.read<VocabProvider>().loadVocabularies(
-            sourceBook:
-                _selectedBook == '全部' ? null : _selectedBook,
+            sourceBook: _selectedBook == '全部' ? null : _selectedBook,
           );
       // v2.4(B2):原型备注要用内嵌词频表校验候选词是否真词 ——
       // 先把它加载好再重绘一次,否则列表里"有时有括号有时没有"
@@ -85,28 +93,17 @@ class _VocabListScreenState extends State<VocabListScreen> {
 
   Future<void> _batchDelete() async {
     if (_selectedIds.isEmpty) return;
-    final deleteColor = Theme.of(context).colorScheme.error;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('确认删除'),
-        content: Text('确定要删除选中的 ${_selectedIds.length} 个生词吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: deleteColor),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final bool ok = await showRfConfirm(
+      context,
+      title: '删除 ${_selectedIds.length} 个生词?',
+      message: '删除后无法恢复；已生成的复习记录不会保留。',
+      confirmLabel: '删除',
+      danger: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     final provider = context.read<VocabProvider>();
-    await Future.wait(_selectedIds.toList().map((id) => provider.deleteVocabulary(id)));
+    await Future.wait(
+        _selectedIds.toList().map((id) => provider.deleteVocabulary(id)));
     if (mounted) _exitSelectionMode();
   }
 
@@ -137,12 +134,12 @@ class _VocabListScreenState extends State<VocabListScreen> {
       return;
     }
 
-    await Future.wait(_selectedIds.toList().map((id) =>
-        provider.updateVocabulary(id,
-            category: category,
-            materialPath: subInfo.materialPath,
-            sourceBook: subInfo.materialName,
-            sourcePage: subInfo.sourcePage)));
+    await Future.wait(_selectedIds.toList().map((id) => provider.updateVocabulary(
+        id,
+        category: category,
+        materialPath: subInfo.materialPath,
+        sourceBook: subInfo.materialName,
+        sourcePage: subInfo.sourcePage)));
     if (mounted) {
       final count = _selectedIds.length; // 先存计数，再清选择
       final hasSourceBookOverwrite = subInfo.materialName.isNotEmpty;
@@ -169,9 +166,19 @@ class _VocabListScreenState extends State<VocabListScreen> {
     return books.length == 1 ? books.first : '';
   }
 
+  void _toggleSelectAll(List<dynamic> items) {
+    setState(() {
+      if (_selectedIds.length == items.length) {
+        _selectedIds.clear();
+        _selectionMode = false;
+      } else {
+        _selectedIds.addAll(items.map((v) => v.id as int).toList());
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final vocab = context.watch<VocabProvider>();
 
     // 筛选
@@ -179,141 +186,93 @@ class _VocabListScreenState extends State<VocabListScreen> {
         _searchQuery.isEmpty ? vocab.vocabularies : vocab.search(_searchQuery);
     if (_selectedType != '全部') {
       final typeMap = {'单词': 'word', '短语': 'phrase', '句子': 'sentence'};
-      items = items
-          .where((v) => v.wordType == typeMap[_selectedType])
-          .toList();
+      items = items.where((v) => v.wordType == typeMap[_selectedType]).toList();
     }
 
-    final skin = V4Skin.of(context);
-    return Scaffold(
-      backgroundColor: skin.pageBg,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            // v4(2026-11-03):生词本换成内页果冻头;搜索框从 AppBar 里挪出来
-            // 变成头图下的一行标准输入框(主题自带果冻样式),多选动作收进玻璃圆键。
-            V4DetailHeader(
-              domain: GraphicDomain.language,
-              title: _selectionMode ? '已选 ${_selectedIds.length} 项' : '生词本',
-              subtitle: _selectionMode
-                  ? '选中的词可以批量移动或删除'
-                  : '共 ${vocab.vocabularies.length} 个生词 · 点词看详情,长按可多选',
-              leading: _selectionMode
-                  ? V4IconAction(
-                      icon: Icons.close_rounded,
-                      tooltip: '退出多选',
-                      onTap: _exitSelectionMode,
-                    )
-                  : null,
-              leadingBack: !_selectionMode,
-              actions: <Widget>[
-                if (_selectionMode) ...<Widget>[
-                  V4IconAction(
-                    icon: Icons.drive_file_move_outlined,
-                    tooltip: '移动到其他分类',
-                    onTap: _batchMove,
-                  ),
-                  V4IconAction(
-                    icon: Icons.delete_outline,
-                    tooltip: '批量删除',
-                    onTap: _batchDelete,
-                  ),
-                  V4IconAction(
-                    icon: Icons.select_all,
-                    tooltip: '全选',
-                    onTap: () {
-                      setState(() {
-                        if (_selectedIds.length == items.length) {
-                          _selectedIds.clear();
-                          _selectionMode = false;
-                        } else {
-                          _selectedIds
-                              .addAll(items.map((v) => v.id!).toList());
-                        }
-                      });
-                    },
-                  ),
-                ] else
-                  V4IconAction(
-                    icon: _showSearch ? Icons.close : Icons.search,
-                    tooltip: '搜索生词',
-                    onTap: () {
-                      setState(() {
-                        _showSearch = !_showSearch;
-                        if (!_showSearch) {
-                          _searchQuery = '';
-                          _searchCtrl.clear();
-                        }
-                      });
-                    },
-                  ),
-              ],
-            ),
-            Expanded(
-              child: Column(
-                children: <Widget>[
-                  if (_showSearch && !_selectionMode)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                          Gap.page, Gap.xs, Gap.page, Gap.xs),
-                      child: TextField(
-                        controller: _searchCtrl,
-                        autofocus: true,
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
-                        decoration: const InputDecoration(
-                          hintText: '搜索生词…',
-                          prefixIcon: Icon(Icons.search, size: 18),
-                          isDense: true,
-                        ),
-                        onChanged: (v) => setState(() => _searchQuery = v),
-                        onSubmitted: (_) => setState(() {}),
-                      ),
-                    ),
-          if (!_selectionMode) ...[
-            // 筛选栏（选择模式下隐藏）
-            _buildFilterBar(vocab, theme),
-            const Divider(height: 1),
-          ],
-
-          // 统计
-          if (_searchQuery.isEmpty && _selectedType == '全部' && !_selectionMode)
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+    final V4Skin s = V4Skin.of(context);
+    return RfPage(
+      back: true,
+      // 多选时返回 = 退出多选（保留原有"返回不误退出页面"的手感）
+      onBack: _selectionMode ? _exitSelectionMode : null,
+      eyebrow: _selectionMode
+          ? '选中的词可以批量移动或删除'
+          : '共 ${vocab.vocabularies.length} 个生词',
+      title: _selectionMode ? '已选 ${_selectedIds.length} 项' : '生词本',
+      actions: _selectionMode
+          ? <Widget>[
+              RfHeaderAction(
+                icon: Icons.drive_file_move_outlined,
+                tooltip: '移动到其他分类',
+                glass: true,
+                onTap: _batchMove,
+              ),
+              RfHeaderAction(
+                icon: Icons.delete_outline_rounded,
+                tooltip: '批量删除',
+                glass: true,
+                onTap: _batchDelete,
+              ),
+            ]
+          : <Widget>[
+              RfHeaderAction(
+                icon: _showSearch ? Icons.close_rounded : Icons.search_rounded,
+                tooltip: '搜索生词',
+                glass: true,
+                onTap: () {
+                  setState(() {
+                    _showSearch = !_showSearch;
+                    if (!_showSearch) {
+                      _searchQuery = '';
+                      _searchCtrl.clear();
+                    }
+                  });
+                },
+              ),
+            ],
+      subHeader: _buildSubHeader(vocab, s, items),
+      scroll: false,
+      body: Column(
+        children: <Widget>[
+          // 统计行：真实数量 + 当前书（不是装饰）
+          if (!_selectionMode &&
+              _searchQuery.isEmpty &&
+              _selectedType == '全部')
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
               child: Row(
-                children: [
-                  Text(
-                    '共 ${items.length} 个生词',
-                    // P2-31:次要文字对比度不足 → 用主题的次要文字色(深浅色都达 AA)
-                    style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: 13),
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '共 ${items.length} 个生词',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RfType.meta(s),
+                    ),
                   ),
-                  const Spacer(),
                   if (_selectedBook != '全部')
-                    Text(
-                      '《$_selectedBook》',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 13),
+                    Flexible(
+                      child: Text(
+                        '《$_selectedBook》',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: RfType.meta(s).copyWith(color: s.ink),
+                      ),
                     ),
                 ],
               ),
             ),
-
-          // 词汇列表
           Expanded(
             child: items.isEmpty
-                ? Center(
-                    child: Text(
-                      _searchQuery.isEmpty ? '还没有生词' : '没有匹配结果',
-                      style: TextStyle(
-                          color: theme.colorScheme.onSurfaceVariant),
-                    ),
+                ? RfEmptyState(
+                    icon: Icons.inbox_outlined,
+                    title: _searchQuery.isEmpty ? '还没有生词' : '没有匹配结果',
+                    hint: _searchQuery.isEmpty
+                        ? '在输入页拍照取词或粘贴单词，收词后会出现在这里。'
+                        : '换个关键词，或清掉下面的筛选。',
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.fromLTRB(0, 4, 0, 28),
                     itemCount: items.length,
                     itemBuilder: (context, index) {
                       final v = items[index];
@@ -328,8 +287,7 @@ class _VocabListScreenState extends State<VocabListScreen> {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) =>
-                                    VocabDetailScreen(vocab: v),
+                                builder: (_) => VocabDetailScreen(vocab: v),
                               ),
                             );
                           }
@@ -344,97 +302,80 @@ class _VocabListScreenState extends State<VocabListScreen> {
                     },
                   ),
           ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildFilterBar(VocabProvider vocab, ThemeData theme) {
-    return Container(
-      color: theme.colorScheme.surface,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            // 书籍筛选
-            ...['全部', ...vocab.bookList].map((book) {
-              final isSelected = _selectedBook == book;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  label: Text(book == '全部' ? '📚 全部' : book,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isSelected
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                      )),
-                  selected: isSelected,
-                  selectedColor: theme.colorScheme.primary.withAlpha(30),
-                  checkmarkColor: theme.colorScheme.primary,
-                  side: BorderSide(
-                    color: isSelected
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.outlineVariant,
-                  ),
-                  onSelected: (v) {
-                    setState(() => _selectedBook = book);
-                    final gen = ++_loadGeneration;
-                    context.read<VocabProvider>().loadVocabularies(
-                          sourceBook:
-                              book == '全部' ? null : book,
-                        ).then((_) {
-                      if (!mounted || gen != _loadGeneration) return;
-                      setState(() {});
-                    });
-                  },
-                  visualDensity: VisualDensity.compact,
-                ),
-              );
-            }),
-            const SizedBox(width: 8),
-            Container(
-                width: 1,
-                height: 24,
-                color: theme.colorScheme.outlineVariant),
-            const SizedBox(width: 8),
-            // 类型筛选
-            ...['全部', '单词', '短语', '句子'].map((type) {
-              final isSelected = _selectedType == type;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  label: Text(type,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isSelected
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                      )),
-                  selected: isSelected,
-                  selectedColor: theme.colorScheme.primary.withAlpha(30),
-                  checkmarkColor: theme.colorScheme.primary,
-                  side: BorderSide(
-                    color: isSelected
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.outlineVariant,
-                  ),
-                  onSelected: (v) {
-                    setState(() => _selectedType = type);
-                  },
-                  visualDensity: VisualDensity.compact,
-                ),
-              );
-            }),
+  /// 页头下的固定条：搜索框 / 筛选胶囊 / 多选工具条（三者互斥）。
+  Widget _buildSubHeader(VocabProvider vocab, V4Skin s, List<dynamic> items) {
+    if (_selectionMode) {
+      return SizedBox(
+        height: 36,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: <Widget>[
+            RfPillButton(
+              label: _selectedIds.length == items.length ? '取消全选' : '全选',
+              icon: Icons.select_all_rounded,
+              onTap: () => _toggleSelectAll(items),
+            ),
           ],
         ),
+      );
+    }
+    if (_showSearch) {
+      return TextField(
+        controller: _searchCtrl,
+        autofocus: true,
+        style: RfType.label(s).copyWith(fontSize: 14),
+        decoration: const InputDecoration(
+          hintText: '搜索生词…',
+          prefixIcon: Icon(Icons.search_rounded, size: 18),
+          isDense: true,
+        ),
+        onChanged: (v) => setState(() => _searchQuery = v),
+        onSubmitted: (_) => setState(() {}),
+      );
+    }
+    // 筛选条：书 + 类型两组，横向滚动（一屏放不下时也不换行/不挤压）
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: <Widget>[
+          for (final String book in <String>['全部', ...vocab.bookList]) ...<Widget>[
+            RfPillButton(
+              label: book == '全部' ? '全部书' : book,
+              selected: _selectedBook == book,
+              onTap: () {
+                setState(() => _selectedBook = book);
+                final gen = ++_loadGeneration;
+                context.read<VocabProvider>().loadVocabularies(
+                      sourceBook: book == '全部' ? null : book,
+                    ).then((_) {
+                  if (!mounted || gen != _loadGeneration) return;
+                  setState(() {});
+                });
+              },
+            ),
+            const SizedBox(width: RfGap.xs),
+          ],
+          Container(
+            width: 1,
+            height: 24,
+            margin: const EdgeInsets.symmetric(horizontal: RfGap.xs),
+            color: s.hairline,
+          ),
+          for (final String type in <String>['全部', '单词', '短语', '句子']) ...<Widget>[
+            RfPillButton(
+              label: type,
+              selected: _selectedType == type,
+              onTap: () => setState(() => _selectedType = type),
+            ),
+            const SizedBox(width: RfGap.xs),
+          ],
+        ],
       ),
     );
   }

@@ -1,0 +1,243 @@
+import 'package:hive/hive.dart';
+
+import '../../config/constants.dart';
+import '../api_endpoint.dart';
+
+/// 语音引擎档位(v2.32 语音竖切)。
+///
+/// - [auto]:能联网且配置了 DeepSeek 语音 → 用 DeepSeek;其余情况(未配置 /
+///   断网 / 接口报错)→ 回退系统发音。日常默认。
+/// - [deepseek]:优先 DeepSeek 语音,失败仍回退系统发音(绝不让"点了没声音")。
+/// - [system]:只用系统发音(离线最稳,音色一般)。
+enum VoiceEngine { auto, deepseek, system }
+
+/// 引擎档位 ↔ Hive 里存的字符串(纯函数,可单测)。
+String voiceEngineWire(VoiceEngine engine) => switch (engine) {
+      VoiceEngine.auto => 'auto',
+      VoiceEngine.deepseek => 'deepseek',
+      VoiceEngine.system => 'system',
+    };
+
+/// Hive 值 → 引擎档位;未知/损坏一律当"自动",不让配置损坏导致没声音。
+VoiceEngine voiceEngineFromWire(Object? raw) {
+  switch (raw) {
+    case 'deepseek':
+      return VoiceEngine.deepseek;
+    case 'system':
+      return VoiceEngine.system;
+    default:
+      return VoiceEngine.auto;
+  }
+}
+
+/// 设置页三选一的文案
+String voiceEngineLabel(VoiceEngine engine) => switch (engine) {
+      VoiceEngine.auto => '自动(推荐)',
+      VoiceEngine.deepseek => 'DeepSeek 语音',
+      VoiceEngine.system => '系统发音',
+    };
+
+// ── Hive 键(沿用现有 settings box,不新开存储体系) ──
+const String voiceKeyEngine = 'voice_engine';
+const String voiceKeyModel = 'voice_tts_model';
+const String voiceKeyVoiceUs = 'voice_tts_voice_us';
+const String voiceKeyVoiceUk = 'voice_tts_voice_uk';
+const String voiceKeyPath = 'voice_tts_path';
+const String voiceKeySlow = 'voice_slow';
+const String voiceKeyCacheEntries = 'voice_cache_max_entries';
+const String voiceKeyCacheBytes = 'voice_cache_max_bytes';
+
+/// 语音配置快照(v2.32)。
+///
+/// 为什么是"每次朗读前现读 Hive":用户在设置页改完音色/引擎就期望**立刻**
+/// 生效,不做"保存"按钮;缓存一份等于自己造一致性 bug。Hive 读是本地的,
+/// 成本远小于一次发音。
+///
+/// DeepSeek 的 **model / voice 都不写死**:用户填什么就发什么,留空视为未配置,
+/// 直接降级系统发音 —— 官方语音接口的模型名可能变,写死只会让用户"升级后
+/// 突然没声音"。
+class VoiceConfig {
+  const VoiceConfig({
+    this.engine = VoiceEngine.auto,
+    this.model = '',
+    this.voiceUs = '',
+    this.voiceUk = '',
+    this.apiPath = defaultPath,
+    this.slow = false,
+    this.apiKey,
+    this.baseUrl,
+    this.cacheMaxEntries = defaultCacheMaxEntries,
+    this.cacheMaxBytes = defaultCacheMaxBytes,
+  });
+
+  /// OpenAI 兼容语音接口的默认路径(拼在用户已配置的 DeepSeek baseUrl 后面)。
+  /// 端点若与 OpenAI 形态不一致,设置页可改这里(存 Hive,不写死代码)。
+  static const String defaultPath = '/v1/audio/speech';
+
+  /// DeepSeek 请求体里的 `speed`(慢速 0.6× —— 路线图约定的档位)
+  static const double slowSpeed = 0.6;
+  static const double normalSpeed = 1.0;
+
+  /// 系统 TTS 的 rate(flutter_tts 的刻度,0.5 正常 / 0.35 慢速)
+  static const double systemRate = 0.5;
+  static const double systemSlowRate = 0.35;
+
+  static const int defaultCacheMaxEntries = 200;
+  static const int defaultCacheMaxBytes = 50 * 1024 * 1024;
+
+  final VoiceEngine engine;
+
+  /// DeepSeek TTS 模型名(空 = 未配置)
+  final String model;
+
+  /// 美音音色名 / 英音音色名(空 = 未配置;两边都空则整条链路未配置)
+  final String voiceUs;
+  final String voiceUk;
+
+  /// 语音接口路径(可配:官方若改成别的路径,用户不用等发版)
+  final String apiPath;
+
+  /// 慢速开关(词卡/词详情默认是否慢速;听写等场景仍可显式传 slow)
+  final bool slow;
+
+  /// 沿用「API 设置」里的 DeepSeek Key / BaseURL(ApiEndpointConfig.secondary)
+  final String? apiKey;
+  final String? baseUrl;
+
+  /// 缓存上限(条数 / 字节),可配
+  final int cacheMaxEntries;
+  final int cacheMaxBytes;
+
+  /// 当前档位下该口音用哪个音色:优先本口音,未填就用另一边(用户只填一个
+  /// 音色时,美/英两档都能出声,而不是"选英音就没配置")。
+  String voiceFor(String accent) {
+    final us = voiceUs.trim();
+    final uk = voiceUk.trim();
+    switch (accent) {
+      case 'us':
+        return us.isNotEmpty ? us : uk;
+      case 'uk':
+        return uk.isNotEmpty ? uk : us;
+      default:
+        return us.isNotEmpty ? us : uk;
+    }
+  }
+
+  bool get hasApiKey => (apiKey ?? '').trim().isNotEmpty;
+
+  bool get hasModel => model.trim().isNotEmpty;
+
+  bool get hasVoice => voiceFor('us').isNotEmpty;
+
+  /// DeepSeek 语音是否"整体已配置"(引擎状态文案用)
+  bool get deepseekConfigured => hasApiKey && hasModel && hasVoice;
+
+  /// 该口音这次能不能真的走 DeepSeek
+  bool deepseekReady(String accent) =>
+      hasApiKey && hasModel && voiceFor(accent).isNotEmpty;
+
+  /// 未配置时给界面的"人话"原因(不报错,只说明将用系统发音)
+  String missingReason(String accent) {
+    if (!hasApiKey) return '未配置 DeepSeek API Key,已用系统发音';
+    if (!hasModel) return '未配置 DeepSeek 语音模型,已用系统发音';
+    if (voiceFor(accent).isEmpty) return '未配置 DeepSeek 音色,已用系统发音';
+    return 'DeepSeek 语音未配置,已用系统发音';
+  }
+
+  /// 慢速开关 → DeepSeek `speed`
+  double speedFor(bool slowMode) => slowMode ? slowSpeed : normalSpeed;
+
+  /// 完整语音端点;baseUrl 为空(极端情况)返回 null,由调用方降级。
+  Uri? buildEndpoint() {
+    final path = apiPath.trim();
+    final rawPath = path.isEmpty ? defaultPath : path;
+    if (rawPath.toLowerCase().startsWith('http')) return Uri.tryParse(rawPath);
+    final base = (baseUrl ?? '').trim();
+    if (base.isEmpty) return null;
+    return Uri.tryParse(_join(base, rawPath));
+  }
+
+  VoiceConfig copyWith({
+    VoiceEngine? engine,
+    String? model,
+    String? voiceUs,
+    String? voiceUk,
+    String? apiPath,
+    bool? slow,
+    int? cacheMaxEntries,
+    int? cacheMaxBytes,
+  }) {
+    return VoiceConfig(
+      engine: engine ?? this.engine,
+      model: model ?? this.model,
+      voiceUs: voiceUs ?? this.voiceUs,
+      voiceUk: voiceUk ?? this.voiceUk,
+      apiPath: apiPath ?? this.apiPath,
+      slow: slow ?? this.slow,
+      apiKey: apiKey,
+      baseUrl: baseUrl,
+      cacheMaxEntries: cacheMaxEntries ?? this.cacheMaxEntries,
+      cacheMaxBytes: cacheMaxBytes ?? this.cacheMaxBytes,
+    );
+  }
+
+  /// 从 Hive 读当前配置(同步:朗读回调里不能等异步)。
+  /// 任何异常(Hive 未初始化/Key 损坏)→ 回默认"自动 + 全未配置",
+  /// 结果是走系统发音 —— 绝不因为配置读不出来而没声音。
+  static VoiceConfig load() {
+    try {
+      final box = Hive.box(AppConstants.hiveBoxSettings);
+      final endpoint = ApiEndpointConfig.secondary;
+      return VoiceConfig(
+        engine: voiceEngineFromWire(box.get(voiceKeyEngine)),
+        model: _str(box.get(voiceKeyModel)),
+        voiceUs: _str(box.get(voiceKeyVoiceUs)),
+        voiceUk: _str(box.get(voiceKeyVoiceUk)),
+        apiPath: _pathOr(box.get(voiceKeyPath)),
+        slow: box.get(voiceKeySlow) == true,
+        apiKey: endpoint.apiKey,
+        baseUrl: endpoint.baseUrl,
+        cacheMaxEntries: _positiveInt(
+            box.get(voiceKeyCacheEntries), defaultCacheMaxEntries),
+        cacheMaxBytes: _positiveInt(
+            box.get(voiceKeyCacheBytes), defaultCacheMaxBytes),
+      );
+    } catch (_) {
+      return const VoiceConfig(engine: VoiceEngine.auto);
+    }
+  }
+
+  /// 把"语音设置"这一组键写回 Hive(Key/BaseURL 仍由 API 设置页管,不在这里写)。
+  Future<void> save() async {
+    try {
+      final box = Hive.box(AppConstants.hiveBoxSettings);
+      await box.put(voiceKeyEngine, voiceEngineWire(engine));
+      await box.put(voiceKeyModel, model.trim());
+      await box.put(voiceKeyVoiceUs, voiceUs.trim());
+      await box.put(voiceKeyVoiceUk, voiceUk.trim());
+      await box.put(
+          voiceKeyPath, apiPath.trim().isEmpty ? defaultPath : apiPath.trim());
+      await box.put(voiceKeySlow, slow);
+      await box.put(voiceKeyCacheEntries, cacheMaxEntries);
+      await box.put(voiceKeyCacheBytes, cacheMaxBytes);
+    } catch (_) {
+      // 写盘失败不抛到界面:下次朗读仍读得到旧值,不会卡住
+    }
+  }
+
+  static String _str(Object? v) => v is String ? v.trim() : '';
+
+  static String _pathOr(Object? v) {
+    final s = _str(v);
+    return s.isEmpty ? defaultPath : s;
+  }
+
+  static int _positiveInt(Object? v, int fallback) =>
+      (v is int && v > 0) ? v : fallback;
+
+  static String _join(String base, String path) {
+    final b = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+    final p = path.startsWith('/') ? path : '/$path';
+    return '$b$p';
+  }
+}

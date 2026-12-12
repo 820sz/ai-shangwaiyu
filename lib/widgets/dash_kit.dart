@@ -498,18 +498,12 @@ class DashPageHead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final DashTheme d = DashTheme.of(context);
+    // v2.32：不再用"2px 渐变细线 + 20px 标题"这套独立头型，
+    // 与 Rf 页头保持同一种排布（eyebrow 语义的说明 + 大标题 + 右侧动作）。
+    final V4Skin skin = V4Skin.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Container(
-          height: 2,
-          decoration: BoxDecoration(
-            gradient: d.ruleGradient,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(height: 12),
         Row(
           children: <Widget>[
             Expanded(
@@ -518,21 +512,26 @@ class DashPageHead extends StatelessWidget {
                 children: <Widget>[
                   Text(
                     title,
-                    style: AppFont.displayStyle.copyWith(
-                      fontSize: 20,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 22,
                       height: 1.2,
                       letterSpacing: -0.3,
                       fontWeight: FontWeight.w800,
-                      color: d.ink,
+                      color: skin.ink,
                     ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      style: AppFont.metaStyle.copyWith(
-                        fontSize: 11,
-                        color: d.inkFaint,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: skin.inkSoft,
                       ),
                     ),
                   ],

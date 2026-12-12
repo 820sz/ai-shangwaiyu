@@ -1,0 +1,544 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../tts_accent.dart';
+import 'audio_cache.dart';
+import 'tts_provider.dart';
+import 'voice_config.dart';
+
+/// 一次发音实际用了什么、为什么没走 DeepSeek(v2.32)。
+///
+/// 界面拿它**如实**告诉用户"当前使用系统发音",而不是假装成功;
+/// 失败时 note 是给人看的一句话,不抛异常、不卡 UI。
+class VoiceResult {
+  const VoiceResult({
+    required this.ok,
+    this.fromCache = false,
+    this.usedSystem = false,
+    this.engineLabel = '',
+    this.note,
+  });
+
+  /// 是否真的开始出声
+  final bool ok;
+
+  /// 是否命中本地缓存(命中 = 0 网络请求)
+  final bool fromCache;
+
+  /// 最终是否用了系统发音
+  final bool usedSystem;
+
+  /// 实际使用的引擎文案:"DeepSeek 语音" / "系统发音"
+  final String engineLabel;
+
+  /// 降级原因(人话);正常走 DeepSeek 时为 null
+  final String? note;
+}
+
+/// 「测试连接」结果:成功/未配置/网络不通/接口不支持 —— 全是人话。
+class VoiceTestResult {
+  const VoiceTestResult({required this.ok, required this.message});
+
+  final bool ok;
+  final String message;
+}
+
+/// 失败原因(内部用,不暴露给界面)
+enum _VoiceFailure {
+  notConfigured,
+  network,
+  unauthorized,
+  notFound,
+  badResponse,
+  notAudio,
+  empty,
+}
+
+class _Synth {
+  const _Synth.ok(this.bytes)
+      : failure = null,
+        detail = '';
+
+  const _Synth.fail(this.failure, this.detail) : bytes = null;
+
+  final List<int>? bytes;
+  final _VoiceFailure? failure;
+  final String detail;
+
+  bool get ok => bytes != null;
+}
+
+/// TTS 统一门面(v2.32 语音竖切)。
+///
+/// ```
+/// VoiceService.speakWord/speakSentence
+///   └─ VoiceConfig:引擎档位 / DeepSeek 模型与音色 / 慢速
+///        ├─ 已配置且允许 → AudioCache(命中0请求) → DeepSeek /audio/speech → just_audio 播放
+///        └─ 未配置 / 断网 / 4xx / 非音频 / 解码失败 → 系统 TTS(flutter_tts)
+/// ```
+///
+/// 纪律:
+/// - 任何失败都**不抛给界面**,一律返回 [VoiceResult](调用方按需提示);
+/// - 不写死模型名/音色名,全部来自设置(Hive,沿用 API 设置那套存储);
+/// - http、缓存目录、系统发音、播放器都能注入 → 单测不联网、不出声。
+class VoiceService {
+  VoiceService({
+    required VoiceConfig Function() config,
+    AudioCache? cache,
+    SystemTtsBackend? system,
+    VoiceAudioPlayer? player,
+    TtsHttpPost? httpPost,
+  })  : _loadConfig = config,
+        _cache = cache,
+        _system = system,
+        _player = player,
+        _httpPost = httpPost;
+
+  static VoiceService? _instance;
+
+  /// 生产单例(懒创建:模块加载时不碰 Hive/插件)
+  static VoiceService get instance =>
+      _instance ??= VoiceService(config: VoiceConfig.load);
+
+  final VoiceConfig Function() _loadConfig;
+  AudioCache? _cache;
+  SystemTtsBackend? _system;
+  VoiceAudioPlayer? _player;
+  TtsHttpPost? _httpPost;
+  DioTtsHttp? _dioHttp;
+  bool _systemBroken = false;
+
+  VoiceConfig get config => _loadConfig();
+
+  /// 至少有一路能出声(系统发音挂了但 DeepSeek 已配置 → 仍可用)
+  bool get available => !_systemBroken || config.deepseekConfigured;
+
+  bool get deepseekConfigured => config.deepseekConfigured;
+
+  /// 引擎档位的一句话(设置页用)
+  String get engineLabel {
+    final cfg = config;
+    return switch (cfg.engine) {
+      VoiceEngine.system => '系统发音',
+      VoiceEngine.deepseek =>
+        cfg.deepseekConfigured ? 'DeepSeek 语音' : 'DeepSeek 语音(未配置)',
+      VoiceEngine.auto =>
+        cfg.deepseekConfigured ? '自动 · 优先 DeepSeek 语音' : '自动 · 系统发音',
+    };
+  }
+
+  /// 状态说明:如实写"当前使用系统发音"以及原因
+  String get statusText {
+    final cfg = config;
+    if (cfg.engine == VoiceEngine.system) return '当前使用系统发音(离线可用)';
+    if (!cfg.deepseekConfigured) {
+      return '未配置 DeepSeek 语音,当前使用系统发音';
+    }
+    return cfg.engine == VoiceEngine.deepseek
+        ? '当前使用 DeepSeek 语音;失败时自动回退系统发音'
+        : '优先 DeepSeek 语音;失败或离线时自动回退系统发音';
+  }
+
+  // ═══════════════ 对外发音入口 ═══════════════
+
+  /// 朗读单词/短语。口音由调用方给('us'/'uk'/'system'),慢速按需。
+  Future<VoiceResult> speakWord(String word,
+      {required String accent, bool slow = false}) {
+    return _speak(word, accent: _accentOf(accent), slow: slow);
+  }
+
+  /// 朗读整句(例句/阅读器当前句/选中句)。
+  Future<VoiceResult> speakSentence(String text,
+      {bool slow = false, String? accent}) {
+    return _speak(text, accent: _accentOf(accent ?? loadTtsAccent()), slow: slow);
+  }
+
+  /// 设置页「试听」:走与真实朗读完全相同的解析(引擎/口音/慢速),不绕过缓存。
+  Future<VoiceResult> preview(String text, {String? accent, bool slow = false}) {
+    return _speak(text, accent: _accentOf(accent ?? loadTtsAccent()), slow: slow);
+  }
+
+  /// 按设置里的音色 + 慢速开关朗读单词(词卡/词详情等高频入口用)。
+  Future<VoiceResult> speakPreferredWord(String word, {bool? slow}) {
+    final cfg = config;
+    return _speak(word,
+        accent: _accentOf(loadTtsAccent()), slow: slow ?? cfg.slow);
+  }
+
+  /// 按设置朗读整句(慢速开关同样生效)
+  Future<VoiceResult> speakPreferredSentence(String text, {bool? slow}) {
+    final cfg = config;
+    return _speak(text,
+        accent: _accentOf(loadTtsAccent()), slow: slow ?? cfg.slow);
+  }
+
+  /// 试听用的默认文本(设置页按钮不传参时)
+  static const String previewText =
+      'Reading makes the mind sharper, one sentence at a time.';
+
+  // ═══════════════ 主流程 ═══════════════
+
+  Future<VoiceResult> _speak(
+    String rawText, {
+    required String accent,
+    required bool slow,
+  }) async {
+    final text = rawText.trim();
+    if (text.isEmpty) {
+      return const VoiceResult(ok: false, engineLabel: '未朗读', note: '没有可朗读的文字');
+    }
+    final cfg = config;
+
+    // ① 用户明确只要系统发音:不联网、不碰缓存
+    if (cfg.engine == VoiceEngine.system) {
+      return _speakSystem(text, accent: accent, slow: slow);
+    }
+
+    // ② 未配置(模型/音色/Key 任一缺)→ 直接系统发音,界面只说事实不报错
+    if (!cfg.deepseekReady(accent)) {
+      return _speakSystem(text,
+          accent: accent, slow: slow, note: cfg.missingReason(accent));
+    }
+
+    final voice = cfg.voiceFor(accent);
+    final speed = cfg.speedFor(slow);
+    final key = AudioCache.keyFor(
+      model: cfg.model.trim(),
+      voice: voice,
+      speed: speed,
+      text: text,
+    );
+
+    // ③ 缓存优先:命中直接播,0 网络请求
+    final cache = await _ensureCache(cfg);
+    if (cache != null) {
+      final hit = await cache.get(key);
+      if (hit != null && await _playFile(hit.path)) {
+        return const VoiceResult(
+          ok: true,
+          fromCache: true,
+          engineLabel: 'DeepSeek 语音',
+        );
+      }
+      if (hit != null) {
+        // 缓存文件坏了(解码失败):删掉,下面重新请求一次
+        await cache.remove(key);
+      }
+    }
+
+    // ④ DeepSeek 语音
+    final synth = await _synthesize(cfg, text: text, voice: voice, speed: speed);
+    if (!synth.ok) {
+      return _speakSystem(text,
+          accent: accent,
+          slow: slow,
+          note: _fallbackNote(synth.failure!, synth.detail));
+    }
+
+    if (cache == null) {
+      return _speakSystem(text,
+          accent: accent, slow: slow, note: '本地语音缓存目录不可用,已用系统发音');
+    }
+    final file = await cache.put(key, synth.bytes!);
+    if (file == null) {
+      return _speakSystem(text,
+          accent: accent, slow: slow, note: '语音缓存写入失败,已用系统发音');
+    }
+    if (await _playFile(file.path)) {
+      return const VoiceResult(
+        ok: true,
+        fromCache: false,
+        engineLabel: 'DeepSeek 语音',
+      );
+    }
+    // ⑤ 解码/播放失败:删掉坏文件,回退系统发音(下次点会重新请求重试)
+    await cache.remove(key);
+    return _speakSystem(text,
+        accent: accent, slow: slow, note: '语音播放失败,已用系统发音');
+  }
+
+  Future<VoiceResult> _speakSystem(
+    String text, {
+    required String accent,
+    required bool slow,
+    String? note,
+  }) async {
+    try {
+      final ok = await _ensureSystem().speak(
+        text,
+        language: ttsLanguageForAccent(accent),
+        rate: slow ? VoiceConfig.systemSlowRate : VoiceConfig.systemRate,
+      );
+      if (ok) {
+        return VoiceResult(
+          ok: true,
+          usedSystem: true,
+          engineLabel: '系统发音',
+          note: note,
+        );
+      }
+      _systemBroken = true;
+      return VoiceResult(
+        ok: false,
+        usedSystem: true,
+        engineLabel: '系统发音',
+        note: note == null ? '设备没有可用的语音引擎' : '$note;系统发音也失败',
+      );
+    } catch (e) {
+      _systemBroken = true;
+      debugPrint('ReadFlow 系统发音失败: $e');
+      return VoiceResult(
+        ok: false,
+        usedSystem: true,
+        engineLabel: '系统发音',
+        note: '系统发音失败,请检查设备语音引擎',
+      );
+    }
+  }
+
+  // ═══════════════ DeepSeek 合成 ═══════════════
+
+  Future<_Synth> _synthesize(
+    VoiceConfig cfg, {
+    required String text,
+    required String voice,
+    required double speed,
+  }) async {
+    final uri = cfg.buildEndpoint();
+    if (uri == null) {
+      return const _Synth.fail(_VoiceFailure.notConfigured, '语音接口地址无效');
+    }
+    // OpenAI 兼容形态:model / input / voice / speed / response_format
+    final body = <String, dynamic>{
+      'model': cfg.model.trim(),
+      'input': text,
+      'voice': voice,
+      'speed': speed,
+      'response_format': 'mp3',
+    };
+    try {
+      final res = await _ensureHttp().call(
+        uri: uri,
+        apiKey: (cfg.apiKey ?? '').trim(),
+        body: body,
+      );
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        return _Synth.fail(_VoiceFailure.unauthorized, '${res.statusCode}');
+      }
+      if (res.statusCode == 404) {
+        return const _Synth.fail(_VoiceFailure.notFound, '404');
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return _Synth.fail(
+            _VoiceFailure.badResponse, 'HTTP ${res.statusCode}');
+      }
+      if (res.bytes.isEmpty) {
+        return const _Synth.fail(_VoiceFailure.empty, '空响应');
+      }
+      if (!_looksLikeAudio(res)) {
+        return const _Synth.fail(_VoiceFailure.notAudio, '响应不是音频');
+      }
+      return _Synth.ok(res.bytes);
+    } catch (e) {
+      // 断网 / DNS / 超时 / TLS —— 一律当"网络不通",回退系统发音
+      debugPrint('ReadFlow DeepSeek 语音请求失败: $e');
+      return _Synth.fail(_VoiceFailure.network, _shortError(e));
+    }
+  }
+
+  /// 响应是否真的是音频(防止 200 + JSON 错误体被当成 mp3 存进缓存)
+  static bool _looksLikeAudio(TtsHttpResponse res) {
+    final b = res.bytes;
+    if (b.isEmpty) return false;
+    final ct = (res.contentType ?? '').toLowerCase();
+    if (ct.contains('json') || ct.startsWith('text/')) return false;
+    if (ct.startsWith('audio/') ||
+        ct.contains('mpeg') ||
+        ct.contains('octet-stream')) {
+      return true;
+    }
+    // 没给 content-type:按常见音频魔数判断
+    if (b.length >= 3 && b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33) {
+      return true; // ID3
+    }
+    if (b.length >= 2 && b[0] == 0xFF && (b[1] & 0xE0) == 0xE0) {
+      return true; // MPEG 帧同步
+    }
+    if (b.length >= 4) {
+      final head = String.fromCharCodes(b.sublist(0, 4));
+      if (head == 'OggS' || head == 'RIFF' || head == 'fLaC') return true;
+    }
+    return false;
+  }
+
+  /// 失败原因 → 界面上的"人话"(不出现堆栈、URL、Key)
+  static String _fallbackNote(_VoiceFailure failure, String detail) {
+    switch (failure) {
+      case _VoiceFailure.notConfigured:
+        return 'DeepSeek 语音未配置,已用系统发音';
+      case _VoiceFailure.network:
+        return '网络不通,已用系统发音';
+      case _VoiceFailure.unauthorized:
+        return 'DeepSeek 语音接口拒绝了 API Key($detail),已用系统发音';
+      case _VoiceFailure.notFound:
+        return 'DeepSeek 语音接口不存在(404),已用系统发音';
+      case _VoiceFailure.badResponse:
+        return 'DeepSeek 语音接口报错($detail),已用系统发音';
+      case _VoiceFailure.notAudio:
+        return 'DeepSeek 返回的不是音频,已用系统发音';
+      case _VoiceFailure.empty:
+        return 'DeepSeek 返回空音频,已用系统发音';
+    }
+  }
+
+  static String _shortError(Object e) {
+    final s = '$e';
+    if (s.contains('SocketException') ||
+        s.contains('Connection') ||
+        s.toLowerCase().contains('timeout') ||
+        s.contains('Handshake')) {
+      return '网络不通';
+    }
+    return s.length > 80 ? '${s.substring(0, 80)}…' : s;
+  }
+
+  // ═══════════════ 测试连接 ═══════════════
+
+  /// 设置页「测试连接」:只请求一小段文本,不播放、不写缓存。
+  /// 返回人话结果:成功 / 未配置 Key / 网络不通 / 接口不支持。
+  Future<VoiceTestResult> testConnection({String? accent}) async {
+    final cfg = config;
+    final a = _accentOf(accent ?? loadTtsAccent());
+    if (!cfg.deepseekConfigured) {
+      return const VoiceTestResult(
+        ok: false,
+        message: '还没配置 DeepSeek 语音:模型名、音色、API Key 任一为空。'
+            '现在会用系统发音,不影响正常使用。',
+      );
+    }
+    final uri = cfg.buildEndpoint();
+    if (uri == null) {
+      return const VoiceTestResult(
+        ok: false,
+        message: 'DeepSeek 端点地址无效:去「API 设置」检查 Base URL。',
+      );
+    }
+    final synth = await _synthesize(
+      cfg,
+      text: 'Hello, this is a voice test.',
+      voice: cfg.voiceFor(a),
+      speed: VoiceConfig.normalSpeed,
+    );
+    if (synth.ok) {
+      final kb = (synth.bytes!.length / 1024).toStringAsFixed(1);
+      return VoiceTestResult(
+        ok: true,
+        message: '连接成功:DeepSeek 语音可用(收到 $kb KB 音频)。',
+      );
+    }
+    return VoiceTestResult(ok: false, message: _testMessage(synth));
+  }
+
+  static String _testMessage(_Synth synth) {
+    switch (synth.failure) {
+      case _VoiceFailure.unauthorized:
+        return 'Key 被拒绝(${synth.detail}):去「API 设置」核对 DeepSeek API Key。';
+      case _VoiceFailure.notFound:
+        return '接口不支持(404):这个端点没有语音接口,确认模型名与接口路径。';
+      case _VoiceFailure.network:
+        return '网络不通:连不上 DeepSeek(${synth.detail}),检查网络或代理。';
+      case _VoiceFailure.notAudio:
+        return '接口返回的不是音频(可能是错误说明):该模型可能不支持语音输出。';
+      case _VoiceFailure.empty:
+        return '接口返回空音频:模型可能不支持语音输出。';
+      case _VoiceFailure.badResponse:
+        return '接口报错(${synth.detail}):确认模型名与接口路径。';
+      case _VoiceFailure.notConfigured:
+        return '语音接口地址无效:检查 Base URL 与接口路径。';
+      case null:
+        return '未知原因:暂用系统发音。';
+    }
+  }
+
+  // ═══════════════ 资源懒初始化 ═══════════════
+
+  Future<AudioCache?> _ensureCache(VoiceConfig cfg) async {
+    final injected = _cache;
+    if (injected != null) return injected;
+    try {
+      final support = await getApplicationSupportDirectory();
+      final dir = Directory(p.join(support.path, 'voice_cache'));
+      return _cache = AudioCache(
+        directory: dir,
+        maxEntries: cfg.cacheMaxEntries,
+        maxBytes: cfg.cacheMaxBytes,
+      );
+    } catch (e) {
+      // 拿不到支持目录(极端情况):不缓存,直接回退系统发音
+      debugPrint('ReadFlow 语音缓存目录不可用: $e');
+      return null;
+    }
+  }
+
+  SystemTtsBackend _ensureSystem() => _system ??= FlutterTtsBackend();
+
+  VoiceAudioPlayer _ensurePlayer() => _player ??= JustAudioVoicePlayer();
+
+  TtsHttpPost _ensureHttp() {
+    final injected = _httpPost;
+    if (injected != null) return injected;
+    final dio = _dioHttp ??= DioTtsHttp();
+    return dio.post;
+  }
+
+  Future<bool> _playFile(String path) async {
+    try {
+      await _ensurePlayer().playFile(path);
+      return true;
+    } catch (e) {
+      debugPrint('ReadFlow 语音播放失败: $e');
+      return false;
+    }
+  }
+
+  // ═══════════════ 生命周期 ═══════════════
+
+  /// 打断当前发音(连点/切词时用)
+  Future<void> stop() async {
+    try {
+      await _player?.stop();
+    } catch (_) {}
+    try {
+      await _system?.stop();
+    } catch (_) {}
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    try {
+      await _player?.dispose();
+    } catch (_) {}
+    try {
+      await _system?.dispose();
+    } catch (_) {}
+    _player = null;
+    _system = null;
+    _dioHttp?.close();
+    _dioHttp = null;
+  }
+
+  /// 档位归一:只认 'us'/'uk',其余一律当"跟随系统"
+  static String _accentOf(String? raw) {
+    switch (raw) {
+      case 'us':
+        return 'us';
+      case 'uk':
+        return 'uk';
+      default:
+        return 'system';
+    }
+  }
+}

@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../config/design_tokens.dart';
 import '../config/v4_theme.dart';
 import 'graphics/graphics.dart';
+import 'rf/rf_tokens.dart';
 import 'waiting.dart';
 
 /// 卡片的视觉变体(v2.11,G 批"全局 UI 升级"的地基)。
@@ -83,10 +84,9 @@ class AppCard extends StatelessWidget {
 
     // v4 果冻卡:白面 + 柔影;hero 卡在表面上加一层极淡的果冻渐层,
     // accent 卡是"选中/进行中"的淡染色 —— 都从皮肤取色,深浅两套自动成立。
-    final Color? flatBg = color ??
-        (isHero || isAccent
-            ? null
-            : (theme.cardTheme.color ?? cs.surface));
+    // v2.32：卡片表面从"纯白面"改成**琉璃玻璃面**（半透明 + 1px 高光边）。
+    // 全 App 140 处 AppCard 靠这一行统一成同一套材质，页面不用逐个改。
+    final Color? flatBg = color ?? (isHero || isAccent ? null : skin.glass);
     final Gradient? gradient = color != null
         ? null
         : (isHero
@@ -123,6 +123,7 @@ class AppCard extends StatelessWidget {
         color: flatBg,
         gradient: gradient,
         borderRadius: radius,
+        border: Border.all(color: RfGlass.edge(skin), width: 1),
         boxShadow: isHero ? skin.heroShadow : skin.shadow,
       ),
       child: Material(

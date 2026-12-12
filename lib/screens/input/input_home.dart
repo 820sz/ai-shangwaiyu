@@ -4,32 +4,44 @@ import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:provider/provider.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import '../../providers/article_provider.dart';
 import '../../providers/vocab_provider.dart';
 import '../../config/constants.dart';
-import '../../config/design_tokens.dart';
-import '../../config/theme.dart';
+import '../../config/v4_theme.dart';
 import '../../models/saved_session.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/input_prefs.dart';
 import '../../services/material_library.dart';
 import '../../services/material_prefs.dart';
-import '../../widgets/app_ui.dart';
-import '../../widgets/art_cover.dart';
-import '../../widgets/design_kit.dart';
-import '../../widgets/graphics/graphics.dart';
-import '../../widgets/v4/v4_kit.dart';
-import '../../widgets/waiting.dart';
+import '../../widgets/material_cover.dart';
+import '../../widgets/rf/rf.dart';
 import 'find_material_screen.dart';
 import 'material_reader_screen.dart';
 import 'process_chat.dart';
-import 'widgets/ai_article_section.dart';
-import 'material_category_screen.dart';
-import 'material_center_screen.dart';
-import '../../services/material_topics.dart';
+import 'ai_article_screen.dart';
+import 'imported_materials_screen.dart';
+import 'vocab_book_screen.dart';
+import 'material_import_flow.dart';
+import 'material_center_screen.dart' show BandAdviceBanner;
 import 'widgets/analysis_mode_picker.dart';
-import 'widgets/imported_materials_section.dart';
-import 'widgets/my_materials_section.dart';
 
+/// 输入首页(v2.32 · 按设计系统 §3.1 重排信息架构)。
+///
+/// 用户 2026-12-13 的要求:「不只一级 tab 的表面,所有点进去的子界面也要符合同
+/// 一套前端设计原则」。这一页是输入 tab 的落点,所以先把它收敛成 **5 个一级入口**:
+///
+/// 1. Hero「继续读」:必须带**真实文章封面**(MaterialCover,不是占位图);
+///    没有在读的材料时,同一个位置换成「今天读什么」的引导;
+/// 2. 主行动「找材料」(唯一入口):自由搜 / 按我的情况找 / 按频道;
+/// 3. 工具行「上传材料」(唯一入口):拍照 / 相册 / 粘贴 / 文件 / 链接,进来再选;
+/// 4. 「AI 生词定制文章」一行(带已有篇数);
+/// 5. 「我的词汇本」一行(带生词数)。
+///
+/// 删掉的重复件(设计系统 §3.1 明确点名):
+/// - 题材 tab 与「材料中心 / 找材料」两块重复砖:材料中心改从书架/收藏进,
+///   首页只留「找材料」一个入口;
+/// - 模型/思考行(API 设置里本来就有);
+/// - 外层 + 内层重复标题、卡中卡。
 class InputHomeScreen extends StatefulWidget {
   const InputHomeScreen({super.key});
 
@@ -43,22 +55,17 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   String _sourcePage = '';
   bool _showBookInput = false;
 
-  /// 材料架上"正在读"的材料(v3 批 2)。
+  /// 材料架上"正在读"的材料。
   ///
   /// 为什么输入首页要加载这个:用户 11/01 的批注是"输入 = 读 + 听",而这一页
-  /// 以前第一屏是"上传图片" —— 一个"工具入口"占了输入的主位。现在第一屏回答
-  /// "今天输入什么":有在读的继续读,没有的去材料中心按难度找。
+  /// 第一屏以前是"上传图片" —— 一个"工具入口"占了输入的主位。
   List<ShelfItem> _shelf = const [];
   bool _shelfLoading = true;
 
-  /// 输入偏好(难度档等)。用户 11/01:难度要能自选,并且全 App 同步 ——
-  /// 这里就是"同步"的入口之一(材料中心、推荐、题目都读同一个 prefs)。
+  /// 输入偏好(难度档等)。难度要能自选,并且全 App 同步。
   MaterialPrefs _prefs = MaterialPrefs.load();
 
-  /// 当前选中的题材 tab(v4):只影响 tab 高亮,点击即进分类页。
-  String _selectedTopicId = 'sci_tech';
-
-  /// 难度档辅助调整建议(v3 批 7 · P1-2):suggestBand 的展示结果。
+  /// 难度档辅助调整建议(suggestBand 的展示结果)。
   /// null = 还没算完 / 没有建议 —— 两种情况都不占位(不留空行)。
   BandAdvice? _bandAdvice;
 
@@ -69,12 +76,11 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   @override
   void initState() {
     super.initState();
-    // 初始加载词库
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<VocabProvider>().loadVocabularies();
+      context.read<ArticleProvider>().loadArticles();
       _loadShelf();
-      // 难度档辅助调整:首帧后用真实行为算一条建议(数据不足时静默不显示)
       _loadBandAdvice();
     });
   }
@@ -123,28 +129,43 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     );
     if (!mounted) return;
     _loadShelf();
-    // 阅读会改变"读完率/查词密度" → 难度建议要按新数据重算
     _loadBandAdvice();
   }
 
-  void _openMaterialCenter() {
+  /// 「找材料」唯一入口:自由搜 / 按我的情况找 / 按频道。
+  void _openFindMaterial() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const MaterialCenterScreen()),
+      MaterialPageRoute(builder: (_) => const FindMaterialScreen()),
     ).then((_) {
       if (!mounted) return;
       _loadShelf();
-      // 材料中心里可能改了难度档 → 回来重算建议(首页不能拿着旧档的结论)
       _loadBandAdvice();
     });
   }
 
-  /// 「找材料」统一入口(v2.27.0)：旧的 AI 找材料页已下线，这里进新的
-  /// 「找材料」(自由搜 / 按我的情况找)，与材料中心/hub 的入口是同一页。
-  void _openAiDiscover() {
+  void _openAiArticle() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const FindMaterialScreen()),
+      MaterialPageRoute(builder: (_) => const AiArticleScreen()),
+    ).then((_) {
+      if (mounted) context.read<ArticleProvider>().loadArticles();
+    });
+  }
+
+  void _openVocabBook() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const VocabBookScreen()),
+    ).then((_) {
+      if (mounted) context.read<VocabProvider>().loadVocabularies();
+    });
+  }
+
+  void _openImportedMaterials() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ImportedMaterialsScreen()),
     ).then((_) {
       if (mounted) _loadShelf();
     });
@@ -152,181 +173,263 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final topics = MaterialTopic.all.take(6).toList();
-    final v4Topics = v4TopicsFrom([
-      for (final t in topics) (id: t.id, label: t.label),
-    ]);
-
-    // v4(2026-11-02 用户定案"前端重做";11-03 选定「明亮果冻」基调):
-    // 整页换成新的视觉语言 —— 果冻头图 + 题材 tabs + 糖果色动作砖 + 白卡列表。
-    //
-    // 2026-12-12(v2.31 · de-slop 批1):头图只留标题/日期,去掉副标题、难度/目标
-    // chips 和"材料中心"按钮 —— 同一件事("我学什么、难度多少、去哪儿找材料")
-    // 由下方"我的需求"条与动作砖表达一次即可;每屏最多一句说明。
-    return V4PageScaffold(
-      domain: GraphicDomain.news,
+    final int articleCount = context.watch<ArticleProvider>().articles.length;
+    final int vocabCount = context.watch<VocabProvider>().vocabularies.length;
+    final List<SavedSession> sessions = _savedSessions;
+    return RfPage(
+      back: false,
       eyebrow: _dateLine(),
       title: '输入',
-      showAppBarBack: false,
       body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 题材 tabs:点一个直接进对应分类页
-          V4TopicTabs(
-            topics: v4Topics,
-            selectedId: _selectedTopicId,
-            onSelected: (t) {
-              setState(() => _selectedTopicId = t.id);
-              final topic = topics.firstWhere((m) => m.id == t.id);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => MaterialCategoryScreen(topic: topic),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _buildContinueHero(),
+          const RfSectionTitle(index: '01', title: '今天读什么'),
+          RfCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: <Widget>[
+                RfListRow(
+                  title: '找材料',
+                  subtitle: '自由搜 / 按我的情况找 / 按频道',
+                  icon: Icons.explore_outlined,
+                  tintIndex: 1,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RfGap.md,
+                    vertical: 11,
+                  ),
+                  onTap: _openFindMaterial,
+                  last: _bandAdvice == null,
                 ),
-              ).then((_) {
-                if (!mounted) return;
-                _loadShelf();
-                _loadBandAdvice();
-              });
-            },
+                if (_bandAdvice == null)
+                  RfListRow(
+                    title: '我的需求',
+                    subtitle: '$_goalText · ${_prefs.band.label}',
+                    icon: Icons.tune_rounded,
+                    tintIndex: 3,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: RfGap.md,
+                      vertical: 11,
+                    ),
+                    onTap: _showNeedSheet,
+                    last: true,
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: Gap.sm),
-          // 我的需求(目标 + 难度档)
-          AppStagger(index: 0, child: _buildNeedBar(theme)),
-          const SizedBox(height: Gap.sm),
-          // 今天读什么:继续读 / 去材料中心
-          AppStagger(index: 1, child: _buildTodayReading(theme)),
-          const SizedBox(height: Gap.sm),
-          // 快速入口:两块动作砖(材料中心/找材料)。
-          // v2.31(de-slop 批1):原第二行「拍照/相册」「链接导入」删除 ——
-          // 拍照的唯一入口是下面的「拍照识别」卡(链接导入收进「材料导入→导入」),
-          // 每个动作在首屏只出现一次。
-          AppStagger(
-            index: 2,
-            child: Row(
-              children: [
-                Expanded(
-                  child: V4ActionTile(
-                    icon: Icons.explore_outlined,
-                    title: '材料中心',
-                    primary: true,
-                    domain: GraphicDomain.news,
-                    onTap: _openMaterialCenter,
+          if (_bandAdvice != null)
+            Padding(
+              padding: const EdgeInsets.only(top: RfGap.xs),
+              child: BandAdviceBanner(
+                advice: _bandAdvice!,
+                onApply: () => _applyBandAdvice(_bandAdvice!),
+              ),
+            ),
+          const RfSectionTitle(index: '02', title: '材料工具'),
+          RfCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: <Widget>[
+                RfListRow(
+                  title: '上传材料',
+                  subtitle: '拍照 / 相册 / 粘贴 / 文件 / 链接',
+                  icon: Icons.add_photo_alternate_outlined,
+                  tintIndex: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RfGap.md,
+                    vertical: 11,
                   ),
+                  onTap: _openUploadSheet,
+                  last: sessions.isEmpty && _pendingImages.isEmpty,
                 ),
-                const SizedBox(width: Gap.xs),
-                Expanded(
-                  child: V4ActionTile(
-                    icon: Icons.auto_awesome,
-                    title: '找材料',
-                    domain: GraphicDomain.academic,
-                    onTap: _openAiDiscover,
+                if (sessions.isNotEmpty)
+                  RfListRow(
+                    title: '继续上次会话',
+                    subtitle: '暂存了 ${sessions.length} 条识别会话',
+                    icon: Icons.history_rounded,
+                    tintIndex: 2,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: RfGap.md,
+                      vertical: 11,
+                    ),
+                    onTap: _showSavedSessions,
+                    last: _pendingImages.isEmpty,
                   ),
+              ],
+            ),
+          ),
+          if (_pendingImages.isNotEmpty) ...<Widget>[
+            const SizedBox(height: RfGap.sm),
+            _buildPendingCard(),
+          ],
+          const RfSectionTitle(index: '03', title: '我的生词'),
+          RfCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: <Widget>[
+                RfListRow(
+                  title: 'AI 生词定制文章',
+                  subtitle: articleCount == 0
+                      ? '用你收的生词现写一篇'
+                      : '已有 $articleCount 篇',
+                  icon: Icons.auto_stories_outlined,
+                  tintIndex: 2,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RfGap.md,
+                    vertical: 11,
+                  ),
+                  onTap: _openAiArticle,
+                ),
+                RfListRow(
+                  title: '我的词汇本',
+                  subtitle: vocabCount == 0 ? '还没有生词' : '共 $vocabCount 个生词',
+                  icon: Icons.folder_open_outlined,
+                  tintIndex: 3,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RfGap.md,
+                    vertical: 11,
+                  ),
+                  onTap: _openVocabBook,
+                  last: true,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: Gap.xs),
-          // 唯一拍照/识别入口(原"四砖第二行"的位置):原「拍照 / 导入材料」卡
-          // 上移 + 收紧(去卡头说明、去砖副标题、模型行移去 API 设置)。
-          AppStagger(index: 3, child: _buildCaptureSectionCard(theme)),
-          const SizedBox(height: Gap.xs),
-          const V4SectionTitle(
-            indexLabel: '01',
-            title: 'AI 生词定制文章',
-          ),
-          const AppStagger(index: 4, child: AiArticleSection()),
-          const V4SectionTitle(
-            indexLabel: '02',
-            title: '材料导入',
-          ),
-          const AppStagger(index: 5, child: ImportedMaterialsSection()),
-          const V4SectionTitle(
-            indexLabel: '03',
-            title: '我的词汇本',
-          ),
-          const AppStagger(index: 6, child: MyMaterialsSection()),
-          const SizedBox(height: Gap.lg),
+          const SizedBox(height: RfGap.xl),
         ],
       ),
     );
   }
 
-  /// 日期眉标(只留日期与星期,给大标题做"眉";引导语在大标题下方)。
+  /// 日期眉标(只留日期与星期,给大标题做"眉")。
   String _dateLine() {
     final now = DateTime.now();
     const week = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
     return '${now.month} 月 ${now.day} 日 · ${week[now.weekday - 1]}';
   }
 
-  /// 我的需求条(v3 批 2)。
-  ///
-  /// 用户 11/01 的流程要求是「**需求在前、材料在后**」:先知道自己为什么学、
-  /// 想读多难,材料才有意义。这一条永远在"今天读什么"上面,给出当前摘要;
-  /// 点开可改难度档(i+1 舒适 / i+10 挑战 / i+100 快速正反馈)。
-  Widget _buildNeedBar(ThemeData theme) {
-    final cs = theme.colorScheme;
+  /// 当前学习目标(未设置时给一句人话,不留空)。
+  String get _goalText {
     final goal = LearnerModelStore.load().goal?.value;
-    final goalText =
-        (goal != null && goal.trim().isNotEmpty) ? goal.trim() : '未设目标';
-    return AppCard(
-      variant: AppCardVariant.compact,
-      padding: const EdgeInsets.symmetric(
-        horizontal: Gap.md,
-        vertical: Gap.sm,
+    return (goal != null && goal.trim().isNotEmpty) ? goal.trim() : '未设目标';
+  }
+
+  /// Hero:有在读材料 = 「继续读」+ 真实封面;没有 = 「今天读什么」引导。
+  Widget _buildContinueHero() {
+    if (_shelfLoading) {
+      return RfCard(child: RfLoading(label: '正在看你读到哪了…'));
+    }
+    final V4Skin s = V4Skin.of(context);
+    final item = _continueItem;
+    if (item == null) {
+      return RfHeroCard(
+        eyebrow: '今天读什么',
+        title: '还没有在读的材料',
+        meta: '挑一篇开始读,进度会记在这里',
+        actionLabel: '去找材料',
+        actionIcon: Icons.explore_outlined,
+        onAction: _openFindMaterial,
+        onTap: _openFindMaterial,
+      );
+    }
+    final String title = item.titleCn.isNotEmpty ? item.titleCn : item.title;
+    final List<String> meta = <String>[
+      if (item.cefr.isNotEmpty) item.cefr,
+      if (item.estMinutes > 0) '约 ${item.estMinutes} 分钟',
+      if (item.wordCount > 0) '${item.wordCount} 词',
+    ];
+    return RfHeroCard(
+      eyebrow: '继续读',
+      title: title,
+      meta: meta.isEmpty ? null : meta.join(' · '),
+      cover: MaterialCover(
+        seed: title,
+        kind: item.kind,
+        imageUrl: item.coverUrl,
+        width: 76,
+        height: 76,
+        radius: RfRadius.control,
+        levelLabel: item.cefr.isEmpty ? null : item.cefr,
       ),
-      onTap: _showNeedSheet,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: cs.primary.withAlpha(14),
-                  borderRadius: BorderRadius.circular(Radii.control),
+      trailingValue: item.percent > 0 ? '${item.percent.round()}%' : null,
+      trailingLabel: item.percent > 0 ? '已读' : null,
+      actionLabel: '继续读',
+      actionIcon: Icons.arrow_forward_rounded,
+      onAction: () => _openShelfItem(item),
+      onTap: () => _openShelfItem(item),
+      bottom: item.percent > 0
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: (item.percent.clamp(0, 100)) / 100.0,
+                    minHeight: 5,
+                    backgroundColor:
+                        s.hairline.withValues(alpha: s.dark ? 0.5 : 0.9),
+                  ),
                 ),
-                child: Icon(Icons.tune, size: 19, color: cs.primary),
-              ),
-              const SizedBox(width: Gap.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '我的需求',
-                      style: AppFont.subheadStyle.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$goalText · ${_prefs.band.label}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppFont.metaStyle.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+              ],
+            )
+          : null,
+    );
+  }
+
+  /// 难度档选择弹层(v3 批 2,用户 11/01:"需要让用户自选难度并软件同步调整")。
+  ///
+  /// 为什么给每档写"体验描述"而不是只给 i+1/i+10/i+100:这几个符号对老用户
+  /// 是黑话。用户自己说"我喜欢 i+100,因为短期能获得效果形成正反馈" ——
+  /// 所以 i+100 的文案要写成"费劲但爽",而不是"硬啃/不推荐"。
+  Future<void> _showNeedSheet() async {
+    final V4Skin s = V4Skin.of(context);
+    MaterialBand pending = _prefs.band;
+    bool saved = false;
+    BuildContext? sheetCtx;
+    await showRfSheet<void>(
+      context: context,
+      title: '我想读多难？',
+      subtitle: '会同步到推荐与练习，随时可改。',
+      body: (ctx) {
+        sheetCtx = ctx;
+        return StatefulBuilder(
+          builder: (ctx, setSheet) => Column(
+            children: <Widget>[
+              for (final band in MaterialBand.values)
+                RfListRow(
+                  title: band.label,
+                  subtitle: band.description,
+                  showChevron: false,
+                  trailing: Icon(
+                    pending == band
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 18,
+                    color: pending == band ? s.accent : s.inkFaint,
+                  ),
+                  last: band == MaterialBand.values.last,
+                  onTap: () => setSheet(() => pending = band),
                 ),
-              ),
-              Icon(Icons.chevron_right, size: 20, color: cs.outline),
             ],
           ),
-          // 难度档辅助调整(v3 批 7 · P1-2):有真实数据支撑且建议档≠当前档时
-          // 才显示;没建议时 BandAdviceBanner 返回零尺寸 → 卡内不留空行。
-          if (_bandAdvice != null)
-            BandAdviceBanner(
-              advice: _bandAdvice!,
-              onApply: () => _applyBandAdvice(_bandAdvice!),
-            ),
-        ],
-      ),
+        );
+      },
+      primaryLabel: '保存',
+      onPrimary: () {
+        saved = true;
+        if (sheetCtx != null) Navigator.of(sheetCtx!).maybePop();
+      },
+    );
+    if (!mounted || !saved || pending == _prefs.band) return;
+    setState(() {
+      _prefs = _prefs.copyWith(band: pending);
+      // 用户手动选过档后,按旧档算出的建议立刻过期 —— 收起,避免看到矛盾信息
+      _bandAdvice = null;
+    });
+    await _prefs.save();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('难度档已切到 ${pending.label}：${pending.description}')),
     );
   }
 
@@ -355,478 +458,246 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     );
   }
 
-  /// 难度档选择弹层(v3 批 2,用户 11/01:"需要让用户自选难度并软件同步调整")。
+  /// 「上传材料」唯一入口:一个弹层里把五种上传方式并列出来。
   ///
-  /// 为什么给每档写"体验描述"而不是只给 i+1/i+10/i+100:这几个符号对老用户
-  /// 是黑话。用户自己说"我喜欢 i+100,因为短期能获得效果形成正反馈" ——
-  /// 所以 i+100 的文案要写成"费劲但爽",而不是"硬啃/不推荐"。
-  Future<void> _showNeedSheet() async {
-    final cs = Theme.of(context).colorScheme;
-    final picked = await showModalBottomSheet<MaterialBand>(
+  /// 为什么全部收进一个入口:用户 2026-12-10 反馈⑧"输入界面的拍照有两处入口,
+  /// 需整合优化成一处";设计系统 §3.1 进一步要求"上传材料"是首页唯一工具入口。
+  Future<void> _openUploadSheet() async {
+    String? action;
+    await showRfSheet<void>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.xs),
-              child: Text(
-                '我想读多难？',
-                style: Theme.of(ctx)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.md),
-              child: Text(
-                '会同步到推荐与练习，随时可改。',
-                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                    ),
-              ),
-            ),
-            const SizedBox(height: Gap.xs),
-            for (final band in MaterialBand.values)
-              ListTile(
-                leading: Icon(
-                  _prefs.band == band
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  color: _prefs.band == band ? cs.primary : null,
-                ),
-                title: Text(band.label),
-                subtitle: Text(band.description),
-                onTap: () => Navigator.pop(ctx, band),
-              ),
-            const SizedBox(height: Gap.xs),
-          ],
-        ),
-      ),
-    );
-    if (picked == null || !mounted || picked == _prefs.band) return;
-    setState(() {
-      _prefs = _prefs.copyWith(band: picked);
-      // 用户手动选过档后,按旧档算出的建议立刻过期 —— 收起,避免看到矛盾信息
-      _bandAdvice = null;
-    });
-    await _prefs.save();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('难度档已切到 ${picked.label}：${picked.description}')),
-    );
-  }
-
-  /// 今天输入什么:有在读材料就"继续读",没有就引导去材料中心按难度找。
-  ///
-  /// 用户 11/01:"输入 = 读 + 听";所以这一栏的主行动必须先是"接着读"。
-  Widget _buildTodayReading(ThemeData theme) {
-    final cs = theme.colorScheme;
-    if (_shelfLoading) {
-      return const AppCard(child: SkeletonLines(lines: 3));
-    }
-    final item = _continueItem;
-    if (item == null) {
-      // v2.31(de-slop 批1):空态只留标题 + 一个主行动。
-      // 原来的说明句与"找材料"次按钮删掉 —— 说明句同页超过一句会互相稀释,
-      // "找材料"在上方动作砖里已有一处入口。
-      return AppCard(
-        variant: AppCardVariant.hero,
-        onTap: _openMaterialCenter,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '今天读什么？',
-              style: AppFont.titleStyle.copyWith(
-                color: cs.onSurface,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: Gap.md),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton.icon(
-                onPressed: _openMaterialCenter,
-                icon: const Icon(Icons.explore_outlined, size: 18),
-                label: const Text('去材料中心找材料'),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    final title = item.titleCn.isNotEmpty ? item.titleCn : item.title;
-    // v3 终版重做:继续读卡从"小图 + 两行字 + 两个按钮"升级为**今日阅读海报**:
-    // 大封面（带投影）、字号层级、真实进度条、明确的「材料中心」入口。
-    final progress = (item.percent.clamp(0, 100)) / 100.0;
-    return AppCard(
-      variant: AppCardVariant.hero,
-      onTap: () => _openShelfItem(item),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                '继续读',
-                style: AppFont.tagStyle.copyWith(
-                  color: cs.primary,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.4,
-                ),
-              ),
-              const Spacer(),
-              if (item.cefr.isNotEmpty)
-                AppTag(item.cefr, tone: AppTagTone.primary),
-            ],
+      title: '上传材料',
+      subtitle: '五种方式最后都进同一个材料库',
+      body: (ctx) => Column(
+        children: <Widget>[
+          RfListRow(
+            title: '拍一张',
+            subtitle: '用手写稿 / 书页 / 屏幕直接拍',
+            icon: Icons.photo_camera_outlined,
+            tintIndex: 0,
+            onTap: () {
+              action = 'camera';
+              Navigator.of(ctx).maybePop();
+            },
           ),
-          const SizedBox(height: Gap.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 带投影的大封面:让"在读的那一本"有实体感(不再是扁方块)
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(Radii.card),
-                  boxShadow: [
-                    BoxShadow(
-                      color: cs.shadow.withAlpha(46),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: ArtCover(
-                  title: title,
-                  kind: item.kind,
-                  imageUrl: item.coverUrl,
-                  width: 96,
-                  height: 128,
-                  levelLabel: item.cefr.isEmpty ? null : item.cefr,
-                ),
-              ),
-              const SizedBox(width: Gap.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppFont.subheadStyle.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w800,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        if (item.percent > 0)
-                          AppTag('已读 ${item.percent.round()}%'),
-                        if (item.coverage != null && item.coverage! > 0)
-                          AppTag('覆盖率 ${(item.coverage! * 100).round()}%'),
-                        if (item.estMinutes > 0)
-                          AppTag('约 ${item.estMinutes} 分钟'),
-                      ],
-                    ),
-                    const SizedBox(height: Gap.sm),
-                    // 真实进度条:让"读到哪"成为视觉主体,而不是一行小字
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 5,
-                        backgroundColor: cs.outlineVariant.withAlpha(70),
-                      ),
-                    ),
-                    const SizedBox(height: Gap.sm),
-                    Wrap(
-                      spacing: Gap.xs,
-                      runSpacing: Gap.xs,
-                      children: [
-                        FilledButton(
-                          onPressed: () => _openShelfItem(item),
-                          child: const Text('接着读'),
-                        ),
-                        OutlinedButton(
-                          onPressed: _openMaterialCenter,
-                          child: const Text('材料中心'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          RfListRow(
+            title: '从相册选',
+            subtitle: '最多 $_maxImages 张,一次识别完',
+            icon: Icons.photo_library_outlined,
+            tintIndex: 1,
+            onTap: () {
+              action = 'gallery';
+              Navigator.of(ctx).maybePop();
+            },
+          ),
+          RfListRow(
+            title: '粘贴文本',
+            subtitle: '直接贴英文正文,最快',
+            icon: Icons.content_paste_go_outlined,
+            tintIndex: 2,
+            onTap: () {
+              action = 'paste';
+              Navigator.of(ctx).maybePop();
+            },
+          ),
+          RfListRow(
+            title: '从文件导入',
+            subtitle: 'txt / md / srt / csv / json / html',
+            icon: Icons.description_outlined,
+            tintIndex: 3,
+            onTap: () {
+              action = 'file';
+              Navigator.of(ctx).maybePop();
+            },
+          ),
+          RfListRow(
+            title: '从链接导入',
+            subtitle: '论文页 / 期刊 / 新闻 / 博客 —— 抓正文在软件内读',
+            icon: Icons.link_rounded,
+            tintIndex: 1,
+            onTap: () {
+              action = 'link';
+              Navigator.of(ctx).maybePop();
+            },
+          ),
+          RfListRow(
+            title: '已导入的材料',
+            subtitle: '自己导入的教材 / 论文 / 文章',
+            icon: Icons.folder_open_outlined,
+            tintIndex: 2,
+            last: true,
+            onTap: () {
+              action = 'imported';
+              Navigator.of(ctx).maybePop();
+            },
           ),
         ],
       ),
     );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'camera':
+        await _takePhoto();
+      case 'gallery':
+        await _pickFromGallery();
+      case 'paste':
+        await _importMaterial(ImportChannel.paste);
+      case 'file':
+        await _importMaterial(ImportChannel.file);
+      case 'link':
+        await _importMaterial(ImportChannel.link);
+      case 'imported':
+        _openImportedMaterials();
+    }
   }
 
-  /// 输入方式动作砖(v3 终版):等宽两张,主行动实心、次行动描边。
-  Widget _captureActionTile(
-    ThemeData theme, {
-    required IconData icon,
-    required String title,
-    String? subtitle,
-    required bool primary,
-    required VoidCallback onTap,
-  }) {
-    final cs = theme.colorScheme;
-    final fg = primary ? cs.onPrimary : cs.onSurface;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(Radii.card),
-      child: Container(
-        padding: const EdgeInsets.all(Gap.sm),
-        decoration: BoxDecoration(
-          color: primary ? cs.primary : cs.surfaceContainerHighest.withAlpha(80),
-          borderRadius: BorderRadius.circular(Radii.card),
-          border: primary
-              ? null
-              : Border.all(color: cs.outlineVariant, width: 0.8),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 22, color: primary ? cs.onPrimary : cs.primary),
-            const SizedBox(height: Gap.xs),
-            Text(
-              title,
-              style: AppFont.subheadStyle.copyWith(
-                color: fg,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppFont.tagStyle.copyWith(
-                  color: primary
-                      ? cs.onPrimary.withAlpha(210)
-                      : cs.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
+  /// 单通道导入:入库成功后直接进阅读器(用户导材料的目的就是读)。
+  Future<void> _importMaterial(ImportChannel channel) async {
+    final ingested = await MaterialImportFlow.run(
+      context,
+      model: LearnerModelStore.load(),
+      channel: channel,
+      dialogTitle: '上传材料',
+    );
+    if (ingested == null || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MaterialReaderScreen(materialId: ingested.materialId),
       ),
     );
+    if (!mounted) return;
+    _loadShelf();
+    _loadBandAdvice();
   }
 
-  /// 拍照识别卡片(v2.6 起;v2.31 按用户拍板的 **S 方案**收紧)。
-  ///
-  /// 用户 2026-12-10 反馈⑧:"输入界面的拍照有两处入口,需整合优化成一处"。
-  /// 2026-12-12 用户拍板 S 方案:
-  /// - 快速入口四砖的第二行「拍照/相册」「链接导入」删除;
-  /// - **拍照的唯一入口 = 这张卡**,上移到原四砖第二行的位置(紧跟两砖);
-  /// - 卡头说明句、动作砖副标题删除;模型/思考行移出首页(API 设置里本来就有:
-  ///   `profile/api_settings.dart` 的「拍照识文 / 手写转写」分组自带模型+思考选择器,
-  ///   首页再放一份就是"两处配置");
-  /// - 链接导入收进「材料导入 → 导入」通道(那里只保留 file/link,不再有 image)。
-  ///
-  /// 待提交图片 / 开始识别 / 继续上次会话 / 标注出处 保持原交互不变
-  /// (识图链路 `process_chat.dart` 未动)。
-  Widget _buildCaptureSectionCard(ThemeData theme) {
-    final cs = theme.colorScheme;
-    return AppCard(
-      variant: AppCardVariant.plain,
+  /// 待提交图片卡:缩略图 + 开始识别 + (可选)标注出处。
+  Widget _buildPendingCard() {
+    final V4Skin s = V4Skin.of(context);
+    return RfCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 标题行:图标 + 标题(不再放说明句;卡片里只有一件事:拍照识别)
+        children: <Widget>[
           Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: cs.primary.withAlpha(14),
-                  borderRadius: BorderRadius.circular(Radii.control),
-                ),
-                child: Icon(
-                  Icons.document_scanner_outlined,
-                  size: 21,
-                  color: cs.primary,
-                ),
-              ),
-              const SizedBox(width: Gap.sm),
+            children: <Widget>[
+              Icon(Icons.image_outlined, size: 18, color: s.accent),
+              const SizedBox(width: RfGap.xs),
               Expanded(
                 child: Text(
-                  '拍照识别',
-                  style: AppFont.subheadStyle.copyWith(
-                    color: cs.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  '待识别 ${_pendingImages.length} 张',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RfType.rowTitle(s),
                 ),
+              ),
+              RfTertiaryButton(
+                label: '清空',
+                onPressed: () => setState(() => _pendingImages.clear()),
               ),
             ],
           ),
-          const SizedBox(height: Gap.sm),
-
-          // 唯一拍照入口:v2.10 起"拍照"与"相册"已合成一个按钮 → 弹层里再分叉
-          SizedBox(
-            width: double.infinity,
-            child: _captureActionTile(
-              theme,
-              icon: Icons.add_photo_alternate_outlined,
-              title: '拍照 / 相册',
-              primary: true,
-              onTap: _pickImageSource,
-            ),
+          const SizedBox(height: RfGap.sm),
+          _buildImageStrip(),
+          const SizedBox(height: RfGap.sm),
+          RfSecondaryButton(
+            label: '开始识别(${_pendingImages.length} 张)',
+            icon: Icons.auto_awesome,
+            expand: true,
+            onPressed: _submitImages,
           ),
-
-          // 待提交图片缩略图 + 开始识别
-          if (_pendingImages.isNotEmpty) ...[
-            const SizedBox(height: Gap.sm),
-            SizedBox(
-              height: 72,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.zero,
-                itemCount: _pendingImages.length,
-                separatorBuilder: (_, _) => const SizedBox(width: Gap.xs),
-                itemBuilder: (_, i) => GestureDetector(
-                  onTap: () => _showImagePreview(i),
-                  child: Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(Radii.control - 2),
-                        child: Image.file(
-                          _pendingImages[i],
-                          width: 64,
-                          height: 72,
-                          // P3:64×72 的缩略图按 128px 解码即可,
-                          // 原图直解是低端机 OOM 的主因
-                          cacheWidth: 128,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      // 删除按钮（右上角）
-                      Positioned(
-                        top: 2,
-                        right: 2,
-                        child: GestureDetector(
-                          onTap: () => _removePendingImage(i),
-                          child: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.black54,
-                            ),
-                            child: const Icon(
-                              Icons.close,
-                              size: 12,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                      // 裁剪按钮（右下角）
-                      Positioned(
-                        bottom: 2,
-                        right: 2,
-                        child: GestureDetector(
-                          onTap: () async {
-                            final cropped = await _cropImage(
-                              _pendingImages[i],
-                            );
-                            if (cropped != null && mounted) {
-                              setState(() => _pendingImages[i] = cropped);
-                            }
-                          },
-                          child: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.black54,
-                            ),
-                            child: const Icon(
-                              Icons.crop,
-                              size: 11,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: Gap.xs),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _submitImages,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                ),
-                icon: const Icon(Icons.auto_awesome, size: 18),
-                label: Text('开始识别(${_pendingImages.length} 张)'),
-              ),
-            ),
-          ],
-
-          // ⑤ 继续上次暂存的会话
-          if (_savedSessions.isNotEmpty) ...[
-            const SizedBox(height: Gap.xs),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _showSavedSessions,
-                icon: const Icon(Icons.history, size: 16),
-                label: Text(
-                  '继续上次会话(${_savedSessions.length} 条)',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ),
-          ],
-
-          // ⑥ 出处(可折叠,收起来时不占视觉)
-          const SizedBox(height: Gap.xxs),
+          const SizedBox(height: RfGap.xs),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: RfTertiaryButton(
+              label: _sourceBook.isEmpty
+                  ? '标注出处(可选)'
+                  : '《$_sourceBook》p$_sourcePage',
+              icon: _showBookInput
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
               onPressed: () =>
                   setState(() => _showBookInput = !_showBookInput),
-              icon: Icon(
-                _showBookInput ? Icons.expand_less : Icons.expand_more,
-                size: 18,
-              ),
-              label: Text(
-                _sourceBook.isEmpty
-                    ? '标注出处(可选)'
-                    : '《$_sourceBook》p$_sourcePage',
-              ),
             ),
           ),
-          if (_showBookInput) _buildBookInput(theme),
+          if (_showBookInput) _buildBookInput(),
         ],
       ),
     );
   }
 
-  Widget _buildBookInput(ThemeData theme) {
-    // v2.12:双重缩进改由卡片统一管(参数行已于 v2.31 移出首页)
+  /// 待提交图片缩略图(长按/点按预览,角上裁切/删除)。
+  Widget _buildImageStrip() {
+    final V4Skin s = V4Skin.of(context);
+    return SizedBox(
+      height: 72,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.zero,
+        itemCount: _pendingImages.length,
+        separatorBuilder: (_, _) => const SizedBox(width: RfGap.xs),
+        itemBuilder: (_, i) => GestureDetector(
+          onTap: () => _showImagePreview(i),
+          child: Stack(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(RfRadius.tile),
+                child: Image.file(
+                  _pendingImages[i],
+                  width: 64,
+                  height: 72,
+                  // P3:64×72 的缩略图按 128px 解码即可,原图直解是低端机 OOM 的主因
+                  cacheWidth: 128,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              Positioned(
+                top: 2,
+                right: 2,
+                child: GestureDetector(
+                  onTap: () => _removePendingImage(i),
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: s.ink.withValues(alpha: 0.55),
+                    ),
+                    child: const Icon(Icons.close, size: 12, color: Colors.white),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 2,
+                right: 2,
+                child: GestureDetector(
+                  onTap: () async {
+                    final cropped = await _cropImage(_pendingImages[i]);
+                    if (cropped != null && mounted) {
+                      setState(() => _pendingImages[i] = cropped);
+                    }
+                  },
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: s.ink.withValues(alpha: 0.55),
+                    ),
+                    child:
+                        const Icon(Icons.crop, size: 11, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookInput() {
     return Padding(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.only(top: RfGap.xs),
       child: Row(
         children: [
           Expanded(
@@ -840,7 +711,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
               onChanged: (v) => _sourceBook = v,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: RfGap.sm),
           Expanded(
             flex: 1,
             child: TextField(
@@ -858,54 +729,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     );
   }
 
-  /// AI 模型 & 思考强度选择行 — 识图前即可切换，避免进入识别后再打断
-  /// 上传图片入口(v2.10,用户 10/4 第 1 条):一个按钮 → 弹层里再选拍照 / 相册。
-  ///
-  /// 为什么要合并:以前"拍照识别"和"从相册选择"是**两个并排的按钮**,用户得先想
-  /// "我这算拍照还是相册"——其实他心里只有"我要传张图"。收成一个入口后再分叉,
-  /// 主界面少一个按钮,选择也更清楚。
-  Future<void> _pickImageSource() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.xs),
-              child: Text('图片来源',
-                  style: Theme.of(ctx)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('拍一张'),
-              subtitle: const Text('用手写稿 / 书页 / 屏幕直接拍'),
-              onTap: () => Navigator.pop(ctx, 'camera'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('从相册选(可多选)'),
-              subtitle: Text('最多 $_maxImages 张,一次识别完'),
-              onTap: () => Navigator.pop(ctx, 'gallery'),
-            ),
-            const SizedBox(height: Gap.xs),
-          ],
-        ),
-      ),
-    );
-    if (choice == null || !mounted) return;
-    if (choice == 'camera') {
-      await _takePhoto();
-    } else {
-      await _pickFromGallery();
-    }
-  }
-
+  /// 拍照。
   Future<void> _takePhoto() async {
     if (_pendingImages.length >= _maxImages) {
       ScaffoldMessenger.of(
@@ -915,10 +739,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     }
     try {
       // B0-3(2026-11-01):从 1024/q50 提到 **1600/q85**,与结果页「追加图片」
-      // 入口统一(那边原来 2600/q92,像素≈6.4 倍,是追加闪退的根因之一)。
-      // 为什么是 1600 而不是 2600:v2.13 的「自动方向检测」每张图要整图解码,
-      // 1600 的解码内存约为 2600 的 38%,而 1024 对淡色划线/手写确实偏低 ——
-      // 1600 是"识别率"与"内存峰值"的中点。预处理已移到后台 isolate 并串行。
+      // 入口统一。1600 是"识别率"与"内存峰值"的中点。
       final XFile? photo = await _picker.pickImage(
         source: ImageSource.camera,
         imageQuality: 85,
@@ -936,6 +757,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     }
   }
 
+  /// 相册多选。
   Future<void> _pickFromGallery() async {
     if (_pendingImages.length >= _maxImages) {
       ScaffoldMessenger.of(
@@ -944,9 +766,6 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       return;
     }
     try {
-      // B0-3:与拍照、结果页「追加图片」三方统一为 1600/q85(理由见 _takePhoto)。
-      // 上限 _maxImages(代码实为 10 张)保持不变 —— 张数由产品决定,
-      // 内存由"预处理移 isolate + 严格串行"兜底(见 vision_image.dart)。
       final List<XFile> images = await _picker.pickMultiImage(
         imageQuality: 85,
         maxWidth: 1600,
@@ -1019,91 +838,52 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
 
   /// 会话列表弹窗:点选恢复,可删除
   void _showSavedSessions() {
-    showModalBottomSheet(
+    showRfSheet<void>(
       context: context,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  const Text(
-                    '暂存的会话',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () {
-                      Hive.box(
-                        AppConstants.hiveBoxSettings,
-                      ).delete(AppConstants.keySavedSessions);
-                      Navigator.pop(ctx);
-                      if (mounted) setState(() {});
-                    },
-                    child: Text(
-                      '清空全部',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.dangerColor(context),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (_savedSessions.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text('暂无暂存的会话',
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              )
-            else
-              ...List.generate(_savedSessions.length, (i) {
-                final s = _savedSessions[i];
-                return ListTile(
-                  leading: const Icon(Icons.chat_bubble_outline, size: 20),
-                  title: Text(
-                    s.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    s.dateLabel,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    onPressed: () {
-                      final box = Hive.box(AppConstants.hiveBoxSettings);
-                      final rest = _savedSessions
-                          .where((x) => x.id != s.id)
-                          .toList();
-                      box.put(
-                        AppConstants.keySavedSessions,
-                        rest.map((x) => x.toJson()).toList(),
-                      );
-                      Navigator.pop(ctx);
-                      if (mounted) setState(() {});
-                    },
-                  ),
+      title: '暂存的会话',
+      subtitle: '点一条恢复识别结果,或清空全部',
+      body: (ctx) {
+        final sessions = _savedSessions;
+        if (sessions.isEmpty) {
+          return const RfEmptyState(
+            title: '暂无暂存的会话',
+            hint: '识别页选「暂时离开」后会存在这里',
+            icon: Icons.chat_bubble_outline_rounded,
+          );
+        }
+        return Column(
+          children: <Widget>[
+            for (var i = 0; i < sessions.length; i++)
+              RfListRow(
+                title: sessions[i].title,
+                subtitle: sessions[i].dateLabel,
+                icon: Icons.chat_bubble_outline_rounded,
+                tintIndex: i % 4,
+                showChevron: false,
+                last: i == sessions.length - 1,
+                trailing: RfHeaderAction(
+                  icon: Icons.delete_outline_rounded,
+                  size: 17,
                   onTap: () {
-                    Navigator.pop(ctx);
-                    _resumeSession(s);
+                    final box = Hive.box(AppConstants.hiveBoxSettings);
+                    final rest =
+                        sessions.where((x) => x.id != sessions[i].id).toList();
+                    box.put(
+                      AppConstants.keySavedSessions,
+                      rest.map((x) => x.toJson()).toList(),
+                    );
+                    Navigator.of(ctx).maybePop();
+                    if (mounted) setState(() {});
                   },
-                );
-              }),
-            const SizedBox(height: 16),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).maybePop();
+                  _resumeSession(sessions[i]);
+                },
+              ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1121,10 +901,8 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
         files.add(f);
       }
     }
-    // v2.6 修复(用户实测:"选不保存对话后,拍照识文下还是保留残留对话"):
-    // 暂存会话是**一次性的草稿** —— 恢复后必须从暂存列表里删掉,否则它会一直
-    // 挂在那里:用户明明在退出时选了「不保存」,回到输入页却还是看到同一条旧会话,
-    // 点进去又把它整个恢复出来。想再留一份的话,重新「暂时离开」即可。
+    // 暂存会话是**一次性的草稿** —— 恢复后必须从暂存列表里删掉,
+    // 否则它会一直挂在那里(用户明明在退出时选了「不保存」)。
     try {
       final box = Hive.box(AppConstants.hiveBoxSettings);
       final rest = _savedSessions.where((x) => x.id != s.id).toList();
@@ -1211,9 +989,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     if (mounted) {
       // 从识图页返回后始终清空待提交图片（用户可在识图页内重试，无需保留）
       setState(() => _pendingImages.clear());
-      // 重新加载学习材料列表
       await context.read<VocabProvider>().loadVocabularies();
-      // await 之后 context 可能已失效(用户返回时页面被销毁),用前再确认一次
       if (!mounted) return;
       if (saved == true) {
         ScaffoldMessenger.of(context).showSnackBar(

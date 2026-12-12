@@ -26,6 +26,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'output_expression.dart';
+
 // ═══════════════════════════════════════════════════════════════════════
 // 基础结构
 // ═══════════════════════════════════════════════════════════════════════
@@ -756,6 +758,12 @@ class ScoredOutput {
   /// 中文总评(要求引用答案事实,不允许纯套话)
   final String summary;
 
+  /// v2.32 三段式表达反馈(意思到没到 / 哪里不自然 / 更好的说法)。
+  ///
+  /// 它是**默认主反馈**,分数退到可选;旧链路没这个字段时为 null,
+  /// 结果页会用 [issues]/[correction]/[summary] 兜底成三段(不空着)。
+  final ExpressionFeedback? expression;
+
   const ScoredOutput({
     required this.totalScore,
     required this.bandLabel,
@@ -763,10 +771,22 @@ class ScoredOutput {
     this.issues = const <ScoredIssue>[],
     this.correction,
     this.summary = '',
+    this.expression,
   });
 
   /// 有分数的维度数(UI 可据此显示"5 维中 4 维已评")
   int get ratedDimensionCount => dimensions.where((d) => d.isScored).length;
+
+  /// 是否有可展示的分数(没有 = 只给三段反馈/只存档,UI 不画分数)
+  bool get hasScore => ratedDimensionCount > 0;
+
+  /// 模型没按 JSON 返回时的**纯文本兜底**:不判分,但用户拿到的反馈不丢。
+  factory ScoredOutput.degraded(String rawText) => ScoredOutput(
+    totalScore: 0,
+    bandLabel: '',
+    dimensions: const <ScoredDimension>[],
+    expression: ExpressionFeedback.degraded(rawText),
+  );
 
   Map<String, dynamic> toJson() => {
     'total_score': totalScore,
@@ -775,6 +795,7 @@ class ScoredOutput {
     'issues': [for (final i in issues) i.toJson()],
     'correction': correction ?? '',
     'summary': summary,
+    if (expression != null) 'expression': expression!.toJson(),
   };
 
   /// 从 `output_attempts.score_json` 还原(草稿恢复/历史复盘用)。
@@ -834,6 +855,7 @@ class ScoredOutput {
       issues: issues,
       correction: correction.isEmpty ? null : correction,
       summary: '${map['summary'] ?? ''}'.trim(),
+      expression: parseExpressionFeedback(map),
     );
   }
 }
@@ -924,8 +946,14 @@ String buildScoringPrompt({
       '"score":22,"evidence":"作答原文片段"}],'
       '"issues":[{"span":"原文片段","type":"语法|用词|拼写|语序|中式英语|衔接|其他",'
       '"reason":"中文原因","suggestion":"建议改法"}],'
-      '"correction":"整段修改稿(没有就空串)","summary":"引用作答事实的中文总评"}',
-    );
+      '"correction":"整段修改稿(没有就空串)","summary":"引用作答事实的中文总评",'
+      '"expression":{"meaning":{"passed":true,"comment":"一句人话判断","omitted":[]},'
+      '"natural":[{"span":"原文片段","kind":"语法|搭配|用词|时态|冠词|介词|主谓一致|中式表达|拼写|其他",'
+      '"why":"为什么不自然","fix":"建议替换片段","word":"值得记的词"}],'
+      '"better":[{"original":"你的原句","suggestion":"更地道的说法","why":"为什么更好"}]}}',
+    )
+    ..writeln()
+    ..writeln(expressionPromptSection());
   return buffer.toString();
 }
 
@@ -995,11 +1023,14 @@ ScoredOutput? parseScoringResult(
       ),
     );
   }
-  // 一个维度都没给分 = 这份"评分"没有任何可展示的依据 → 视为解析失败
-  if (ratedCount == 0) return null;
+  // 一个维度都没给分、也没有三段反馈 = 这份"评分"没有任何可展示的内容 → 解析失败。
+  // 反过来:模型只给了三段反馈(意思/不自然/更好说法)没给维度分时,也该保留 ——
+  // 用户要的是"能不能用",不是必须有分数。
+  final expression = parseExpressionFeedback(map);
+  if (ratedCount == 0 && (expression == null || expression.isEmpty)) return null;
 
-  final total = clampScore(sum, rubric.totalScore) ?? 0;
-  final band = bandOf(total, rubric.bands);
+  final total = ratedCount == 0 ? 0.0 : (clampScore(sum, rubric.totalScore) ?? 0);
+  final band = ratedCount == 0 ? null : bandOf(total, rubric.bands);
 
   final issues = <ScoredIssue>[];
   final rawIssues = map['issues'];
@@ -1023,6 +1054,8 @@ ScoredOutput? parseScoringResult(
 
   final correction = '${map['correction'] ?? ''}'.trim();
   final summary = '${map['summary'] ?? ''}'.trim();
+  // 三段反馈 + issues 互补:某些模型只把问题写进 expression.natural,
+  // 这里不合并(两处语义不同),结果页会优先展示三段、把 issues 作为补充。
   return ScoredOutput(
     totalScore: total,
     bandLabel: band?.label ?? '',
@@ -1030,6 +1063,7 @@ ScoredOutput? parseScoringResult(
     issues: issues,
     correction: correction.isEmpty ? null : correction,
     summary: summary,
+    expression: expression,
   );
 }
 

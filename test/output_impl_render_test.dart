@@ -527,14 +527,17 @@ void main() {
     await _render(tester, const OutputHomeScreen(), 'output-impl-home.png');
   });
 
-  testWidgets('练习中心弹层', (tester) async {
+  // v2.32：输出首页不再有「练习中心」弹层（已下沉/收进四阶与自定义），
+  // 改成验证三模式里的「考试冲刺」是**可选的一档**而不是首页主入口。
+  testWidgets('输出首页 · 考试冲刺(下沉档)', (tester) async {
     await _render(
       tester,
       const OutputHomeScreen(),
-      'output-impl-practice-center.png',
+      'output-impl-exam-mode.png',
       afterPump: (tester) async {
-        await tester.tap(find.text('练习中心').first);
+        await tester.tap(find.text('考试冲刺').first);
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
       },
     );
   });

@@ -3,7 +3,7 @@ import '../config/design_tokens.dart';
 import '../config/theme.dart';
 import '../config/v4_theme.dart';
 import '../models/vocabulary.dart';
-import '../services/tts_service.dart';
+import '../services/voice/voice_service.dart';
 
 class VocabCard extends StatelessWidget {
   final Vocabulary vocab;
@@ -90,12 +90,13 @@ class VocabCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        // 朗读(v1.5.0):单词点一下朗读(系统 TTS)
+                        // 朗读(v1.5.0):单词点一下朗读;v2.32 起统一走
+                        // VoiceService(DeepSeek 音色 → 失败/离线回退系统发音)
                         IconButton(
                           onPressed: () async {
-                            final ok = await TtsService.instance
-                                .speakPreferred(vocab.displayWordText);
-                            if (!ok && context.mounted) {
+                            final result = await VoiceService.instance
+                                .speakPreferredWord(vocab.displayWordText);
+                            if (!result.ok && context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
                                   content: Text('设备未找到可用语音引擎，暂时无法朗读'),
