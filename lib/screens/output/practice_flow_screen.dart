@@ -12,6 +12,7 @@ import '../../services/database.dart';
 import '../../services/doubao_api.dart';
 import '../../services/output_composer.dart';
 import '../../services/output_draft.dart';
+import '../../services/output_expression_diff.dart';
 import '../../services/output_feedback.dart';
 import '../../services/output_rubric.dart';
 import '../../widgets/answer_image_input.dart';
@@ -64,6 +65,14 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
 
   /// 每题作答草稿(按题目下标):跳题不丢、退出写进草稿(下次继续)。
   final Map<int, String> _texts = <int, String>{};
+
+  /// 「改一版」：上一版原文/上一版问题数/已出的对照（都只在内存里，不进草稿库）
+  final Map<int, String> _previousTexts = <int, String>{};
+  final Map<int, int> _previousIssues = <int, int>{};
+  final Map<int, RevisionDiff> _revisions = <int, RevisionDiff>{};
+
+  /// 正在改一版的题（编辑态：上一版留在上方只读对照）
+  final Set<int> _revising = <int>{};
 
 
 
@@ -235,12 +244,31 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
       }
       await _saveAttempt(scored, answer);
       if (!mounted) return;
+      // 「改一版」：这一题如果有上一版，批完就出本地 diff + 一句结论（不额外调模型）
+      final String? before =
+          _revising.contains(_index) ? _previousTexts[_index] : null;
+      final RevisionDiff? revision = (before == null || before.trim().isEmpty)
+          ? null
+          : RevisionDiff(
+              before: before,
+              after: answer,
+              digest: revisionDigest(
+                before: before,
+                after: answer,
+                prevIssueCount: _previousIssues[_index] ?? 0,
+                nextIssueCount: scored.issues.length,
+              ),
+            );
       setState(() {
         _scoring = false;
         _transcribing = false;
         _scored[_index] = scored;
         _texts[_index] = answer;
         _answerImages.clear();
+        if (revision != null) {
+          _revisions[_index] = revision;
+          _revising.remove(_index);
+        }
       });
       // 批完就落一次草稿:用户随时退出,下次进来这题已是"已批改"
       unawaited(_persistDraft());
@@ -675,6 +703,37 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
 
           // ③ 作答区(纸面:输入区不要边框噪声,靠留白分区)
           if (_result == null) ...[
+            // 改一版：上一版留在上方只读对照（改完提交后出 diff）
+            if (_revising.contains(_index) &&
+                (_previousTexts[_index] ?? '').trim().isNotEmpty) ...[
+              PaperCard(
+                radius: 16,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '上一版（只读对照）',
+                      style: AppFont.tagStyle.copyWith(
+                        color: skin.inkFaint,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _previousTexts[_index]!,
+                      style: AppFont.bodyStyle.copyWith(
+                        height: 1.6,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: Gap.sm),
+            ],
             PaperCard(
               radius: 20,
               padding: const EdgeInsets.all(18),
@@ -775,6 +834,10 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
                 reference: task.reference,
                 // 折算档位用本轮实际使用的 rubric(区间/描述是本地事实源)
                 rubric: _rubricOf(task),
+                // 改一版：这一题提交过第二版就展示"原句↔新句 + 一句结论"
+                revision: _revisions[_index],
+                // 旧的"再写一遍"(不留对照，直接清空重写)降级为结果页里的文字链
+                onDiscard: _resetAnswer,
               ),
             ),
           ],
@@ -883,9 +946,9 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
           const SizedBox(width: Gap.xs),
           Expanded(
             child: PaperPillButton(
-              label: '再写一遍',
-              primary: false,
-              onTap: _resetAnswer,
+              label: '改一版',
+              icon: Icons.edit_note_rounded,
+              onTap: _startRevise,
               expand: true,
             ),
           ),
@@ -893,6 +956,7 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
           Expanded(
             child: PaperPillButton(
               label: _index + 1 >= widget.set.tasks.length ? '完成' : '下一题',
+              primary: false,
               onTap: _next,
               expand: true,
             ),
@@ -902,11 +966,35 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
     );
   }
 
+  /// 「改一版」：把这一版原文存成"上一版"，回到编辑态，原答案留在上方只读对照。
+  ///
+  /// 只动内存：上一版不进草稿库（草稿只存"当前这一版"，否则恢复时会把两版搞混）。
+  void _startRevise() {
+    final ScoredOutput? cur = _scored[_index];
+    if (cur == null) return;
+    final String text = _texts[_index] ?? _answerCtrl.text;
+    setState(() {
+      _previousTexts[_index] = text;
+      _previousIssues[_index] = cur.issues.length;
+      _scored.remove(_index);
+      _revisions.remove(_index);
+      _revising.add(_index);
+      _answerCtrl.text = text;
+      _answerCtrl.selection =
+          TextSelection.collapsed(offset: _answerCtrl.text.length);
+    });
+  }
+
   /// 看完结果想再写一遍:清空答案重新作答(计时也重开)。
   void _resetAnswer() {
     setState(() {
       _scored.remove(_index);
       _texts.remove(_index);
+      // 清空重写 = 放弃两版对照（只有「改一版」才保留上一版）
+      _previousTexts.remove(_index);
+      _previousIssues.remove(_index);
+      _revisions.remove(_index);
+      _revising.remove(_index);
       _answerCtrl.clear();
       _answerImages.clear();
       _stopwatch
