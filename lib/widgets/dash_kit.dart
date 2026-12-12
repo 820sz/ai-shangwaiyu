@@ -282,31 +282,42 @@ class DashMetricRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(
-                label,
-                style: AppFont.bodyStyle.copyWith(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: d.ink,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFont.bodyStyle.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: d.ink,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               if (onTap != null)
                 Padding(
-                  padding: const EdgeInsets.only(right: 4),
+                  padding: const EdgeInsets.only(right: 4, top: 2),
                   child: Icon(Icons.chevron_right, size: 17, color: d.inkFaint),
                 ),
-              Text(
-                value,
-                style: AppFont.headingStyle.copyWith(
-                  fontSize: 16,
-                  height: 1.1,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
-                  color: measured ? d.ink : d.inkFaint,
+              // 长数值（如「4,250 ±1,509 词」「387 词/分 · 近 30 天读完 0 篇」）
+              // 允许折到 2 行并右对齐，不再横向溢出被裁掉。
+              Flexible(
+                flex: 3,
+                child: Text(
+                  value,
+                  textAlign: TextAlign.right,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFont.headingStyle.copyWith(
+                    fontSize: 16,
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                    color: measured ? d.ink : d.inkFaint,
+                  ),
                 ),
               ),
             ],

@@ -350,32 +350,44 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
               icon: Icons.play_arrow_rounded,
               onTap: _busy ? null : _start,
             ),
-          if (_status == 'done') ...<Widget>[
+          if (_status == 'done')
             _secondaryButton(
               context,
               label: '撤销完成(回到待做)',
               icon: Icons.undo_rounded,
               onTap: _busy ? null : _reopen,
+            )
+          else
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: _secondaryButton(
+                    context,
+                    label: '标记完成',
+                    icon: Icons.check_rounded,
+                    onTap: _busy ? null : _complete,
+                    compact: true,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _secondaryButton(
+                    context,
+                    label: '今天跳过',
+                    icon: Icons.skip_next_rounded,
+                    onTap: _busy ? null : _skip,
+                    compact: true,
+                  ),
+                ),
+              ],
             ),
-          ] else ...[
-            _secondaryButton(
-              context,
-              label: '标记完成',
-              icon: Icons.check_rounded,
-              onTap: _busy ? null : _complete,
+          // 三级动作：编辑是低频，降到文字链，不再占一个整宽按钮
+          Center(
+            child: TextButton.icon(
+              onPressed: _busy ? null : _edit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('编辑标题 / 时长'),
             ),
-            _secondaryButton(
-              context,
-              label: '今天跳过(会记进复盘)',
-              icon: Icons.skip_next_rounded,
-              onTap: _busy ? null : _skip,
-            ),
-          ],
-          _secondaryButton(
-            context,
-            label: '编辑标题 / 时长',
-            icon: Icons.edit_outlined,
-            onTap: _busy ? null : _edit,
           ),
           const SizedBox(height: Gap.xl),
         ],
@@ -406,13 +418,14 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
     required String label,
     required IconData icon,
     required VoidCallback? onTap,
+    bool compact = false,
   }) {
     final DashTheme d = _d;
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
+      padding: EdgeInsets.only(top: compact ? 0 : 8),
       child: SizedBox(
         width: double.infinity,
-        height: 44,
+        height: compact ? 40 : 44,
         child: Material(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(14),

@@ -471,7 +471,7 @@ void main() {
       home: TutorTaskDetailScreen(row: active),
     ));
     await tester.pump();
-    await tester.tap(find.text('今天跳过(会记进复盘)'));
+    await tester.tap(find.text('今天跳过'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     await tester.pumpAndSettle();
     final List<Map<String, Object?>> rows =
@@ -503,3 +503,4 @@ void main() {
     expect(find.text('复习 42 个到期词'), findsWidgets);
   });
 }
+

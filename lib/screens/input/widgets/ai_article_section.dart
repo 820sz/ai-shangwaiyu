@@ -89,14 +89,16 @@ class _AiArticleSectionState extends State<AiArticleSection> {
         tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
         leading: Icon(Icons.auto_stories, color: theme.colorScheme.primary),
+        // v2.31.1：外层已有区块标题「AI 生词定制文章」，卡内不再重复长标题，
+        // 只保留一句状态（避免标题换行/与图标挤在一起）。
         title: Text(
-          '特色功能 · AI 生词定制文章',
+          articles.isEmpty ? '用生词写一篇' : '生成或查看',
           style: theme.textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w600,
           ),
         ),
         subtitle: Text(
-          articles.isEmpty ? '用你的生词现写一篇' : '已有 ${articles.length} 篇',
+          articles.isEmpty ? '用你收的生词现写一篇' : '已有 ${articles.length} 篇',
           style: const TextStyle(fontSize: 12),
         ),
         children: [

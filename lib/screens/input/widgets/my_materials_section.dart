@@ -990,37 +990,50 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
         // 二级也能直接删,不必进生词本一个个删
         // v2.31(用户 12/10 第 4 条):这一组(某本书的某一页)支持
         // 「导出 Word」与「只复习这一组」—— 用户明确要的两个小按钮。
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: '导出这一组 Word',
-              icon: const Icon(Icons.file_download_outlined, size: 15),
-              onPressed: () => _exportDocx(items, scopeTitle ?? label),
+        // 动作不再塞进 trailing：4 个 IconButton 会把 title 挤成一行一个字。
+        // 改成展开后的一行小动作条（v2.31.1）。
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.file_download_outlined, size: 15),
+                  label: const Text('导出这一组'),
+                  onPressed: () => _exportDocx(items, scopeTitle ?? label),
+                ),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.play_circle_outline, size: 15),
+                  label: Text('复习这一组(${items.length})'),
+                  onPressed: () => _openReview(items, scopeTitle ?? label),
+                ),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.edit_outlined, size: 15),
+                  label: Text(needMaterial ? '编辑出处' : '改页码'),
+                  onPressed: () => _editSource(
+                    label,
+                    items,
+                    needMaterial: needMaterial,
+                  ),
+                ),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(Icons.delete_outline, size: 15, color: danger),
+                  label: Text('删除这一组',
+                      style: TextStyle(color: danger)),
+                  onPressed: () =>
+                      _deleteGroup(label.isEmpty ? '未标页码' : label, items),
+                ),
+              ],
             ),
-            IconButton(
-              tooltip: '只复习这一组(${items.length} 个词)',
-              icon: const Icon(Icons.play_circle_outline, size: 15),
-              onPressed: () => _openReview(items, scopeTitle ?? label),
-            ),
-            IconButton(
-              tooltip: needMaterial ? '编辑出处(材料名 / 页码)' : '修改页码/章节',
-              icon: const Icon(Icons.edit_outlined, size: 15),
-              onPressed: () => _editSource(
-                label,
-                items,
-                needMaterial: needMaterial,
-              ),
-            ),
-            IconButton(
-              tooltip: '删除这一组(${items.length} 个生词)',
-              icon: Icon(Icons.delete_outline, size: 15, color: danger),
-              onPressed: () =>
-                  _deleteGroup(label.isEmpty ? '未标页码' : label, items),
-            ),
-          ],
-        ),
-        children: _buildVocabList(items),
+          ),
+          ..._buildVocabList(items),
+        ],
       ),
     );
   }
