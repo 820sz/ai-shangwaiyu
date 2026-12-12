@@ -18,9 +18,11 @@ import '../../../config/v4_theme.dart';
 import '../../../services/audio_service.dart';
 import '../../../services/listening/listening_catalog.dart';
 import '../../../services/listening/listening_exercise.dart';
+import '../../../services/listening/listening_shadowing.dart';
 import '../../../services/listening/listening_store.dart';
 import '../../../widgets/rf/rf.dart';
 import 'listening_exercise_screen.dart';
+import 'listening_shadowing_screen.dart';
 
 class ListeningPlayerScreen extends StatefulWidget {
   const ListeningPlayerScreen({
@@ -269,22 +271,31 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                       text: '正在缓冲音频…网络不好时多等几秒,或换一个源。',
                       icon: Icons.info_outline_rounded,
                     )
-                  else if (ListeningExercise.canMakeQuiz(widget.episode)) ...<Widget>[
-                    RfPrimaryButton(
-                      label: '做理解题',
-                      icon: Icons.quiz_outlined,
-                      onPressed: _openExercise,
-                    ),
+                  else ...<Widget>[
+                    if (ListeningExercise.canMakeQuiz(widget.episode))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: RfGap.xs),
+                        child: RfPrimaryButton(
+                          label: '做理解题',
+                          icon: Icons.quiz_outlined,
+                          onPressed: _openExercise,
+                        ),
+                      ),
+                    if (ReferenceSentences.from(widget.episode.summary)
+                        .isNotEmpty)
+                      RfSecondaryButton(
+                        label: '跟读这几句',
+                        icon: Icons.record_voice_over_outlined,
+                        expand: true,
+                        onPressed: _openShadowing,
+                      ),
                     const SizedBox(height: RfGap.xs),
                     const RfNotice(
                       icon: Icons.info_outline_rounded,
-                      text: '题目按节目简介出（拿不到逐字稿，也不转写版权音频）；听写 / 跟读下一步接上。',
+                      text: '理解题按节目简介出；跟读的示范音是系统/DeepSeek 发音，'
+                          '不是主播原声（没有逐字稿与时间戳）。',
                     ),
-                  ] else
-                    const RfNotice(
-                      icon: Icons.info_outline_rounded,
-                      text: '这一集简介太短，做不了理解题；听写 / 跟读下一步接上。',
-                    ),
+                  ],
                   if ((widget.episode.summary).isNotEmpty) ...<Widget>[
                     const RfSectionTitle(index: '01', title: '这一集讲什么'),
                     RfCard(
@@ -363,6 +374,19 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   Future<void> _toggleSaved() async {
     final bool now = await ListeningStore.toggleSaved(widget.episode);
     if (mounted) setState(() => _saved = now);
+  }
+
+  void _openShadowing() {
+    _audio.pause().catchError((_) {});
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ListeningShadowingScreen(
+          summary: widget.episode.summary,
+          sourceLabel: widget.sourceLabel,
+          episodeTitle: widget.episode.title,
+        ),
+      ),
+    );
   }
 
   void _openExercise() {
