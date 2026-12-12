@@ -10,6 +10,7 @@ import '../../services/output_rubric.dart';
 import '../../services/sentence_practice.dart';
 import '../../widgets/answer_image_input.dart';
 import '../../widgets/app_ui.dart';
+import '../../widgets/voice_input_button.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/waiting.dart';
@@ -451,14 +452,36 @@ class _SentencePracticeScreenState extends State<SentencePracticeScreen> {
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: Gap.xs),
-                AnswerImageInput(
-                  images: _answerImages,
-                  enabled: !_offlineShown && !_transcribing,
-                  onChanged: (next) => setState(() {
-                    _answerImages
-                      ..clear()
-                      ..addAll(next);
-                  }),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(
+                      child: AnswerImageInput(
+                        images: _answerImages,
+                        enabled: !_offlineShown && !_transcribing,
+                        onChanged: (next) => setState(() {
+                          _answerImages
+                            ..clear()
+                            ..addAll(next);
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: Gap.xs),
+                    // 语音输入（v2.33）：说一句 → 转文字 → 追加到作答框（可编辑后再提交）。
+                    // 没配识别模型/没授权时它会用 SnackBar 说清楚，不会静默失败。
+                    VoiceInputButton(
+                      language: 'en',
+                      tooltip: '说一句，转成文字填进作答框',
+                      onText: (String text) {
+                        final String cur = _answerCtrl.text.trim();
+                        _answerCtrl.text = cur.isEmpty ? text : '$cur $text';
+                        _answerCtrl.selection = TextSelection.collapsed(
+                          offset: _answerCtrl.text.length,
+                        );
+                        setState(() {});
+                      },
+                    ),
+                  ],
                 ),
                 if (_offlineShown && _offlineReference != null) ...[
                   const SizedBox(height: Gap.xs),

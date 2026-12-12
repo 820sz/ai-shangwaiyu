@@ -8,6 +8,7 @@ import '../../services/theme_controller.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/rf/rf.dart';
+import '../../widgets/voice_settings_section.dart';
 
 /// 外观设置(v2.2 深色模式)。
 ///
@@ -71,6 +72,10 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
             // ── 03 开屏文案 ──
             const AppSectionHeader(indexLabel: '03', title: '开屏文案'),
             const _SplashTaglineCard(),
+
+            // ── 04 语音与发音（v2.33：朗读引擎 / 口音 / 慢速 / 语音识别）──
+            const AppSectionHeader(indexLabel: '04', title: '语音与发音'),
+            const VoiceSettingsSection(),
 
           ],
         ),

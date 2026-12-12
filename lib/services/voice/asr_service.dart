@@ -241,6 +241,9 @@ class AsrService {
     }
   }
 
+  /// 读一条识别相关配置（设置页显示当前值用；Hive 未初始化时返回 null）
+  static Object? configValue(String key) => _hiveGet(key);
+
   /// 写配置（设置页/测试用）。[model] 为空 = 取消配置。
   static Future<void> setConfig({String? model, String? path}) async {
     try {
