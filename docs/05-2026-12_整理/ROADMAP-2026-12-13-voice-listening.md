@@ -217,3 +217,30 @@ AI 的角色：**不抓版权音频本体**，只做"选材 + 生成练习"：
 4. 理解题 / 听写（复用 `dictation_screen` 的词对比）；
 5. 跟读（录音原生通道 + ASR，只报文本差异，不做音素级评分）；
 6. 语音输入（写作工坊/句子练习麦克风）。
+
+### 8.4 说：录音 + ASR 地基（2026-12-14 凌晨）
+
+**自写原生录音通道（零新依赖）**
+- `android/.../MainActivity.kt` 新增 `app/record_audio`：start / stop / cancel，
+  MediaRecorder → AAC-in-MP4（16kHz 单声道 32kbps，一分钟约 240KB）。
+  - 权限：`RECORD_AUDIO` 首次 start 时申请；**拒绝不阻塞**，Dart 侧显示"只用播放不录音"。
+  - 按太快（<0.2s）stop 会抛 → 原生侧删半截文件当"没录到"返回 null。
+- `AndroidManifest.xml` 声明 `RECORD_AUDIO`（只在录时申请）。
+
+**ASR 服务（可配置、可注入、绝不抛）**
+- `lib/services/voice/asr_service.dart`：OpenAI 兼容 `POST {baseUrl}{asrPath}` multipart
+  （file/model/language/response_format=json）。
+  - `baseUrl`/`apiKey` 沿用用户已配的 DeepSeek；**`asrPath`（默认 `/audio/transcriptions`）
+    与 `asrModel`（默认空=未配置）都不写死**，可写 Hive（`voice_asr_model`/`voice_asr_path`）。
+  - 未配置 / 401 / 404 / 5xx / 非 JSON / 空文本 → 一律 `AsrResult(ok:false) + 人话`。
+- `lib/services/voice/audio_recorder.dart`：把通道错误翻成人话（无权限/被占用/太短/不支持）。
+
+**跟读对比（纯函数）**
+- `lib/services/voice/word_diff.dart`：按词 LCS 对齐，报**漏词/多词/准确率**；
+  大小写、标点、多余空格不算错；口径写死——**只核对文字，不给音素级发音分**。
+
+**测试**：`test/voice_speech_test.dart` **17 条**（词对齐 6 / ASR 解析 5 / 注入服务 3 /
+录音降级 3），不联网不录音。APK 构建通过（Kotlin 通道编译无误）。
+
+**下一步（v2.33 收尾）**：跟读 UI（播放页选一句 → 录 → ASR → 差异高亮）、
+语音输入 UI（写作工坊/句子练习的麦克风）、设置页「语音识别」模型名与路径。

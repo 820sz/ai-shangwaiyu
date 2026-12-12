@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- 录音（v2.33 跟读 / 语音输入）：只在用户点麦克风时申请，拒绝则功能降级 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- 自动更新:允许请求安装应用。缺此权限时系统安装器对 App 发起的
          安装静默拒绝——不弹界面不报错(手动装 APK 走文件管理器,不受影响,
          这就是 App 内更新一直"没反应"的终极根因) -->

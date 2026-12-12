@@ -11,8 +11,15 @@ class MainActivity : FlutterActivity() {
     /// 「从文件导入」的选择器回调结果(v2.7)。同一时刻只允许一个请求在飞。
     private var pendingFileResult: MethodChannel.Result? = null
 
+    /// 录音器(v2.33 跟读/语音输入)。同一时刻只允许一段录音。
+    private var recorder: android.media.MediaRecorder? = null
+    private var recordFile: File? = null
+
     companion object {
         private const val PICK_FILE_REQUEST = 4711
+
+        /// 录音权限请求码(用户拒绝后功能降级为"只播放不录音")
+        private const val RECORD_AUDIO_REQUEST = 4712
 
         /// 单个文件上限 8MB:纯文本超过这个量级基本不是学习材料,
         /// 而且整包塞进内存再跨通道传回 Dart 会把低端机拖死。
@@ -158,10 +165,124 @@ class MainActivity : FlutterActivity() {
                 result.error("NO_PICKER", "打不开系统文件选择器: ${e.message}", null)
             }
         }
+
+        // 录音通道(v2.33):跟读 / 语音输入都要先"说一句"。
+        //
+        // 为什么自写而不用 record 插件:项目纪律是**零新依赖**(AGENTS.md),
+        // 而这里只需要 MediaRecorder 三件事:开始/结束/取消。格式固定 AAC-in-MP4
+        // (16kHz 单声道 32kbps)——语音识别够用,一分钟约 240KB,上传不肉。
+        //
+        // 权限:RECORD_AUDIO 是运行时权限,第一次 start 时申请;用户拒绝**不阻塞**
+        // 其它功能,Dart 侧显示"只播放不录音"并给系统设置的入口。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app/record_audio",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    if (recorder != null) {
+                        result.error("BUSY", "正在录音,先停下上一次", null)
+                        return@setMethodCallHandler
+                    }
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                        this,
+                        android.Manifest.permission.RECORD_AUDIO,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        requestPermissions(
+                            arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                            RECORD_AUDIO_REQUEST,
+                        )
+                        result.error(
+                            "NO_PERMISSION",
+                            "需要麦克风权限:请在系统弹窗里允许;拒绝的话可以只用播放",
+                            null,
+                        )
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val dir = File(cacheDir, "recordings").apply { mkdirs() }
+                        val f = File(dir, "rec_${System.currentTimeMillis()}.m4a")
+                        @Suppress("DEPRECATION")
+                        val r = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            android.media.MediaRecorder(this)
+                        } else {
+                            android.media.MediaRecorder()
+                        }
+                        r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                        r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                        r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                        r.setAudioSamplingRate(16000)
+                        r.setAudioChannels(1)
+                        r.setAudioEncodingBitRate(32000)
+                        r.setOutputFile(f.absolutePath)
+                        r.prepare()
+                        r.start()
+                        recorder = r
+                        recordFile = f
+                        result.success(mapOf("path" to f.absolutePath))
+                    } catch (e: Exception) {
+                        try {
+                            recorder?.release()
+                        } catch (_: Exception) {
+                        }
+                        recorder = null
+                        recordFile = null
+                        result.error("REC_START_FAILED", "录音启动失败: ${e.message}", null)
+                    }
+                }
+
+                "stop" -> {
+                    val r = recorder
+                    val f = recordFile
+                    recorder = null
+                    recordFile = null
+                    if (r == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        r.stop()
+                        r.release()
+                        if (f != null && f.exists() && f.length() > 0) {
+                            result.success(
+                                mapOf("path" to f.absolutePath, "bytes" to f.length()),
+                            )
+                        } else {
+                            result.success(null)
+                        }
+                    } catch (e: Exception) {
+                        // 按得太快(<0.2s)时 stop 会抛:删掉半截文件,当"没录到"处理
+                        try {
+                            r.release()
+                        } catch (_: Exception) {
+                        }
+                        f?.delete()
+                        result.success(null)
+                    }
+                }
+
+                "cancel" -> {
+                    try {
+                        recorder?.stop()
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        recorder?.release()
+                    } catch (_: Exception) {
+                    }
+                    recorder = null
+                    recordFile?.delete()
+                    recordFile = null
+                    result.success("ok")
+                }
+
+                else -> result.notImplemented()
+            }
+        }
     }
 
-    @Deprecated("ACTION_OPEN_DOCUMENT 的传统回调写法,兼容所有 Android 版本")
-    @Suppress("DEPRECATION")
+    @Deprecated("ACTION_OPEN_DOCUMENT 的传统回调写法,兼容所有 Android 版本")    @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != PICK_FILE_REQUEST) {
             super.onActivityResult(requestCode, resultCode, data)
