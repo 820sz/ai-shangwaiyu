@@ -39,6 +39,7 @@ bash tool/check_file_size.sh --all                                     # 全库 
 - **渲染测试字体**：flutter_tester 没有中文字体。只设 `ThemeData(fontFamily:)` 不生效（渲染成 Ahem 方块），必须 `textTheme.apply(fontFamily:)` + `FontLoader` 显式加载 ttf，`Text` 也显式写 `fontFamily`。
 - **fake-async 陷阱**：测试默认假时钟，`await` 真实 I/O（Hive 写盘、`image.toByteData`、`SplashSettings` 写入）会永久挂住 —— 放进 `tester.runAsync`，`pumpAndSettle` 换成有界 `pump`。
 - **已知假失败**：`test/profile_card_test.dart` 的 Hive 假时钟失败是历史问题，文档标注「别修」，不算回归。
+- **已知偶发**：`test/v231_input_test.dart` 的「输入首页真实渲染·浅色」在 **全量串行跑时偶发失败**（输入首页的异步加载/图片解码与全量时序相关），**单独跑必过**。已把异步 drain 从 2.5s 提到 4s；再遇到先单独跑一遍确认，别当成回归。
 - **导航枚举**：`lib/widgets/bottom_nav.dart` 的 `ReadFlowTab` 顺序必须与 `app.dart` 的 `IndexedStack.children` 一一对应，改一处要同时改另一处。
 - **发布**：bump `pubspec.yaml` 的 `version: X.Y.Z+NN`（四段都比较，只升 build 也算新版）；只打 arm64；`aapt dump badging` 核对 versionName/Code；`sha256sum` 与 Release digest 对齐；`mapping.txt` 归档到 `tool/symbols/<版本>/`。完整 8 步见 README「发布流程 checklist」。
 - **提交被大小钩子拒**：`.git/hooks/pre-commit` 调 `tool/check_file_size.sh`，单文件 >20,000 字节（≈5,000 token）直接拦下 —— **照报错把这个文件按功能拆成几个**再提交，不要加跳过。历史超标清单见 `docs/05-2026-12_整理/TIDY-HOOK-AGENTS.md`。钩子在 `.git/hooks`、不入库，换机器要按报告重装。

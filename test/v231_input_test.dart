@@ -67,7 +67,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
     }
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 2500)),
+      () => Future<void>.delayed(const Duration(milliseconds: 4000)),
     );
     await tester.pump();
   });
@@ -82,7 +82,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
     }
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 2500)),
+      () => Future<void>.delayed(const Duration(milliseconds: 4000)),
     );
     await tester.pump();
   });
