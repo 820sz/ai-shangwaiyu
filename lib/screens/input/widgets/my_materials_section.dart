@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../../../config/constants.dart';
 import '../../../config/design_tokens.dart';
 import '../../../config/theme.dart';
-import '../../../config/v4_theme.dart';
 import '../../../widgets/rf/rf.dart';
 import '../../../providers/vocab_provider.dart';
 import '../../../services/database.dart';

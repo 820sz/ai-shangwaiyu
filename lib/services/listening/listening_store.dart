@@ -18,6 +18,7 @@ class ListeningProgress {
     required this.sourceId,
     required this.position,
     required this.updatedAt,
+    this.audioUrl = '',
     this.finished = false,
   });
 
@@ -26,15 +27,31 @@ class ListeningProgress {
   final String sourceId;
   final Duration position;
   final DateTime updatedAt;
+
+  /// 音频地址也存一份：「继续听」要能**不重新拉一遍 feed** 就接着播
+  final String audioUrl;
+
   final bool finished;
 
   Map<String, Object?> toMap() => <String, Object?>{
         'title': title,
         'sourceId': sourceId,
+        'audioUrl': audioUrl,
         'positionSec': position.inSeconds,
         'finished': finished,
         'updatedAt': updatedAt.toIso8601String(),
       };
+
+  /// 还原成"单集"（播放页只要这几个字段）
+  ListeningEpisode? toEpisode() {
+    if (audioUrl.isEmpty) return null;
+    return ListeningEpisode(
+      id: episodeId,
+      sourceId: sourceId,
+      title: title,
+      audioUrl: audioUrl,
+    );
+  }
 
   static ListeningProgress? fromMap(String id, Map<Object?, Object?> raw) {
     if (id.isEmpty) return null;
@@ -44,6 +61,7 @@ class ListeningProgress {
       episodeId: id,
       title: (raw['title'] ?? '').toString(),
       sourceId: (raw['sourceId'] ?? '').toString(),
+      audioUrl: (raw['audioUrl'] ?? '').toString(),
       position: Duration(seconds: positionSec),
       finished: raw['finished'] == true,
       updatedAt:
@@ -108,6 +126,7 @@ class ListeningStore {
     all[episode.id] = <String, Object?>{
       'title': episode.title,
       'sourceId': episode.sourceId,
+      'audioUrl': episode.audioUrl,
       'positionSec': position.inSeconds,
       'finished': finished,
       'updatedAt': DateTime.now().toIso8601String(),

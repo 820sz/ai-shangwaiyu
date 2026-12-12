@@ -222,11 +222,23 @@ class ListeningCatalog {
   }
 
   /// 难度档的人话
+  ///
+  /// 只给 2 个字：列表行的右侧要放难度 + "可能打不开"图标，字一多就把标题挤掉
+  /// （用户投诉过"挤"）。i+n 的口径放在源的详情弹层里说，不占行内空间。
   static String levelLabel(int level) {
-    if (level <= 1) return '入门 (i+0)';
-    if (level == 2) return '较易 (i+0~1)';
-    if (level == 3) return '适中 (i+1)';
-    if (level == 4) return '偏难 (i+1~2)';
+    if (level <= 1) return '入门';
+    if (level == 2) return '较易';
+    if (level == 3) return '适中';
+    if (level == 4) return '偏难';
     return '挑战';
+  }
+
+  /// 难度档的完整口径（详情弹层用）：i+n = 比你当前水平高 n 档
+  static String levelDetail(int level) {
+    if (level <= 1) return '入门 (i+0)：句子短、语速慢';
+    if (level == 2) return '较易 (i+0~1)：日常话题，少量生词';
+    if (level == 3) return '适中 (i+1)：正常语速，需要抓大意';
+    if (level == 4) return '偏难 (i+1~2)：信息密度高或语速快';
+    return '挑战 (i+2+)：专业话题或强口音';
   }
 }

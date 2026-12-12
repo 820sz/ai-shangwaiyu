@@ -19,6 +19,7 @@ import 'find_material_screen.dart';
 import 'material_reader_screen.dart';
 import 'process_chat.dart';
 import 'ai_article_screen.dart';
+import 'listening/listening_home_body.dart';
 import 'imported_materials_screen.dart';
 import 'vocab_book_screen.dart';
 import 'material_import_flow.dart';
@@ -50,6 +51,12 @@ class InputHomeScreen extends StatefulWidget {
 }
 
 class _InputHomeScreenState extends State<InputHomeScreen> {
+  /// 输入 = 读 + 听（v2.33）：顶部两档切换，默认「读」。
+  ///
+  /// 为什么用分段而不是新加一个入口：用户 12-12 抱怨过"同一目的多个入口"；
+  /// 听和读是同一个动作的两种输入方式，分段切换比多一个二级页少一次点击。
+  bool _listenMode = false;
+
   final ImagePicker _picker = ImagePicker();
   String _sourceBook = '';
   String _sourcePage = '';
@@ -180,7 +187,26 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       back: false,
       eyebrow: _dateLine(),
       title: '输入',
-      body: Column(
+      subHeader: Row(
+        children: <Widget>[
+          RfPillButton(
+            label: '读',
+            icon: Icons.menu_book_rounded,
+            selected: !_listenMode,
+            onTap: () => setState(() => _listenMode = false),
+          ),
+          const SizedBox(width: RfGap.xs),
+          RfPillButton(
+            label: '听',
+            icon: Icons.headphones_rounded,
+            selected: _listenMode,
+            onTap: () => setState(() => _listenMode = true),
+          ),
+        ],
+      ),
+      body: _listenMode
+          ? const ListeningHomeBody()
+          : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _buildContinueHero(),
