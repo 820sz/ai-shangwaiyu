@@ -173,3 +173,47 @@ AI 的角色：**不抓版权音频本体**，只做"选材 + 生成练习"：
 - 不下载/重分发受版权音频；不内置 BBC 音频；
 - 不迁 DB（听力进度/Hive）；不重构深色（已修好）；
 - 不保留旧"纯应试"首页入口；考试功能只下沉、不删除。
+
+## 8 v2.33 开工记录（2026-12-13 深夜）
+
+### 8.1 可达性修正（重要，推翻 §4.1 的乐观假设）
+
+`lib/services/material_source.dart` 顶部已有 2026-09 的实测记录，**在中国大陆网络下**：
+
+| 源 | 实测结果 |
+|---|---|
+| `feeds.npr.org`（NPR 播客） | ✅ 直连正常 |
+| BBC Learning English | ❌ 超时（复测仍 15s 超时） |
+| VOA Learning English | ❌ 超时，且其 `/api/…` 集合地址在开发环境不可验证 |
+| TED（feedburner） | ❌ 超时 |
+| Wikipedia | ❌ 超时 |
+
+所以听力频道的选源顺序改成：
+1. **预置可直连源**（NPR 三档：Life Kit 易 / Planet Money 适中 / Up First 偏难）；
+2. **可能不可达的源保留但如实标注**（BBC 6 Minute English / TED / VOA）——用户网络也许能开，
+   界面写"当前网络可能打不开，可换源"，不假装可用；
+3. **"添加 RSS"是主逃生口**（用户粘贴自己的订阅源，校验 http(s) + 去重 + 可删）。
+
+纪律不变：只用订阅源自带的 audio enclosure，不抓站内播放器、不下载重分发、不内置版权音频；
+每个源在界面显示来源与版权口径。
+
+### 8.2 已完成（纯服务层，零 UI 风险，不联网可测）
+
+- `lib/services/listening/listening_source.dart`：源注册表（6 个预置源 + 用户自加，Hive `settings` box，
+  不新建 box、不动 DB）；`validateUrl` 给人话错误、同一地址去重、用户源排最前。
+- `lib/services/listening/listening_catalog.dart`：`FeedParser`（已有，RSS 2.0/Atom/iTunes 都支持）
+  → **只留带音频的条目** → 按 guid/音频地址去重 → limit 截断；联网只在 `fetch`，
+  失败抛人话 `ListeningFetchException`（超时/404/非音频/空源分别说清楚）。
+- `lib/services/listening/listening_store.dart`：进度（听到第几秒/是否听完/继续听=最近未完成）
+  与收藏（上限 50 集）走 Hive settings box，**不迁 DB**；脏数据容错。
+- `test/listening_catalog_test.dart`：**11 条**，覆盖过滤/去重/稳定 id/limit/难度文案/源增删校验/
+  进度与收藏读写——全部不联网不出声。
+
+### 8.3 下一步（v2.33 续）
+
+1. 听力频道 UI（输入 tab 顶部「读 / 听」分段；今日听力 + 按难度/来源 + 我的听力）；
+2. 播放页（复用 `AudioService`：倍速/快退快进/单句循环/锁屏），进度每 5s 落 Hive；
+3. 字幕/关键句（优先源自带 transcript，没有则 AI 生成"摘要+关键句"并明示非逐字稿）；
+4. 理解题 / 听写（复用 `dictation_screen` 的词对比）；
+5. 跟读（录音原生通道 + ASR，只报文本差异，不做音素级评分）；
+6. 语音输入（写作工坊/句子练习麦克风）。
