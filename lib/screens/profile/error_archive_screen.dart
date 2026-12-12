@@ -10,7 +10,7 @@ import '../../widgets/dash_kit.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/graphics/graphics.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 import '../review/review_screen.dart';
 import '../writing/write_review_screen.dart';
@@ -211,8 +211,9 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const V4JellyAppBar(title: '错误档案', domain: GraphicDomain.custom),
+    return RfPage(
+      title: '错误档案',
+      scroll: false,
       body: _buildBody(),
     );
   }

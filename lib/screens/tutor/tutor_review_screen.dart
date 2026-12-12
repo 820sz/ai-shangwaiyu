@@ -6,7 +6,7 @@ import '../../services/tutor_insights.dart';
 import '../../services/tutor_snapshot.dart';
 import '../../widgets/dash_kit.dart';
 import '../../widgets/graphics/graphics.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../review/review_screen.dart';
 import 'placement_test_screen.dart';
 import 'tutor_task_detail_screen.dart';
@@ -81,12 +81,9 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
     final List<LearningRecord> logs = widget.dailyLogs ?? const <LearningRecord>[];
     final List<double> weekBars = _last7(logs, _dash.snapshot.now);
 
-    return Scaffold(
-      backgroundColor: d.skin.pageBg,
-      appBar: const V4JellyAppBar(
-        title: '现状与复盘',
-        domain: GraphicDomain.academic,
-      ),
+    return RfPage(
+      title: '现状与复盘',
+      scroll: false,
       body: RefreshIndicator(
         onRefresh: _reload,
         color: d.accent,

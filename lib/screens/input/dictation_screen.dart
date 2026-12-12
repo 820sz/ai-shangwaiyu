@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/theme.dart';
+import '../../widgets/rf/rf.dart';
 import '../../models/vocabulary.dart';
 import '../../models/vocab_occurrence.dart';
 import '../../providers/vocab_provider.dart';
@@ -170,8 +171,9 @@ class _DictationScreenState extends State<DictationScreen> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     if (_sentences.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('听写练习')),
+      return RfPage(
+        title: '听写练习',
+        scroll: false,
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -181,19 +183,18 @@ class _DictationScreenState extends State<DictationScreen> {
       );
     }
     final done = _index >= _sentences.length;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(done ? '听写结果' : '听写 ${_index + 1}/${_sentences.length}'),
-        bottom: done
-            ? null
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(4),
-                child: LinearProgressIndicator(
-                  value: _index / _sentences.length,
-                  minHeight: 4,
-                ),
+    return RfPage(
+      title: done ? '听写结果' : '听写 ${_index + 1}/${_sentences.length}',
+      scroll: false,
+      subHeader: done
+          ? null
+          : PreferredSize(
+              preferredSize: const Size.fromHeight(4),
+              child: LinearProgressIndicator(
+                value: _index / _sentences.length,
+                minHeight: 4,
               ),
-      ),
+            ),
       body: done ? _buildSummary(theme, muted) : _buildQuestion(theme, muted),
     );
   }

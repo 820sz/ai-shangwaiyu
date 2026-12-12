@@ -14,7 +14,7 @@ import '../../widgets/design_kit.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/stats_chart.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 
 /// 学习统计页。
@@ -54,14 +54,11 @@ class _StatsPageScreenState extends State<StatsPageScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final stats = context.watch<StatsProvider>();
-    final appBar = const V4JellyAppBar(
-      title: '学习统计',
-      domain: GraphicDomain.custom,
-    );
 
     if (stats.loading) {
-      return Scaffold(
-        appBar: appBar,
+      return RfPage(
+        title: '学习统计',
+        scroll: false,
         // v2.10:整页加载态不再转圈 —— 骨架屏先占住统计卡片的位置。内边距
         // 与下面真正的 ListView 一致(Insets.page),内容到达时位置不会跳。
         body: const Padding(
@@ -74,8 +71,9 @@ class _StatsPageScreenState extends State<StatsPageScreen> {
     // P2-30:DB 读失败以前是"永久转圈"(provider 的 _loading 不复位),
     // 现在给明确原因 + 重试入口,而不是让用户以为 App 卡死
     if (stats.error != null) {
-      return Scaffold(
-        appBar: appBar,
+      return RfPage(
+        title: '学习统计',
+        scroll: false,
         body: ErrorState(
           message: stats.error!,
           onRetry: () => context.read<StatsProvider>().loadStats(),
@@ -101,8 +99,9 @@ class _StatsPageScreenState extends State<StatsPageScreen> {
     ).fold<double>(0, (sum, v) => sum + v).round();
     final activeDays7 = activeDaysOf(stats.dailyLogs, days: 7);
 
-    return Scaffold(
-      appBar: appBar,
+    return RfPage(
+      title: '学习统计',
+      scroll: false,
       body: ListView(
         // v3(批 5):页面留白走设计 tokens —— 以前写死 16,别的屏是 20,
         // 两屏并排看"边距不一致"正是用户说的"不够统一"。

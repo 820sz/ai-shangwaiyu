@@ -9,7 +9,7 @@ import '../../services/learner_model_store.dart';
 import '../../services/placement_diagnosis.dart';
 import '../../services/vocab_estimator.dart';
 import '../../services/word_frequency.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 
 /// 词汇量测试(v2.0)：「速测」与「完整版」两个模式。
@@ -307,16 +307,17 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
         if (!mounted) return;
         if (quit) Navigator.pop(context);
       },
-      child: Scaffold(
-        appBar: V4JellyAppBar(
-          title: widget.full ? '词汇量测试 · 完整版' : '词汇量测试 · 速测',
-          bottom: _phase == _Phase.intro || _phase == _Phase.result
-              ? null
-              : PreferredSize(
-                  preferredSize: const Size.fromHeight(4),
-                  child: LinearProgressIndicator(value: _progress, minHeight: 4),
-                ),
-        ),
+      child: RfPage(
+        title: widget.full ? '词汇量测试 · 完整版' : '词汇量测试 · 速测',
+        scroll: false,
+        // 原来的 AppBar.bottom（细进度条）在 RfPage 里对应 subHeader：
+        // 位置一样是"页头正下方、不随内容滚动"。
+        subHeader: _phase == _Phase.intro || _phase == _Phase.result
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(4),
+                child: LinearProgressIndicator(value: _progress, minHeight: 4),
+              ),
         body: _buildBody(),
       ),
     );

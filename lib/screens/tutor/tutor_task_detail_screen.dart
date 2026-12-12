@@ -6,8 +6,7 @@ import '../../services/database.dart';
 import '../../services/tutor_insights.dart';
 import '../../widgets/bottom_nav.dart';
 import '../../widgets/dash_kit.dart';
-import '../../widgets/graphics/graphics.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../input/learner_preferences_screen.dart';
 import '../review/review_screen.dart';
 import 'placement_test_screen.dart';
@@ -205,9 +204,9 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
       if (_row['started_at'] != null) '开始 ${_fmtTime('${_row['started_at']}')}',
       if (_row['done_at'] != null) '完成 ${_fmtTime('${_row['done_at']}')}',
     ];
-    return Scaffold(
-      backgroundColor: d.skin.pageBg,
-      appBar: const V4JellyAppBar(title: '任务详情', domain: GraphicDomain.academic),
+    return RfPage(
+      title: '任务详情',
+      scroll: false,
       body: ListView(
         padding: Insets.page,
         children: <Widget>[

@@ -8,7 +8,7 @@ import '../../services/doubao_api.dart';
 import '../../services/material_art.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/design_kit.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 
 /// 全屏 API 设置页 — 主/副双槽位:
@@ -539,13 +539,12 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
     final primaryReady = _primaryKeyCtrl.text.trim().isNotEmpty;
     final secondaryReady = _secondaryKeyCtrl.text.trim().isNotEmpty;
 
-    return Scaffold(
-      appBar: V4JellyAppBar(
-        title: 'API 设置',
-        actions: <Widget>[
-          TextButton(onPressed: _save, child: const Text('保存')),
-        ],
-      ),
+    return RfPage(
+      title: 'API 设置',
+      scroll: false,
+      actions: <Widget>[
+        TextButton(onPressed: _save, child: const Text('保存')),
+      ],
       body: ListView(
         padding: Insets.page,
         children: [

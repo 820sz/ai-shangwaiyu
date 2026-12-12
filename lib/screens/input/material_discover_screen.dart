@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/design_tokens.dart';
@@ -244,8 +244,9 @@ class _MaterialDiscoverScreenState extends State<MaterialDiscoverScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return Scaffold(
-      appBar: V4JellyAppBar(title: '按我的需求找材料'),
+    return RfPage(
+      title: '按我的需求找材料',
+      scroll: false,
       body: ListView(
         controller: _scrollCtrl,
         padding: Insets.page,

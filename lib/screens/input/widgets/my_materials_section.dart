@@ -13,7 +13,6 @@ import '../../../services/docx_export.dart';
 import '../../../models/vocabulary.dart';
 import '../../../utils/material_group.dart';
 import '../../../utils/page_label.dart';
-import '../../../widgets/app_ui.dart';
 import '../../../widgets/waiting.dart';
 import '../../profile/vocab_list.dart';
 import '../../review/review_screen.dart';
@@ -38,7 +37,6 @@ class MyMaterialsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final V4Skin s = V4Skin.of(context);
     final vocab = context.watch<VocabProvider>();
     final byCategory = vocab.vocabByCategory;
     final totalVocab = vocab.vocabularies.length;
@@ -93,22 +91,6 @@ class MyMaterialsSection extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const VocabListScreen()),
-    );
-  }
-
-  Widget _buildEmptyState(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        children: [
-          Icon(Icons.inbox_outlined, size: 40, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(height: 8),
-          Text(
-            '暂无材料',
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ],
-      ),
     );
   }
 

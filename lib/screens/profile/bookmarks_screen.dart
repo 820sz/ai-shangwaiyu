@@ -13,6 +13,7 @@ import '../../widgets/app_ui.dart';
 import '../../widgets/confirm_destructive.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/v4/v4_kit.dart';
 import '../input/material_center_screen.dart';
@@ -484,8 +485,9 @@ class BookmarkReaderScreen extends StatelessWidget {
     final style = bookmarkSourceStyle(context, bookmark.source);
     final body = cleanMarkdownForDisplay(bookmark.content);
 
-    return Scaffold(
-      appBar: V4JellyAppBar(title: '${style.label}收藏'),
+    return RfPage(
+      title: '${style.label}收藏',
+      scroll: false,
       body: SafeArea(
         top: false,
         child: Column(

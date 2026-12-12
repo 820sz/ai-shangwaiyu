@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 
 import '../../config/theme.dart';
 import '../../services/database.dart';
@@ -121,15 +121,14 @@ class _ReadingQuizScreenState extends State<ReadingQuizScreen> {
     if (_submitted) return _buildResult(theme, muted);
 
     final q = widget.questions[_index];
-    return Scaffold(
-      appBar: V4JellyAppBar(
-        title: '读后测验 · ${_index + 1}/${widget.questions.length}',
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(
-            value: _index / widget.questions.length,
-            minHeight: 4,
-          ),
+    return RfPage(
+      title: '读后测验 · ${_index + 1}/${widget.questions.length}',
+      scroll: false,
+      subHeader: PreferredSize(
+        preferredSize: const Size.fromHeight(4),
+        child: LinearProgressIndicator(
+          value: _index / widget.questions.length,
+          minHeight: 4,
         ),
       ),
       body: ListView(
@@ -183,8 +182,9 @@ class _ReadingQuizScreenState extends State<ReadingQuizScreen> {
   }
 
   Widget _buildResult(ThemeData theme, Color muted) {
-    return Scaffold(
-      appBar: V4JellyAppBar(title: '读后测验结果'),
+    return RfPage(
+      title: '读后测验结果',
+      scroll: false,
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../config/design_tokens.dart';
 import '../../config/theme.dart';
 import '../../models/writing_log.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../services/database.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/confirm_destructive.dart';
@@ -73,24 +73,23 @@ class _WritingLogsScreenState extends State<WritingLogsScreen> {
     final logs = _logs;
     final all = logs ?? const <WritingLog>[];
     final summary = _summary(all);
-    return Scaffold(
-      appBar: V4JellyAppBar(
-        title: '写译记录',
-        actions: <Widget>[
-          if (all.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.sm),
-              child: Center(
-                // 顶部只放两个真数字(篇数 / 均分):用户一眼看到产出与水平
-                child: Text(
-                  summary,
-                  style: AppFont.metaStyle
-                      .copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
+    return RfPage(
+      title: '写译记录',
+      scroll: false,
+      actions: <Widget>[
+        if (all.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: Gap.sm),
+            child: Center(
+              // 顶部只放两个真数字(篇数 / 均分):用户一眼看到产出与水平
+              child: Text(
+                summary,
+                style: AppFont.metaStyle
+                    .copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
       body: AnimatedSwitcher(
         // A1:加载/失败/空/列表之间 180ms easeOut 切换,不再硬切
         // (只有低频的状态切换才给动效,列表滚动等高频操作不加)

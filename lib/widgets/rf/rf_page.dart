@@ -52,6 +52,7 @@ class RfPage extends StatelessWidget {
     this.resizeToAvoidBottomInset,
     this.autofocusSearch = false,
     this.backdropOpacity = 1,
+    this.bottomNavigationBar,
   });
 
   /// 页面标题（28 w800，每屏仅此一处）
@@ -77,6 +78,12 @@ class RfPage extends StatelessWidget {
 
   /// 底部固定行动条（主按钮放这里，不塞进滚动内容）
   final Widget? bottomBar;
+
+  /// 与 `Scaffold.bottomNavigationBar` 同义：贴在安全区里的常驻底栏
+  /// （收藏页的范围切换、阅读器的进度条这类"占位"元素）。
+  /// 与 [bottomBar] 的区别：[bottomBar] 是浮在内容上的行动条，
+  /// 这里是真的占掉高度、内容区让位的底栏。
+  final Widget? bottomNavigationBar;
 
   /// 内容区边距
   final EdgeInsets padding;
@@ -132,6 +139,7 @@ class RfPage extends StatelessWidget {
                         )
                       : (body ?? const SizedBox.shrink()),
                 ),
+                if (bottomNavigationBar != null) bottomNavigationBar!,
               ],
             ),
           ),

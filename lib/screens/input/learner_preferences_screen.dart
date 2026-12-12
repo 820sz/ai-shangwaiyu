@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import 'package:hive/hive.dart';
 
 import '../../config/constants.dart';
@@ -218,11 +218,12 @@ class _LearnerPreferencesScreenState extends State<LearnerPreferencesScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    return Scaffold(
-      appBar: V4JellyAppBar(
-        title: '学习偏好',
-        actions: [TextButton(onPressed: _save, child: const Text('保存'))],
-      ),
+    return RfPage(
+      title: '学习偏好',
+      scroll: false,
+      actions: <Widget>[
+        TextButton(onPressed: _save, child: const Text('保存')),
+      ],
       body: ListView(
         padding: Insets.page,
         children: [

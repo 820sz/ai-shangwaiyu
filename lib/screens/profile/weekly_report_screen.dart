@@ -14,7 +14,7 @@ import '../../widgets/error_state.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/dash_kit.dart';
 import '../../widgets/stats_chart.dart';
-import '../../widgets/v4/v4_kit.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 
 /// 每周报告页(v2.1)。
@@ -275,18 +275,16 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: V4JellyAppBar(
-        title: '本周报告',
-        domain: GraphicDomain.custom,
-        actions: <Widget>[
-          IconButton(
-            icon: const Icon(Icons.copy_all_outlined),
-            tooltip: '复制为文本',
-            onPressed: _report == null ? null : _copyAsText,
-          ),
-        ],
-      ),
+    return RfPage(
+      title: '本周报告',
+      scroll: false,
+      actions: <Widget>[
+        RfHeaderAction(
+          icon: Icons.copy_all_outlined,
+          tooltip: '复制为文本',
+          onTap: _report == null ? null : _copyAsText,
+        ),
+      ],
       body: _buildBody(),
     );
   }
