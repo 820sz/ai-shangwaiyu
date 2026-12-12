@@ -9,8 +9,6 @@ import '../../config/constants.dart';
 import '../../config/design_tokens.dart';
 import '../../config/theme.dart';
 import '../../models/saved_session.dart';
-import '../../services/doubao_api.dart';
-import '../../services/api_endpoint.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/input_prefs.dart';
 import '../../services/material_library.dart';
@@ -21,7 +19,6 @@ import '../../widgets/design_kit.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/v4/v4_kit.dart';
 import '../../widgets/waiting.dart';
-import 'material_import_flow.dart';
 import 'find_material_screen.dart';
 import 'material_reader_screen.dart';
 import 'process_chat.dart';
@@ -31,7 +28,6 @@ import 'material_center_screen.dart';
 import '../../services/material_topics.dart';
 import 'widgets/analysis_mode_picker.dart';
 import 'widgets/imported_materials_section.dart';
-import 'widgets/material_preview_dialog.dart';
 import 'widgets/my_materials_section.dart';
 
 class InputHomeScreen extends StatefulWidget {
@@ -70,17 +66,6 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   final List<File> _pendingImages = [];
   static const _maxImages = 10;
 
-  // ── 当前模型 & 思考模式（从 Hive 实时读） ──
-  String get _currentModel {
-    final v = Hive.box(
-      AppConstants.hiveBoxSettings,
-    ).get(AppConstants.keyDoubaoModel);
-    return (v is String && v.isNotEmpty) ? v : AppConstants.doubaoVisionModel;
-  }
-
-  /// v1.7.0:取配置层已校验的档位(档位表外的值会被迁移),
-  /// 不再读裸 Hive 值——否则「极致」这类合法档位在页头显示成"不思考"。
-  String get _currentThinking => ApiEndpointConfig.primary.thinking;
   @override
   void initState() {
     super.initState();
@@ -175,29 +160,15 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
 
     // v4(2026-11-02 用户定案"前端重做";11-03 选定「明亮果冻」基调):
     // 整页换成新的视觉语言 —— 果冻头图 + 题材 tabs + 糖果色动作砖 + 白卡列表。
-    final goalText = (LearnerModelStore.load().goal?.value ?? '').trim();
+    //
+    // 2026-12-12(v2.31 · de-slop 批1):头图只留标题/日期,去掉副标题、难度/目标
+    // chips 和"材料中心"按钮 —— 同一件事("我学什么、难度多少、去哪儿找材料")
+    // 由下方"我的需求"条与动作砖表达一次即可;每屏最多一句说明。
     return V4PageScaffold(
       domain: GraphicDomain.news,
       eyebrow: _dateLine(),
       title: '输入',
-      subtitle: '读和听，才是输入。找不到想读的，去材料中心挑一篇。',
       showAppBarBack: false,
-      chips: [
-        V4GlassChip(icon: Icons.speed, label: '难度 ${_prefs.band.label}'),
-        if (goalText.isNotEmpty)
-          V4GlassChip(
-            icon: Icons.flag_outlined,
-            label: goalText.length > 10 ? '${goalText.substring(0, 10)}…' : goalText,
-          ),
-      ],
-      actions: [
-        V4PillButton(
-          label: '材料中心',
-          light: true,
-          icon: Icons.explore_outlined,
-          onTap: _openMaterialCenter,
-        ),
-      ],
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -227,81 +198,53 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
           // 今天读什么:继续读 / 去材料中心
           AppStagger(index: 1, child: _buildTodayReading(theme)),
           const SizedBox(height: Gap.sm),
-          // 快速入口:四块动作砖(材料中心/AI 找/拍照/链接)
+          // 快速入口:两块动作砖(材料中心/找材料)。
+          // v2.31(de-slop 批1):原第二行「拍照/相册」「链接导入」删除 ——
+          // 拍照的唯一入口是下面的「拍照识别」卡(链接导入收进「材料导入→导入」),
+          // 每个动作在首屏只出现一次。
           AppStagger(
             index: 2,
-            child: Column(
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: V4ActionTile(
-                        icon: Icons.explore_outlined,
-                        title: '材料中心',
-                        subtitle: '按题材/难度找材料',
-                        primary: true,
-                        domain: GraphicDomain.news,
-                        onTap: _openMaterialCenter,
-                      ),
-                    ),
-                    const SizedBox(width: Gap.xs),
-                    Expanded(
-                      child: V4ActionTile(
-                        icon: Icons.auto_awesome,
-                        title: '找材料',
-                        subtitle: '自由搜 · 或按你的情况找',
-                        domain: GraphicDomain.academic,
-                        onTap: _openAiDiscover,
-                      ),
-                    ),
-                  ],
+                Expanded(
+                  child: V4ActionTile(
+                    icon: Icons.explore_outlined,
+                    title: '材料中心',
+                    primary: true,
+                    domain: GraphicDomain.news,
+                    onTap: _openMaterialCenter,
+                  ),
                 ),
-                const SizedBox(height: Gap.xs),
-                Row(
-                  children: [
-                    Expanded(
-                      child: V4ActionTile(
-                        icon: Icons.add_photo_alternate_outlined,
-                        title: '拍照/相册',
-                        subtitle: '纸面、屏幕变材料',
-                        domain: GraphicDomain.language,
-                        onTap: _pickImageSource,
-                      ),
-                    ),
-                    const SizedBox(width: Gap.xs),
-                    Expanded(
-                      child: V4ActionTile(
-                        icon: Icons.link,
-                        title: '链接导入',
-                        subtitle: '网页 / 论文 / 期刊',
-                        domain: GraphicDomain.culture,
-                        onTap: _importFromLink,
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: Gap.xs),
+                Expanded(
+                  child: V4ActionTile(
+                    icon: Icons.auto_awesome,
+                    title: '找材料',
+                    domain: GraphicDomain.academic,
+                    onTap: _openAiDiscover,
+                  ),
                 ),
               ],
             ),
           ),
-          // 模型/识图参数 + 待提交图片:保留原交互,但收进"导入材料"区块
+          const SizedBox(height: Gap.xs),
+          // 唯一拍照/识别入口(原"四砖第二行"的位置):原「拍照 / 导入材料」卡
+          // 上移 + 收紧(去卡头说明、去砖副标题、模型行移去 API 设置)。
           AppStagger(index: 3, child: _buildCaptureSectionCard(theme)),
           const SizedBox(height: Gap.xs),
           const V4SectionTitle(
             indexLabel: '01',
             title: 'AI 生词定制文章',
-            subtitle: '把当天的生词编成一篇可读文章',
           ),
           const AppStagger(index: 4, child: AiArticleSection()),
           const V4SectionTitle(
             indexLabel: '02',
             title: '材料导入',
-            subtitle: '拍照、链接、文件都汇总在这里',
           ),
           const AppStagger(index: 5, child: ImportedMaterialsSection()),
           const V4SectionTitle(
             indexLabel: '03',
             title: '我的词汇本',
-            subtitle: '按分类看生词与复习进度',
           ),
           const AppStagger(index: 6, child: MyMaterialsSection()),
           const SizedBox(height: Gap.lg),
@@ -362,7 +305,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$goalText · 难度 ${_prefs.band.label}（${_prefs.band.description}）',
+                      '$goalText · ${_prefs.band.label}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppFont.metaStyle.copyWith(
@@ -440,7 +383,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Gap.md),
               child: Text(
-                '难度档会同步给材料推荐、阅读器难度标签和练习题目；随时可以改。',
+                '会同步到推荐与练习，随时可改。',
                 style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                       color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                     ),
@@ -487,6 +430,9 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     }
     final item = _continueItem;
     if (item == null) {
+      // v2.31(de-slop 批1):空态只留标题 + 一个主行动。
+      // 原来的说明句与"找材料"次按钮删掉 —— 说明句同页超过一句会互相稀释,
+      // "找材料"在上方动作砖里已有一处入口。
       return AppCard(
         variant: AppCardVariant.hero,
         onTap: _openMaterialCenter,
@@ -500,40 +446,15 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              '按你的目标和难度档，从外刊 / 公版书 / 论文里找真实材料来读',
-              style: AppFont.metaStyle.copyWith(
-                color: cs.onSurfaceVariant,
-                height: 1.45,
-              ),
-            ),
             const SizedBox(height: Gap.md),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: SizedBox(
-                    height: 48,
-                    child: FilledButton.icon(
-                      onPressed: _openMaterialCenter,
-                      icon: const Icon(Icons.explore_outlined, size: 18),
-                      label: const Text('去材料中心找材料'),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Gap.xs),
-                Expanded(
-                  flex: 2,
-                  child: SizedBox(
-                    height: 48,
-                    child: OutlinedButton(
-                      onPressed: _openAiDiscover,
-                      child: const Text('找材料'),
-                    ),
-                  ),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton.icon(
+                onPressed: _openMaterialCenter,
+                icon: const Icon(Icons.explore_outlined, size: 18),
+                label: const Text('去材料中心找材料'),
+              ),
             ),
           ],
         ),
@@ -657,7 +578,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     ThemeData theme, {
     required IconData icon,
     required String title,
-    required String subtitle,
+    String? subtitle,
     required bool primary,
     required VoidCallback onTap,
   }) {
@@ -687,36 +608,38 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppFont.tagStyle.copyWith(
-                color: primary ? cs.onPrimary.withAlpha(210) : cs.onSurfaceVariant,
+            if (subtitle != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppFont.tagStyle.copyWith(
+                  color: primary
+                      ? cs.onPrimary.withAlpha(210)
+                      : cs.onSurfaceVariant,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  /// 拍照识文卡片(v2.6 重做;v2.7 升级为「上传分析材料」,用户第 3 条)。
+  /// 拍照识别卡片(v2.6 起;v2.31 按用户拍板的 **S 方案**收紧)。
   ///
-  /// 用户原话:'"拍照识文"功能也要优化,现在的使用场景只能用于手写或者照片 ——
-  /// 因此,该功能升级为"上传分析材料",然后子功能 ——"拍照识别"和"外部链接导入"
-  /// (也就是兼容各种网站链接,包括但不限于论文、期刊等等这些)'。
+  /// 用户 2026-12-10 反馈⑧:"输入界面的拍照有两处入口,需整合优化成一处"。
+  /// 2026-12-12 用户拍板 S 方案:
+  /// - 快速入口四砖的第二行「拍照/相册」「链接导入」删除;
+  /// - **拍照的唯一入口 = 这张卡**,上移到原四砖第二行的位置(紧跟两砖);
+  /// - 卡头说明句、动作砖副标题删除;模型/思考行移出首页(API 设置里本来就有:
+  ///   `profile/api_settings.dart` 的「拍照识文 / 手写转写」分组自带模型+思考选择器,
+  ///   首页再放一份就是"两处配置");
+  /// - 链接导入收进「材料导入 → 导入」通道(那里只保留 file/link,不再有 image)。
   ///
-  /// 所以这一张卡现在有**两个子功能**:
-  /// 1. **拍照识别** = 原来的拍照/相册取词(识图结果页的模型/保存/追问原样保留);
-  /// 2. **外部链接导入** = 贴一个公开链接 → 抓正文 → 在软件内的阅读器里读
-  ///    (逐段翻译 / 点词 / 收藏 / 追问 / 底部动作栏,与材料中心同一套)。
-  ///
-  /// v3(批 2):从"本页唯一主行动(hero)"降为**第二层级的工具卡** ——
-  /// 输入这一栏的主行动现在是"今天读什么"(见 [_buildTodayReading])。
-  /// 用户 11/01 的原话是"输入 = 读 + 听",识图只是把纸面/屏幕变成材料的**手段**,
-  /// 不该占住首屏最重的位置。
+  /// 待提交图片 / 开始识别 / 继续上次会话 / 标注出处 保持原交互不变
+  /// (识图链路 `process_chat.dart` 未动)。
   Widget _buildCaptureSectionCard(ThemeData theme) {
     final cs = theme.colorScheme;
     return AppCard(
@@ -724,7 +647,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 标题行:图标块 + 标题 + 说明 —— 层级清楚,不挤成一行
+          // 标题行:图标 + 标题(不再放说明句;卡片里只有一件事:拍照识别)
           Row(
             children: [
               Container(
@@ -742,66 +665,31 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
               ),
               const SizedBox(width: Gap.sm),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '拍照 / 导入材料',
-                      style: AppFont.subheadStyle.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '把纸面/屏幕上的内容变成可读、可练的材料',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppFont.metaStyle.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  '拍照识别',
+                  style: AppFont.subheadStyle.copyWith(
+                    color: cs.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: Gap.md),
-
-          // ① v2.10:拍照与相册合并成一个入口。
-          // v3 终版:整宽大蓝按钮改成**两张等宽动作砖**（图标+标题+一句说明）:
-          // 视觉更轻、信息更清楚，也避免"整屏一个巨大的蓝块"的廉价感。
-          Row(
-            children: [
-              Expanded(
-                child: _captureActionTile(
-                  theme,
-                  icon: Icons.add_photo_alternate_outlined,
-                  title: '拍照识文',
-                  subtitle: '纸面 / 屏幕 → 可读材料',
-                  primary: true,
-                  onTap: _pickImageSource,
-                ),
-              ),
-              const SizedBox(width: Gap.xs),
-              Expanded(
-                child: _captureActionTile(
-                  theme,
-                  icon: Icons.link,
-                  title: '链接导入',
-                  subtitle: '网页 / 论文 / 期刊',
-                  primary: false,
-                  onTap: _importFromLink,
-                ),
-              ),
-            ],
-          ),
-
           const SizedBox(height: Gap.sm),
-          // ③ 参数行:模型 / 思考档(识图前即可切换)
-          _buildModelThinkingRow(theme),
 
-          // ④ 待提交图片缩略图 + 开始识别
+          // 唯一拍照入口:v2.10 起"拍照"与"相册"已合成一个按钮 → 弹层里再分叉
+          SizedBox(
+            width: double.infinity,
+            child: _captureActionTile(
+              theme,
+              icon: Icons.add_photo_alternate_outlined,
+              title: '拍照 / 相册',
+              primary: true,
+              onTap: _pickImageSource,
+            ),
+          ),
+
+          // 待提交图片缩略图 + 开始识别
           if (_pendingImages.isNotEmpty) ...[
             const SizedBox(height: Gap.sm),
             SizedBox(
@@ -936,7 +824,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   }
 
   Widget _buildBookInput(ThemeData theme) {
-    // v2.12:同 _buildModelThinkingRow —— 双重缩进改由卡片统一管
+    // v2.12:双重缩进改由卡片统一管(参数行已于 v2.31 移出首页)
     return Padding(
       padding: EdgeInsets.zero,
       child: Row(
@@ -1002,7 +890,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
               title: const Text('从相册选(可多选)'),
-              subtitle: const Text('最多 9 张,一次识别完'),
+              subtitle: Text('最多 $_maxImages 张,一次识别完'),
               onTap: () => Navigator.pop(ctx, 'gallery'),
             ),
             const SizedBox(height: Gap.xs),
@@ -1015,155 +903,6 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       await _takePhoto();
     } else {
       await _pickFromGallery();
-    }
-  }
-
-  Widget _buildModelThinkingRow(ThemeData theme) {
-    // v2.12:原来是 horizontal: 20 —— 卡片自己的内边距已经是 20,
-    // 再加一层就变成 40 的缩进,参数行被挤到中间。现在交给卡片统一管。
-    return Padding(
-      padding: EdgeInsets.zero,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.model_training,
-            size: 14,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: PopupMenuButton<String>(
-              offset: const Offset(0, 200),
-              constraints: const BoxConstraints(maxWidth: 280),
-              itemBuilder: (_) => [
-                // 按端点族/最近拉取结果展示(配了 DS 就显示 DS 模型,v1.4.3)
-                ...primaryModelChoices().map((m) {
-                  final isSel = m == _currentModel;
-                  return PopupMenuItem(
-                    value: 'model:$m',
-                    height: 30,
-                    child: Text(
-                      m,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: isSel ? FontWeight.w600 : FontWeight.normal,
-                        color: isSel ? const Color(0xFF3D7A5C) : null,
-                      ),
-                    ),
-                  );
-                }),
-                const PopupMenuDivider(),
-                ...AppConstants.thinkingOptionsFor(_currentModel).entries
-                    .map((e) {
-                  final isSel = e.key == _currentThinking;
-                  return PopupMenuItem(
-                    value: 'think:${e.key}',
-                    height: 30,
-                    child: Row(
-                      children: [
-                        Icon(
-                          isSel ? Icons.lightbulb : Icons.lightbulb_outline,
-                          size: 12,
-                          color: isSel
-                              ? AppTheme.warningColor(context)
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          e.value,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: isSel
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                            color: isSel
-                                ? AppTheme.warningColor(context)
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-              onSelected: (v) async {
-                if (v.startsWith('model:')) {
-                  await Hive.box(
-                    AppConstants.hiveBoxSettings,
-                  ).put(AppConstants.keyDoubaoModel, v.substring(6));
-                } else if (v.startsWith('think:')) {
-                  await Hive.box(
-                    AppConstants.hiveBoxSettings,
-                  ).put(AppConstants.keyDoubaoThinking, v.substring(6));
-                }
-                if (mounted) setState(() {});
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _currentModel.length > 22
-                      ? '${_currentModel.substring(0, 22)}…'
-                      : _currentModel,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          // 思考强度快捷标签(橙色描边:半透明色相,深色下同样成立)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: AppTheme.warningColor(context).withAlpha(110),
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              AppConstants.thinkingOptionsFor(_currentModel)[_currentThinking] ??
-                  '不思考',
-              style: TextStyle(
-                fontSize: 11,
-                color: AppTheme.warningColor(context),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 外部链接导入(v2.7,用户第 3 条):贴公开链接 → 抓正文 → 入库 → 阅读器。
-  ///
-  /// 与材料中心的导入走**同一个** [MaterialImportFlow]:抓取方式(Gutenberg/arXiv
-  /// 用专用抓取、其它走通用网页正文)、失败原因、标题中文化、入库全都共用一份实现。
-  Future<void> _importFromLink() async {
-    final ingested = await MaterialImportFlow.run(
-      context,
-      model: LearnerModelStore.load(),
-      only: ImportChannel.link,
-      dialogTitle: '外部链接导入',
-    );
-    if (ingested == null || !mounted) return;
-    final go = await showMaterialPreview(context, ingested);
-    if (!mounted) return;
-    if (go) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => MaterialReaderScreen(materialId: ingested.materialId),
-        ),
-      );
-      if (mounted) await context.read<VocabProvider>().loadVocabularies();
     }
   }
 

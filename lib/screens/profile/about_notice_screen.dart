@@ -85,7 +85,7 @@ class AboutNoticeScreen extends StatelessWidget {
                         child: Text(
                           AboutContent.versionLabel,
                           style: AppFont.tagStyle.copyWith(
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: t.inkSoft,
                           ),
@@ -125,7 +125,7 @@ class AboutNoticeScreen extends StatelessWidget {
                   Text(
                     '点继续后不再自动弹出,可在「我的 → 关于」重看。',
                     style: AppFont.metaStyle.copyWith(
-                      fontSize: 11,
+                      fontSize: 12,
                       height: 1.5,
                       color: t.inkFaint,
                     ),
@@ -184,7 +184,7 @@ class _DocCard extends StatelessWidget {
               Text(
                 doc.noticeLabel,
                 style: AppFont.tagStyle.copyWith(
-                  fontSize: 9.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
                   color: t.accent2,
@@ -199,7 +199,7 @@ class _DocCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppFont.bodyStyle.copyWith(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.6,
                 color: t.inkSoft,
               ),
@@ -217,7 +217,7 @@ class _DocCard extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppFont.bodyStyle.copyWith(
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.6,
                     color: t.inkSoft,
                   ),
@@ -242,7 +242,7 @@ class _DocCard extends StatelessWidget {
                     Text(
                       '查看全文',
                       style: AppFont.metaStyle.copyWith(
-                        fontSize: 11.5,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         color: t.accent2,
                       ),

@@ -84,8 +84,8 @@ Future<void> _loadIcons() async {
   }
 }
 
-ThemeData _theme() {
-  final base = AppTheme.lightTheme;
+ThemeData _theme({bool dark = false}) {
+  final base = dark ? AppTheme.darkTheme : AppTheme.lightTheme;
   return base.copyWith(
     textTheme: base.textTheme.apply(fontFamily: _fontFamily),
     primaryTextTheme: base.primaryTextTheme.apply(fontFamily: _fontFamily),
@@ -316,6 +316,7 @@ Future<void> _render(
   WidgetTester tester,
   Widget screen,
   String fileName, {
+  bool dark = false,
   Future<void> Function(WidgetTester tester)? afterPump,
 }) async {
   addTearDown(tester.view.reset);
@@ -336,7 +337,7 @@ Future<void> _render(
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: _theme(),
+          theme: _theme(dark: dark),
           home: screen,
         ),
       ),
@@ -603,6 +604,70 @@ void main() {
       'output-impl-write.png',
     );
   });
+
+  // ── v2.31 深色验收(浅色图继续保留,深色成对出图)──────────────────────
+  testWidgets('深色 · 输出首页(纸面深色 + 果冻深色头图)', (tester) async {
+    await _render(
+      tester,
+      const OutputHomeScreen(),
+      'v231-dark-home.png',
+      dark: true,
+    );
+  });
+
+  testWidgets('深色 · 四阶设置(纸面深色)', (tester) async {
+    await _render(
+      tester,
+      const PracticeSetupScreen(tier: OutputTier.essay),
+      'v231-dark-setup.png',
+      dark: true,
+    );
+  });
+
+  testWidgets('深色 · 答题页(纸面深色 + 答题卡)', (tester) async {
+    await _render(
+      tester,
+      PracticeFlowScreen(set: _examSet(), savedSetId: 1),
+      'v231-dark-answer.png',
+      dark: true,
+    );
+  });
+
+  testWidgets('深色 · 批改结果(纸面深色)', (tester) async {
+    await _render(
+      tester,
+      const _ResultHost(),
+      'v231-dark-result.png',
+      dark: true,
+    );
+  });
+
+  testWidgets('深色 · 题库(纸面深色)', (tester) async {
+    await _render(
+      tester,
+      const PracticeHistoryScreen(),
+      'v231-dark-history.png',
+      dark: true,
+    );
+  });
+
+  testWidgets('深色 · 旧计划页(纸面深色)', (tester) async {
+    await _render(
+      tester,
+      const DrillPlanScreen(),
+      'v231-dark-plan.png',
+      dark: true,
+    );
+  });
+
+  testWidgets('深色 · 写译工作台(纸面深色)', (tester) async {
+    await _render(
+      tester,
+      const WriteReviewScreen(),
+      'v231-dark-write.png',
+      dark: true,
+    );
+  });
 }
 
 // 供 `docs/04-2026-11下_四主题整改与真机修复/前端/输出/四阶练习/OUTPUT-IMPLEMENT.md` 对照表引用的渲染清单(避免文档里手抄文件名)
@@ -616,4 +681,12 @@ const List<String> outputImplRenderFiles = <String>[
   'output-impl-history.png',
   'output-impl-plan.png',
   'output-impl-write.png',
+  // v2.31 深色验收(浅/深成对)
+  'v231-dark-home.png',
+  'v231-dark-setup.png',
+  'v231-dark-answer.png',
+  'v231-dark-result.png',
+  'v231-dark-history.png',
+  'v231-dark-plan.png',
+  'v231-dark-write.png',
 ];

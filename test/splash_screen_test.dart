@@ -4,7 +4,7 @@
 // 1. 动画结束自动进主界面;
 // 2. 点任意处**立刻跳过**(不想等的人不该被强制看动画);
 // 3. 减少动效(disableAnimations)时**不等 1.5s**,直接终帧 + 200ms 进主界面;
-// 4. 文案可自定义(读 SplashSettings.tagline(),默认「让语言,回归本质」)。
+// 4. 文案可自定义(读 SplashSettings.tagline(),默认「让语言，回归本质」)。
 
 import 'dart:io';
 
@@ -92,6 +92,6 @@ void main() {
   testWidgets('默认文案就是用户定的那句', (tester) async {
     await tester.pumpWidget(wrap(splash()));
     await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.text('让语言,回归本质'), findsOneWidget);
+    expect(find.text('让语言，回归本质'), findsOneWidget);
   });
 }

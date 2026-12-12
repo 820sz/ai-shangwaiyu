@@ -320,8 +320,13 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
     final level = DrillPlanner.levelOf(_model);
 
     return Scaffold(
+      // 深色下必须显式给底色:body 被 PaperSkin 换成纸面主题后,
+      // 下面露出的仍是外层 Scaffold 的底色(果冻) —— 不铺纸底就会出现"深底+纸卡"。
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: PaperSkin(
-        child: SafeArea(
+        child: ColoredBox(
+          color: theme.scaffoldBackgroundColor,
+          child: SafeArea(
         bottom: false,
         child: ListView(
           padding: Insets.page,
@@ -635,6 +640,7 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
             ),
             const SizedBox(height: Gap.lg),
           ],
+        ),
         ),
         ),
       ),

@@ -258,7 +258,7 @@ class BriefDateHead extends StatelessWidget {
               Text(
                 rightTop!,
                 style: AppFont.metaStyle.copyWith(
-                  fontSize: 11,
+                  fontSize: 12,
                   color: t.inkSoft,
                 ),
               ),
@@ -267,7 +267,7 @@ class BriefDateHead extends StatelessWidget {
               Text(
                 rightBottom!,
                 style: AppFont.metaStyle.copyWith(
-                  fontSize: 11.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w800,
                   color: t.ink,
                 ),
@@ -282,7 +282,9 @@ class BriefDateHead extends StatelessWidget {
 
 /// 简报口吻的开场:一句话标题 + 一段正文(行高 1.75 的「人写的」段落)
 class BriefLead extends StatelessWidget {
-  const BriefLead({super.key, required this.title, required this.body});
+  /// [body] 可为空:de-slop 规则「每屏最多一句说明」——数据已经说清楚的页面
+  /// 不再补一句解释(空串时整个 body 行不渲染,不留空白)。
+  const BriefLead({super.key, required this.title, this.body = ''});
 
   final String title;
   final String body;
@@ -305,17 +307,19 @@ class BriefLead extends StatelessWidget {
             color: t.ink,
           ),
         ),
-        const SizedBox(height: Gap.xs),
-        Text(
-          body,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: AppFont.bodyStyle.copyWith(
-            fontSize: 13,
-            height: 1.55,
-            color: t.inkSoft,
+        if (body.isNotEmpty) ...[
+          const SizedBox(height: Gap.xs),
+          Text(
+            body,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppFont.bodyStyle.copyWith(
+              fontSize: 13,
+              height: 1.55,
+              color: t.inkSoft,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -369,7 +373,7 @@ class BriefTimelineRow extends StatelessWidget {
               Text(
                 when,
                 style: AppFont.metaStyle.copyWith(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: t.inkFaint,
                 ),
@@ -393,7 +397,7 @@ class BriefTimelineRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppFont.metaStyle.copyWith(
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.45,
                     color: t.inkSoft,
                   ),
@@ -474,7 +478,7 @@ class BriefStat extends StatelessWidget {
         const SizedBox(height: 3),
         Text(
           label,
-          style: AppFont.metaStyle.copyWith(fontSize: 10.5, color: t.inkSoft),
+          style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: t.inkSoft),
         ),
       ],
     );
@@ -664,7 +668,7 @@ class BriefEntryRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppFont.metaStyle.copyWith(
-                          fontSize: 11,
+                          fontSize: 12,
                           height: 1.5,
                           color: t.inkSoft,
                         ),
@@ -678,7 +682,7 @@ class BriefEntryRow extends StatelessWidget {
                     child: Text(
                       trailingText!,
                       style: AppFont.metaStyle.copyWith(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: t.accent2,
                       ),
@@ -724,7 +728,7 @@ class BriefSectionTitle extends StatelessWidget {
               child: Text(
                 trailing!,
                 style: AppFont.metaStyle.copyWith(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: t.accent2,
                 ),
@@ -820,7 +824,7 @@ class BriefEmpty extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: AppFont.bodyStyle.copyWith(
-            fontSize: 11,
+            fontSize: 12,
             height: 1.55,
             color: t.inkSoft,
           ),

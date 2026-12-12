@@ -109,7 +109,7 @@ class _AboutDocScreenState extends State<AboutDocScreen> {
                   Text(
                     '内容暂未就绪 —— 这份文档还没有随包发布,补齐后自动显示。',
                     style: AppFont.metaStyle.copyWith(
-                      fontSize: 10.5,
+                      fontSize: 12.5,
                       height: 1.55,
                       color: t.warn,
                     ),
@@ -132,7 +132,7 @@ class _AboutDocScreenState extends State<AboutDocScreen> {
                 Text(
                   '内容随安装包发布 · ${AboutContent.versionLabel} · 不联网读取',
                   style: AppFont.metaStyle.copyWith(
-                    fontSize: 10,
+                    fontSize: 12,
                     color: t.inkFaint,
                   ),
                 ),

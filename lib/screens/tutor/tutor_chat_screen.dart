@@ -233,7 +233,7 @@ class _TutorChatScreenState extends State<TutorChatScreen> {
                               subtitle: Text(
                                 _fmtTime(
                                     '${c['updated_at'] ?? c['created_at'] ?? ''}'),
-                                style: const TextStyle(fontSize: 11),
+                                style: const TextStyle(fontSize: 12),
                               ),
                               trailing: IconButton(
                                 tooltip: '删除这个对话',

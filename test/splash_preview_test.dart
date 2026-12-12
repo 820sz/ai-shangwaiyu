@@ -37,7 +37,7 @@ class _S {
   // 字色 / 文字
   static const Color ink = Color(0xFF1E2233);
   static const Color darkInk = Color(0xFFF5F6FF);
-  static const String tagline = '让语言,回归本质';
+  static const String tagline = '让语言，回归本质';
   static const String skip = '轻触任意处跳过';
   static const String wordmark = 'AI上外语';
 
@@ -1513,7 +1513,7 @@ void main() {
       const SplashKineticA(
         t: 0.40,
         dark: false,
-        tagline: '让语言,回归本质',
+        tagline: '让语言，回归本质',
       ),
       'splash-real-a-f1.png',
     );
@@ -1524,7 +1524,7 @@ void main() {
       const SplashKineticA(
         t: 1.50,
         dark: false,
-        tagline: '让语言,回归本质',
+        tagline: '让语言，回归本质',
       ),
       'splash-real-a-f4.png',
     );
@@ -1535,7 +1535,7 @@ void main() {
       const SplashKineticA(
         t: 1.50,
         dark: true,
-        tagline: '让语言,回归本质',
+        tagline: '让语言，回归本质',
       ),
       'splash-real-a-dark.png',
       dark: true,

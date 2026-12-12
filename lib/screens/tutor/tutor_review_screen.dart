@@ -115,7 +115,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                   child: Text(
                     '近 7 天 · 已完成 $done / 已结算 $settled',
                     style: AppFont.metaStyle.copyWith(
-                      fontSize: 10.5,
+                      fontSize: 12.5,
                       color: d.inkFaint,
                     ),
                   ),
@@ -124,7 +124,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                   Text(
                     '跳过 ${(m['skipped'] ?? 0).toInt()} 条',
                     style: AppFont.metaStyle.copyWith(
-                      fontSize: 10.5,
+                      fontSize: 12.5,
                       color: d.inkFaint,
                     ),
                   ),
@@ -158,17 +158,6 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                '细条 = 该维度状态,越满越稳',
-                style: AppFont.metaStyle.copyWith(
-                  fontSize: 10,
-                  height: 1.5,
-                  color: d.inkFaint,
-                ),
-              ),
-            ),
 
             // ── 02 近 7 天 ──
             const DashSectionTitle(index: '02', title: '近 7 天学习节奏'),
@@ -192,7 +181,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                             ? '合计 ${weekBars.fold<double>(0, (double a, double b) => a + b).round()}'
                             : '暂无记录',
                         style: AppFont.metaStyle.copyWith(
-                          fontSize: 10.5,
+                          fontSize: 12.5,
                           color: d.inkFaint,
                         ),
                       ),
@@ -246,7 +235,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                 children: <Widget>[
                   if (review.lines.isEmpty)
                     Text(
-                      '完成或跳过一条任务后,这里出完成率。',
+                      '还没有完成记录。',
                       style: AppFont.bodyStyle.copyWith(
                         fontSize: 12,
                         height: 1.6,
@@ -263,7 +252,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                             Text(
                               '${i + 1}'.padLeft(2, '0'),
                               style: AppFont.tagStyle.copyWith(
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.8,
                                 color: d.accent,
@@ -416,7 +405,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
         const SizedBox(height: 2),
         Text(
           label,
-          style: AppFont.metaStyle.copyWith(fontSize: 10, color: d.inkFaint),
+          style: AppFont.metaStyle.copyWith(fontSize: 12, color: d.inkFaint),
         ),
       ],
     );

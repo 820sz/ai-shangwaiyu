@@ -389,13 +389,6 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
             child: _buildForecast(report),
           ),
           const SizedBox(height: 8),
-          Text(
-            '本机计算,不联网、不调 AI。',
-            style: AppFont.metaStyle.copyWith(
-              fontSize: 11,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
         ],
       ),
     );
@@ -458,7 +451,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
         const SizedBox(height: 4),
         Text(
           '每天新收词 · 共 $total 个',
-          style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted),
+          style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: muted),
         ),
       ],
     );
@@ -470,8 +463,6 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
   /// 整除;硬凑 30 天要么补 5 个假 0(看起来像"那 5 天没学")、要么截半周
   /// (网格错位)。取 35 天 = 完整的 5 周,每个格子都是真实记录。
   Widget _buildHeatmap(WeeklyReport report) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
     const weeks = 5;
     const gap = 4.0;
     final anchor = DateTime(report.to.year, report.to.month, report.to.day);
@@ -506,11 +497,6 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
             );
           },
         ),
-        const SizedBox(height: 8),
-        Text(
-          '颜色越深 = 当天学习量越多',
-          style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted),
-        ),
       ],
     );
   }
@@ -530,7 +516,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
             '${_fmtDate(report.from)} ~ ${_fmtDate(report.to)}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppFont.metaStyle.copyWith(fontSize: 11, color: muted),
+            style: AppFont.metaStyle.copyWith(fontSize: 12, color: muted),
           ),
         ),
         // 日期区间是报告的一部分:同一个页面刷新后区间会变,必须写死在页面上
@@ -601,7 +587,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
           const SizedBox(height: 10),
           Text(
             '本周最该处理的错误:${report.topErrors.join('、')}',
-            style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted),
+            style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: muted),
           ),
         ],
       ],
@@ -612,7 +598,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     if (lines.isEmpty) {
-      return Text(fallback, style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted));
+      return Text(fallback, style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: muted));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -651,7 +637,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
     final days = report.forecast.keys.map(int.tryParse).whereType<int>().toList()
       ..sort();
     if (days.isEmpty) {
-      return Text('暂无复习排期', style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted));
+      return Text('暂无复习排期', style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: muted));
     }
     final maxV = days
         .map((d) => report.forecast['$d'] ?? 0)
@@ -675,7 +661,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                   width: 62,
                   child: Text(
                     '${date.month}-${date.day}',
-                    style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted),
+                    style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: muted),
                   ),
                 ),
                 Expanded(
@@ -710,7 +696,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
             '最重的一天是 ${_startOfDay(report.from).add(Duration(days: peakDay)).month}-'
             '${_startOfDay(report.from).add(Duration(days: peakDay)).day}'
             '($maxV 个到期)',
-            style: AppFont.metaStyle.copyWith(fontSize: 11.5, color: muted),
+            style: AppFont.metaStyle.copyWith(fontSize: 12.5, color: muted),
           ),
       ],
     );

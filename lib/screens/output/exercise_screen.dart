@@ -113,8 +113,8 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
                                   theme.colorScheme.primary,
                               child: Text(
                                 '${index + 1}',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: theme.colorScheme.onPrimary,
                                   fontSize: 12,
                                 ),
                               ),

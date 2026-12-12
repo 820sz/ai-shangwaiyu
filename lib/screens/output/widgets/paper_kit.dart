@@ -30,85 +30,230 @@ const List<({String value, String label})> examFilterOptions =
   (value: 'ielts', label: '雅思'),
 ];
 
-/// A 纸面工作台的**纸面令牌**(暖纸白 / 暖灰细边 / 近黑墨 / 无柔影)。
+/// A 纸面工作台的**纸面令牌**:浅纸 / 暗纸一对(暖纸白与暖黑纸)。
 ///
 /// 为什么不直接用 `V4Skin` 的果冻色:用户选型是「内页纸面、入口才果冻」。
 /// 纸面的高级感来自"纸 + 墨 + 一条细边",不是浅紫底 + 大圆角柔影。
 /// 这些值只在本板块内使用,由 [paperThemeOf] 覆写进 `V4Skin` 与 `ColorScheme`,
 /// 所以页面里已有的共享组件(`AppCard` 等)也会一起变纸面,不会漏一块紫。
-abstract final class PaperPalette {
-  /// 纸底(暖白,不是纯白、也不是冷紫)
-  static const Color bg = Color(0xFFF5F3EC);
+///
+/// 深色口径照 `brief_kit.BriefTheme.dark` / `reader_paper` 墨夜纸:
+/// **暖黑纸 + 纸白字 + 砖红提亮** —— 原砖红 #9A452C 压 #141210 只有约 2.8:1,
+/// 编号/强调会看不见,深色版用同色相的 #E0805A。
+@immutable
+class PaperTokens {
+  /// 纸底(浅:暖白;深:暖黑)
+  final Color bg;
 
-  /// 次级面(浅一档的纸)
-  static const Color surfaceAlt = Color(0xFFEFECE2);
+  /// 卡片面(比纸底略亮/略暗一档)
+  final Color surface;
 
-  /// 细边(暖灰,1px)
-  static const Color hairline = Color(0xFFE2DDD0);
+  /// 次级面(Chip/进度槽/内嵌块)
+  final Color surfaceAlt;
 
-  /// 墨色(正文)
-  static const Color ink = Color(0xFF1D1B17);
+  /// 细边(1px)
+  final Color hairline;
+
+  /// 墨色/正文
+  final Color ink;
 
   /// 次要文字
-  static const Color inkSoft = Color(0xFF5C574D);
+  final Color inkSoft;
 
   /// 极淡文字(元信息/占位)
-  static const Color inkFaint = Color(0xFF8B8578);
+  final Color inkFaint;
 
-  /// 主行动/选中态 = 墨色实心(不用渐变、不用彩色),纸面上最"贵"的一笔
-  static const Color primary = Color(0xFF1D1B17);
+  /// 主行动:浅纸=墨色实心,暗纸=纸白实心(反色)
+  final Color primary;
 
-  /// 唯一暖点缀(砖红):只给编号/极少量强调,不超过 1~2 处/屏
-  static const Color accent = Color(0xFF9A452C);
+  /// 唯一暖点缀(砖红):浅纸原色,暗纸提亮
+  final Color accent;
 
-  /// 纸面档位色(四阶图标块/来源卡底色,全是低饱和暖纸)
-  static const List<List<Color>> tints = <List<Color>>[
-    <Color>[Color(0xFFF3EEE2), Color(0xFFE9E1D0)],
-    <Color>[Color(0xFFF0EBE2), Color(0xFFE6DED1)],
-    <Color>[Color(0xFFF2EEE5), Color(0xFFE8E2D4)],
-    <Color>[Color(0xFFEEEBE2), Color(0xFFE4DFD3)],
-  ];
+  /// 压在 primary/accent 上的字色
+  final Color onAccent;
+
+  /// Chip/Segmented 选中底
+  final Color selectedFill;
+
+  /// 档位渐变色(四阶图标块/来源卡底)
+  final List<List<Color>> tints;
+
+  /// 纸面头图渐变
+  final List<Color> heroGradient;
+
+  const PaperTokens({
+    required this.bg,
+    required this.surface,
+    required this.surfaceAlt,
+    required this.hairline,
+    required this.ink,
+    required this.inkSoft,
+    required this.inkFaint,
+    required this.primary,
+    required this.accent,
+    required this.onAccent,
+    required this.selectedFill,
+    required this.tints,
+    required this.heroGradient,
+  });
+}
+
+abstract final class PaperPalette {
+  /// 浅纸(沿用 2026-11 纸面工作台的暖纸口径)
+  static const PaperTokens light = PaperTokens(
+    bg: Color(0xFFF5F3EC),
+    surface: Colors.white,
+    surfaceAlt: Color(0xFFEFECE2),
+    hairline: Color(0xFFE2DDD0),
+    ink: Color(0xFF1D1B17),
+    inkSoft: Color(0xFF5C574D),
+    inkFaint: Color(0xFF8B8578),
+    primary: Color(0xFF1D1B17),
+    accent: Color(0xFF9A452C),
+    onAccent: Colors.white,
+    selectedFill: Color(0xFFE8E2D4),
+    tints: <List<Color>>[
+      <Color>[Color(0xFFF3EEE2), Color(0xFFE9E1D0)],
+      <Color>[Color(0xFFF0EBE2), Color(0xFFE6DED1)],
+      <Color>[Color(0xFFF2EEE5), Color(0xFFE8E2D4)],
+      <Color>[Color(0xFFEEEBE2), Color(0xFFE4DFD3)],
+    ],
+    heroGradient: <Color>[Color(0xFFF2EFE7), Color(0xFFE9E4D8)],
+  );
+
+  /// 暗纸(暖黑纸,不是纯黑;砖红提亮到 #E0805A)
+  ///
+  /// 层次:纸底 #131110 < 卡面 #201C17 < 次级面 #2A251E,
+  /// 相邻两档亮度差 ≥1.3:1 且卡面带 1px #3A332A 细边 —— 深色下没有阴影,
+  /// 层级只能靠"面差 + 细边"交代(照 design_tokens 的深色原则)。
+  static const PaperTokens dark = PaperTokens(
+    bg: Color(0xFF131110),
+    surface: Color(0xFF201C17),
+    surfaceAlt: Color(0xFF2A251E),
+    hairline: Color(0xFF3A332A),
+    ink: Color(0xFFF2ECE2),
+    inkSoft: Color(0xFFB6AA9A),
+    inkFaint: Color(0xFF92866F),
+    primary: Color(0xFFE9E2D6),
+    accent: Color(0xFFE0805A),
+    onAccent: Color(0xFF171310),
+    selectedFill: Color(0xFF41392E),
+    tints: <List<Color>>[
+      <Color>[Color(0xFF2F2820), Color(0xFF3A3025)],
+      <Color>[Color(0xFF2F2A23), Color(0xFF3C3327)],
+      <Color>[Color(0xFF2A2F27), Color(0xFF343A2D)],
+      <Color>[Color(0xFF312C24), Color(0xFF3F362A)],
+    ],
+    heroGradient: <Color>[Color(0xFF1D1A16), Color(0xFF2A211B)],
+  );
+
+  /// 按主题亮度取令牌(测试/预览没有主题扩展时也稳)
+  static PaperTokens of(BuildContext context) {
+    final theme = Theme.of(context);
+    final skin = V4Skin.of(context);
+    return (theme.brightness == Brightness.dark || skin.dark) ? dark : light;
+  }
 }
 
 /// 纸面版 v4 皮肤 + Material 主题:把页面内的共享组件一起变纸面。
 ///
-/// 一次覆写三处,避免"换了一半":
-/// 1. `V4Skin` → 纸底/暖灰细边/近黑墨/无柔影/16 圆角/暖纸档位色;
-/// 2. `ColorScheme.primary` → 墨色(旧组件里的主色按钮/图标不再发紫);
-/// 3. `scaffoldBackgroundColor` / `dividerColor` → 纸底 / 暖灰细边。
+/// **按主题亮度取 [PaperTokens]**:浅色走 light(暖纸白/近黑墨),
+/// 深色走 dark(暖黑纸/纸白墨/砖红提亮) —— 两个方向都成立,不再"深色下纸面变白"。
+///
+/// 一次覆写四处,避免"换了一半":
+/// 1. `V4Skin` → 纸底/细边/墨色/无柔影/档位渐变;
+/// 2. `ColorScheme` → 面/字/边/选中底全部换纸面(旧组件的紫不再漏出);
+/// 3. `cardTheme`/`textTheme`/`appBarTheme`/`bottomSheetTheme`/`dialogTheme` → 与纸面同源
+///    (不同步会出现 AppCard 拿深色 cardTheme、文字却用纸面近黑的"取色分裂");
+/// 4. `scaffoldBackgroundColor` / `dividerColor` → 纸底 / 细边。
 ThemeData paperThemeOf(BuildContext context) {
   final theme = Theme.of(context);
   final base = V4Skin.of(context);
+  final p = PaperPalette.of(context);
+  final dark = theme.brightness == Brightness.dark || base.dark;
   final skin = base.copyWith(
-    pageBg: PaperPalette.bg,
-    surface: Colors.white,
-    surfaceAlt: PaperPalette.surfaceAlt,
-    ink: PaperPalette.ink,
-    inkSoft: PaperPalette.inkSoft,
-    inkFaint: PaperPalette.inkFaint,
-    hairline: PaperPalette.hairline,
-    accent: PaperPalette.primary,
-    accentAlt: PaperPalette.accent,
-    onAccent: Colors.white,
-    glass: const Color(0xE6FFFFFF),
+    pageBg: p.bg,
+    surface: p.surface,
+    surfaceAlt: p.surfaceAlt,
+    ink: p.ink,
+    inkSoft: p.inkSoft,
+    inkFaint: p.inkFaint,
+    hairline: p.hairline,
+    accent: p.primary,
+    accentAlt: p.accent,
+    onAccent: p.onAccent,
+    glass: dark ? const Color(0xE61C1915) : const Color(0xE6FFFFFF),
     // 头图渐变也收成纸面(只有真正的入口屏用果冻头图,那里不套纸面主题)
-    heroGradient: const <Color>[Color(0xFFF2EFE7), Color(0xFFE9E4D8)],
-    accentGradient: const <Color>[PaperPalette.primary, PaperPalette.primary],
-    pastels: PaperPalette.tints,
+    heroGradient: p.heroGradient,
+    accentGradient: <Color>[p.primary, p.primary],
+    pastels: p.tints,
     cardRadius: 16,
     heroRadius: 20,
+    // 深色下阴影几乎不可见,层次交给"卡面比纸底亮一档";浅色也保持纸面零柔影。
     shadow: const <BoxShadow>[],
     heroShadow: const <BoxShadow>[],
   );
   final fontFamily = theme.textTheme.bodyMedium?.fontFamily;
+  // 纸面字色同步进 textTheme:AppActionTile 标题等"不写色的 Text"走 textTheme,
+  // 不同步会出现"白卡白字 / 深卡黑字"这类取色分裂。
+  final textTheme = theme.textTheme.apply(
+    fontFamily: fontFamily,
+    bodyColor: p.ink,
+    displayColor: p.ink,
+  );
   return theme.copyWith(
-    scaffoldBackgroundColor: PaperPalette.bg,
-    dividerColor: PaperPalette.hairline,
+    scaffoldBackgroundColor: p.bg,
+    canvasColor: p.bg,
+    dividerColor: p.hairline,
+    textTheme: textTheme,
+    iconTheme: theme.iconTheme.copyWith(color: p.inkSoft),
+    cardTheme: theme.cardTheme.copyWith(
+      color: p.surface,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    appBarTheme: theme.appBarTheme.copyWith(
+      backgroundColor: p.bg,
+      foregroundColor: p.ink,
+      iconTheme: IconThemeData(size: 20, color: p.ink),
+      actionsIconTheme: IconThemeData(size: 20, color: p.ink),
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontFamily: fontFamily,
+        color: p.ink,
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+    // 纸面弹层:练习中心/答题卡/写译设置都走 bottom sheet,底与字必须同源
+    bottomSheetTheme: theme.bottomSheetTheme.copyWith(
+      backgroundColor: p.surface,
+      modalBackgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      modalBarrierColor: dark ? const Color(0x99000000) : Colors.black54,
+    ),
+    dialogTheme: theme.dialogTheme.copyWith(
+      backgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontFamily: fontFamily,
+        color: p.ink,
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: fontFamily,
+        color: p.inkSoft,
+        fontSize: 13.5,
+        height: 1.5,
+      ),
+    ),
     // 按钮主题要用"纸面"重新生成:AppTheme 里的按钮样式捕获了果冻主色,
     // 只改 colorScheme 不会更新已捕获的 foregroundColor(会残留紫色文字)。
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: PaperPalette.ink,
+        foregroundColor: p.ink,
         textStyle: TextStyle(
             fontFamily: fontFamily,
             fontSize: 13,
@@ -117,8 +262,8 @@ ThemeData paperThemeOf(BuildContext context) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: PaperPalette.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: p.primary,
+        foregroundColor: p.onAccent,
         textStyle: TextStyle(
             fontFamily: fontFamily,
             fontSize: 14,
@@ -127,8 +272,8 @@ ThemeData paperThemeOf(BuildContext context) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: PaperPalette.ink,
-        side: const BorderSide(color: PaperPalette.hairline),
+        foregroundColor: p.ink,
+        side: BorderSide(color: p.hairline),
         textStyle: TextStyle(
             fontFamily: fontFamily,
             fontSize: 14,
@@ -144,8 +289,9 @@ ThemeData paperThemeOf(BuildContext context) {
       border: InputBorder.none,
       enabledBorder: InputBorder.none,
       focusedBorder: InputBorder.none,
-      hintStyle: const TextStyle(
-        color: PaperPalette.inkFaint,
+      hintStyle: TextStyle(
+        fontFamily: fontFamily,
+        color: p.inkFaint,
         fontSize: 13,
         height: 1.5,
       ),
@@ -157,30 +303,43 @@ ThemeData paperThemeOf(BuildContext context) {
         fontFamily: fontFamily,
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
-        color: PaperPalette.ink,
+        color: p.ink,
       ),
-      side: const BorderSide(color: PaperPalette.hairline),
-      backgroundColor: Colors.white,
-      selectedColor: const Color(0xFFE8E2D4),
+      secondaryLabelStyle: TextStyle(
+        fontFamily: fontFamily,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+        color: p.ink,
+      ),
+      side: BorderSide(color: p.hairline),
+      backgroundColor: p.surfaceAlt,
+      selectedColor: p.selectedFill,
+      secondarySelectedColor: p.selectedFill,
+      surfaceTintColor: Colors.transparent,
     ),
     colorScheme: theme.colorScheme.copyWith(
-      primary: PaperPalette.primary,
-      secondary: PaperPalette.accent,
-      surface: Colors.white,
-      onSurface: PaperPalette.ink,
-      onSurfaceVariant: PaperPalette.inkSoft,
-      outline: PaperPalette.hairline,
-      outlineVariant: PaperPalette.hairline,
-      surfaceContainerHighest: PaperPalette.surfaceAlt,
+      primary: p.primary,
+      onPrimary: p.onAccent,
+      secondary: p.accent,
+      onSecondary: p.onAccent,
+      surface: p.surface,
+      onSurface: p.ink,
+      onSurfaceVariant: p.inkSoft,
+      outline: p.hairline,
+      outlineVariant: p.hairline,
+      surfaceContainerHighest: p.surfaceAlt,
+      surfaceContainerHigh: p.surfaceAlt,
+      surfaceContainerLow: p.surface,
       // SegmentedButton / Chip 等 M3 组件默认用 secondaryContainer 做选中底;
       // 不覆盖会漏出果冻浅紫(写译工作台的"手写档/电子档"就是这样漏的)。
-      secondaryContainer: const Color(0xFFE8E2D4),
-      onSecondaryContainer: PaperPalette.ink,
-      primaryContainer: PaperPalette.surfaceAlt,
-      onPrimaryContainer: PaperPalette.ink,
-      tertiaryContainer: PaperPalette.surfaceAlt,
-      onTertiaryContainer: PaperPalette.ink,
-      error: const Color(0xFF9E3B2F),
+      secondaryContainer: p.selectedFill,
+      onSecondaryContainer: p.ink,
+      primaryContainer: p.surfaceAlt,
+      onPrimaryContainer: p.ink,
+      tertiaryContainer: p.surfaceAlt,
+      onTertiaryContainer: p.ink,
+      error: dark ? const Color(0xFFFF8A7A) : const Color(0xFF9E3B2F),
+      onError: dark ? const Color(0xFF2A100B) : Colors.white,
     ),
     extensions: <ThemeExtension<dynamic>>[skin],
   );

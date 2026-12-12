@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:readflow/config/constants.dart';
 import 'package:readflow/config/theme.dart';
+import 'package:readflow/screens/output/widgets/paper_kit.dart';
 
 /// 深色模式(v2.2)的回归测试。
 ///
@@ -402,6 +403,73 @@ void main() {
     });
   });
 
+  // ── 纸面工作台深色(v2.31,B)────────────────────────────────────
+  // 输出/写译板块用自建纸面皮肤(paper_kit):两套令牌都必须成立 ——
+  // 浅纸看"墨够不够黑",暗纸看"字够不够亮、面差能不能分出层次"。
+  group('纸面深色令牌', () {
+    test('暗纸:正文/次要字/极淡字对卡面都够读', () {
+      final d = PaperPalette.dark;
+      expect(contrast(d.ink, d.surface), greaterThanOrEqualTo(10));
+      expect(contrast(d.inkSoft, d.surface), greaterThanOrEqualTo(4.5));
+      expect(contrast(d.inkFaint, d.surface), greaterThanOrEqualTo(4.0),
+          reason: '极淡字用于元信息(年份/题数),深色下不能掉到 3:1 以下');
+      expect(contrast(d.accent, d.surface), greaterThanOrEqualTo(4.0),
+          reason: '砖红在暗纸上必须提亮(原 #9A452C 只有 ~2.8:1)');
+      expect(contrast(d.ink, d.bg), greaterThanOrEqualTo(10));
+    });
+
+    test('暗纸:页 < 卡 < 次级面,层级靠亮度差 + 细边交代', () {
+      final d = PaperPalette.dark;
+      expect(d.surface.computeLuminance(),
+          greaterThan(d.bg.computeLuminance()));
+      expect(d.surfaceAlt.computeLuminance(),
+          greaterThan(d.surface.computeLuminance()));
+      expect(d.hairline.computeLuminance(),
+          greaterThan(d.surface.computeLuminance()),
+          reason: '1px 细边要比卡面亮;深色没有阴影,只能靠它交代边界');
+    });
+
+    test('浅/暗两套令牌必须不同;暗纸主行动是反色(纸白底 + 深字)', () {
+      final l = PaperPalette.light;
+      final d = PaperPalette.dark;
+      expect(d.bg, isNot(l.bg));
+      expect(d.surface, isNot(l.surface));
+      expect(contrast(d.primary, d.bg), greaterThanOrEqualTo(4.5),
+          reason: '主行动(实心按钮)在暗纸上要够显眼');
+      expect(contrast(d.onAccent, d.primary), greaterThanOrEqualTo(4.5),
+          reason: '主行动上的字必须能读');
+    });
+
+    testWidgets('paperThemeOf 深色下真的换档,并同步 cardTheme/textTheme',
+        (tester) async {
+      late ThemeData light;
+      late ThemeData dark;
+      await tester.pumpWidget(Theme(
+        data: AppTheme.lightTheme,
+        child: Builder(builder: (ctx) {
+          light = paperThemeOf(ctx);
+          return const SizedBox.shrink();
+        }),
+      ));
+      await tester.pumpWidget(Theme(
+        data: AppTheme.darkTheme,
+        child: Builder(builder: (ctx) {
+          dark = paperThemeOf(ctx);
+          return const SizedBox.shrink();
+        }),
+      ));
+      expect(dark.brightness, Brightness.dark);
+      expect(dark.cardTheme.color, PaperPalette.dark.surface,
+          reason: 'AppCard 取 cardTheme.color —— 不同步就会出现"深卡纸字"');
+      expect(dark.textTheme.bodyMedium?.color, PaperPalette.dark.ink);
+      expect(dark.scaffoldBackgroundColor, PaperPalette.dark.bg);
+      expect(dark.colorScheme.surface, PaperPalette.dark.surface);
+      expect(light.cardTheme.color, PaperPalette.light.surface);
+      expect(light.textTheme.bodyMedium?.color, PaperPalette.light.ink);
+      expect(light.scaffoldBackgroundColor, PaperPalette.light.bg);
+    });
+  });
+
   group('硬编码浅色闸门', () {
     /// 允许保留的行(判断依据是"它在两种模式下都成立")
     ///
@@ -460,6 +528,51 @@ void main() {
             '边框 outlineVariant、浅底填充 surfaceContainerHighest)。'
             '确有语义上必须写死颜色的,把理由写进本测试的 allowed 列表:\n'
             '${offenders.join('\n')}',
+      );
+    });
+
+    /// v2.31(B)新增:浅色**面**的十六进制硬编码(`Color(0xFFF5F3EC)` 这类)。
+    ///
+    /// 老闸门只拦 `Colors.grey/tint`:纸面皮肤(#F5F3EC 暖纸白)正是从这里
+    /// 漏过去的 —— 深色下整页变白卡。新闸门把"浅色面"也纳入,逐条给理由:
+    /// 允许保留的只有**自带明暗双档的调色板 / 插图自绘 / 品牌色**,
+    /// 页面与组件里不许再写死浅色面。
+    const allowedLightHexFiles = <String, String>{
+      'config/theme.dart': 'Material 主题色板本体(明暗两套都在这个文件)',
+      'config/v4_theme.dart': 'V4Skin 果冻色板(light/dark 双档)',
+      'screens/output/widgets/paper_kit.dart': '纸面令牌(PaperPalette light/dark 双档)',
+      'widgets/brief_kit.dart': '简报皮肤(light/dark 双档)',
+      'widgets/reader_paper.dart': '阅读器纸张(白/米黄/墨夜三档)',
+      'widgets/bookshelf_view.dart': '书架自绘配色(明暗双档)',
+      'widgets/splash_graphics.dart': '启动页插图(明暗双档)',
+      'widgets/graphics/graphics_palette.dart': '插图调色板(明暗共用)',
+      'widgets/shelf_carousel_view.dart': '书架封面插图配色(画在书封上,与页面底色无关)',
+      'widgets/dash_kit.dart': '看板语义色(明暗双档)',
+      'services/bookshelf.dart': '书脊可读字色(按底色亮度计算,非固定浅色)',
+      'screens/input/widgets/model_avatars.dart': 'AI 厂商品牌色(不随主题变)',
+    };
+
+    test('lib/ 下不再有浅色面硬编码(调色板/插图/品牌色除外)', () {
+      final hex = RegExp(r'Color\(0xFF[FED][0-9A-Fa-f]{5}\)');
+      final offenders = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final path = entity.path.replaceAll(r'\', '/');
+        if (allowedLightHexFiles.keys.any(path.endsWith)) continue;
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          if (!hex.hasMatch(lines[i])) continue;
+          offenders.add('$path:${i + 1}  ${lines[i].trim()}');
+        }
+      }
+
+      expect(
+        offenders,
+        isEmpty,
+        reason: '浅色面硬编码在深色下就是一整块白卡/亮块,'
+            '请改用 theme.colorScheme.surface / paper kit 令牌。'
+            '确有"自带明暗双档"的调色板,把文件与理由加进 '
+            'allowedLightHexFiles:\n${offenders.join('\n')}',
       );
     });
   });

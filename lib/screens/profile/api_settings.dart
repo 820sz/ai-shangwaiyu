@@ -485,7 +485,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
           ),
           const SizedBox(height: Gap.xs),
           Text(
-            '没配 Key 也能用:阅读已导入材料、复习生词、本地判分的练习。',
+            '不配 Key 也能用本地功能',
             style: AppFont.tagStyle.copyWith(color: muted, height: 1.4),
           ),
         ],
@@ -565,7 +565,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
             ),
           ),
           Text(
-            '需要支持图片识别的模型。',
+            '需支持识图',
             style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
           ),
           const SizedBox(height: Gap.sm),
@@ -628,7 +628,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
             ),
           ),
           Text(
-            'AI 找材料 / 逐段翻译 / 出题 / 评分 / 文章生成。未配置时自动使用主 API。',
+            '未配置时自动使用主 API',
             style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
           ),
           const SizedBox(height: Gap.sm),
@@ -722,8 +722,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
             ),
           ),
           Text(
-            '给没有配图的材料自动找一张自己的图:书优先取书封,其它取相关插图,'
-            '抓到后缓存在本机(不重复联网)。',
+            '为无配图材料自动找封面/插图,缓存本机。',
             style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
           ),
           const SizedBox(height: Gap.sm),
@@ -1004,7 +1003,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                 child: Text(
                   '未找到需要的模型？手动输入到上方文本框即可',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),

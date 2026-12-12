@@ -436,7 +436,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
             ),
           ),
           const SizedBox(height: Gap.xs),
-          BriefLead(title: b.headline, body: briefOneLine(b.lead)),
+          BriefLead(title: b.headline),
           const SizedBox(height: Gap.md),
 
           // ── 今天:时间线 + 主行动 ──
@@ -453,7 +453,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                       Text(
                         '约 ${b.totalMinutes} 分钟',
                         style: AppFont.metaStyle.copyWith(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: t.inkFaint,
                         ),
                       ),
@@ -485,7 +485,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppFont.metaStyle.copyWith(
-                      fontSize: 11,
+                      fontSize: 12,
                       color: t.inkFaint,
                     ),
                   ),
@@ -564,21 +564,8 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                     Text(
                       '近 7 天 合计 ${b.weekBarsTotal}',
                       style: AppFont.metaStyle.copyWith(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: t.inkFaint,
-                      ),
-                    ),
-                  ],
-                  if (b.weekNote.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      briefOneLine(b.weekNote),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppFont.metaStyle.copyWith(
-                        fontSize: 11,
-                        height: 1.5,
-                        color: t.inkSoft,
                       ),
                     ),
                   ],
@@ -610,7 +597,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppFont.bodyStyle.copyWith(
-                      fontSize: 11,
+                      fontSize: 12,
                       height: 1.55,
                       color: t.inkSoft,
                     ),
@@ -635,11 +622,11 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                   const BriefLabel('先聊两句'),
                   const SizedBox(height: 8),
                   Text(
-                    '6 个问题,一分钟答完;答完简报才贴合你。',
+                    '6 个问题 · 1 分钟',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppFont.bodyStyle.copyWith(
-                      fontSize: 11,
+                      fontSize: 12,
                       height: 1.5,
                       color: t.inkSoft,
                     ),
@@ -736,7 +723,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
           const SizedBox(height: 6),
           Text(
             missing.join(' · '),
-            style: AppFont.metaStyle.copyWith(fontSize: 11, color: t.inkSoft),
+            style: AppFont.metaStyle.copyWith(fontSize: 12, color: t.inkSoft),
           ),
           const SizedBox(height: 10),
           if ((_model.goal?.value ?? '').isEmpty)

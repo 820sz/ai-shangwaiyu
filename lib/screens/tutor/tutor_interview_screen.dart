@@ -282,7 +282,7 @@ class _TutorInterviewScreenState extends State<TutorInterviewScreen> {
               ),
               const SizedBox(width: Gap.xs),
               Text('${_index + 1}/${_steps.length}',
-                  style: TextStyle(fontSize: 11, color: muted)),
+                  style: TextStyle(fontSize: 12, color: muted)),
             ],
           ),
           const SizedBox(height: Gap.lg),

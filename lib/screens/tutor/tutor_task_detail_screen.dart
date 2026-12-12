@@ -227,7 +227,7 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
                 child: Text(
                   _statusLabel,
                   style: AppFont.tagStyle.copyWith(
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
                     color: _status == 'done'
                         ? d.good
@@ -240,7 +240,7 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
                 Text(
                   '预计 $_minutes 分钟',
                   style: AppFont.metaStyle.copyWith(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: d.inkFaint,
                   ),
                 ),
@@ -267,7 +267,7 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
                 Text(
                   '为什么安排这条',
                   style: AppFont.tagStyle.copyWith(
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.2,
                     color: d.accent,
@@ -377,15 +377,6 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
             icon: Icons.edit_outlined,
             onTap: _busy ? null : _edit,
           ),
-          const SizedBox(height: Gap.sm),
-          Text(
-            '操作会写进任务事件,复盘按真实状态统计。',
-            style: AppFont.metaStyle.copyWith(
-              fontSize: 10.5,
-              height: 1.6,
-              color: d.inkFaint,
-            ),
-          ),
           const SizedBox(height: Gap.xl),
         ],
       ),
@@ -402,7 +393,7 @@ class _TutorTaskDetailScreenState extends State<TutorTaskDetailScreen> {
       child: Text(
         text,
         style: AppFont.tagStyle.copyWith(
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
           color: d.inkSoft,
         ),

@@ -104,7 +104,7 @@ class AboutScreen extends StatelessWidget {
                     Text(
                       '${AboutContent.versionLabel} · AI 外语学习:读进去,写出来',
                       style: AppFont.metaStyle.copyWith(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: d.inkSoft,
                       ),
                     ),
@@ -204,7 +204,7 @@ class AboutScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  '输入 → 输出闭环:读真实材料、收词复习、写译批改。',
+                  '读真实材料 · 收词复习 · 写译批改',
                   style: AppFont.bodyStyle.copyWith(
                     fontSize: 12.5,
                     height: 1.6,
@@ -242,7 +242,7 @@ class AboutScreen extends StatelessWidget {
               Text(
                 body,
                 style: AppFont.metaStyle.copyWith(
-                  fontSize: 11,
+                  fontSize: 12,
                   height: 1.6,
                   color: d.inkSoft,
                 ),

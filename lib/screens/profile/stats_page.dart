@@ -136,7 +136,7 @@ class _StatsPageScreenState extends State<StatsPageScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppFont.metaStyle.copyWith(
-                fontSize: 11,
+                fontSize: 12,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -204,7 +204,6 @@ class _StatsPageScreenState extends State<StatsPageScreen> {
               children: [
                 AppSectionTitle(
                   title: '近 7 天学习量',
-                  subtitle: '新收词 + 练习量 · 左旧右新',
                   trailing: Text(
                     '合计 $weekTotal',
                     style: AppFont.metaStyle.copyWith(
@@ -399,10 +398,6 @@ class _MonthlyCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: Gap.xxs),
-            Text(
-              '按每日学习日志里的新增词统计',
-              style: AppFont.metaStyle.copyWith(color: muted),
-            ),
           ],
         ],
       ),
@@ -525,7 +520,7 @@ class _ReadingInProgressCardState extends State<_ReadingInProgressCard> {
             '退出也不用记进度。',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppFont.metaStyle.copyWith(fontSize: 11, color: muted),
+            style: AppFont.metaStyle.copyWith(fontSize: 12, color: muted),
           ),
         ],
       ),

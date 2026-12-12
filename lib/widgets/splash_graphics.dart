@@ -169,327 +169,6 @@ class _MarkPainter extends CustomPainter {
 }
 
 /// 语言层:一对引号(不含星)。开屏里从左侧滑入的那一层。
-class _QuotePair extends StatelessWidget {
-  final double size;
-  const _QuotePair({required this.size});
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-        size: Size(size, size),
-        painter: const _QuotePairPainter(),
-      );
-}
-
-class _QuotePairPainter extends CustomPainter {
-  const _QuotePairPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    _drawComma(canvas, Offset(s * 0.34, s * 0.42), s * 0.160, Colors.white);
-    _drawComma(canvas, Offset(s * 0.72, s * 0.42), s * 0.160, Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(covariant _QuotePairPainter old) => false;
-}
-
-/// AI 层:星芒 + 三颗节点。开屏里从右侧滑入的那一层。
-class _StarBurst extends StatelessWidget {
-  final double size;
-  const _StarBurst({required this.size});
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-        size: Size(size, size),
-        painter: const _StarBurstPainter(),
-      );
-}
-
-class _StarBurstPainter extends CustomPainter {
-  const _StarBurstPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    final c = Offset(s * 0.50, s * 0.50);
-    canvas.drawPath(_starPath(c, s * 0.31), Paint()..color = Colors.white);
-    for (var i = 0; i < 3; i++) {
-      final a = -math.pi / 2 + i * (2 * math.pi / 3) + 0.45;
-      final p = Offset(
-          c.dx + math.cos(a) * s * 0.42, c.dy + math.sin(a) * s * 0.42);
-      canvas.drawCircle(p, s * 0.052,
-          Paint()..color = Colors.white.withValues(alpha: 0.30));
-      canvas.drawCircle(p, s * 0.036, Paint()..color = Colors.white);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _StarBurstPainter old) => false;
-}
-
-// ── 背景:160° 渐变 + 三团柔光斑 + 3% 噪点 ───────────────────────────────
-
-class _NoisePainter extends CustomPainter {
-  const _NoisePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rnd = math.Random(7);
-    final p = Paint();
-    for (var i = 0; i < 2400; i++) {
-      final x = rnd.nextDouble() * size.width;
-      final y = rnd.nextDouble() * size.height;
-      p.color =
-          (rnd.nextBool() ? Colors.white : Colors.black).withValues(alpha: 0.018);
-      canvas.drawCircle(Offset(x, y), 0.4 + rnd.nextDouble() * 1.2, p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _NoisePainter old) => false;
-}
-
-/// 开屏背景。
-///
-/// [aura] 是背景层入场(0→1),只改透明度、不重画;
-/// [plain] 给低端机的降级:去掉 `ImageFiltered(blur 64)`,只叠径向渐变
-/// (视觉几乎一致,但省掉一层大半径模糊)。
-class SplashBackdrop extends StatelessWidget {
-  final bool dark;
-  final double aura;
-  final bool plain;
-
-  const SplashBackdrop({
-    super.key,
-    required this.dark,
-    required this.aura,
-    this.plain = false,
-  });
-
-  Widget _blob(double size, Color inner) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: <Color>[inner, inner.withValues(alpha: 0.0)],
-            stops: const <double>[0.0, 1.0],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _blobs() {
-    final a = dark ? SplashColors.brand : SplashColors.blobA;
-    final b = dark ? SplashColors.brandAlt : SplashColors.blobB;
-    final c = dark ? const Color(0xFF6B3A5A) : SplashColors.blobC;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: <Widget>[
-        Positioned(
-          left: -110,
-          top: -90,
-          child: _blob(430, a.withValues(alpha: dark ? 0.30 : 0.22)),
-        ),
-        Positioned(
-          right: -150,
-          top: 260,
-          child: _blob(460, b.withValues(alpha: dark ? 0.24 : 0.18)),
-        ),
-        Positioned(
-          left: -30,
-          bottom: -120,
-          child: _blob(400, c.withValues(alpha: dark ? 0.18 : 0.16)),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final blobs = _blobs();
-    return Stack(
-      children: <Widget>[
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: const Alignment(-0.42, -1),
-                end: const Alignment(0.42, 1),
-                colors: dark
-                    ? const <Color>[
-                        SplashColors.dark0,
-                        SplashColors.dark1,
-                        SplashColors.dark1,
-                      ]
-                    : const <Color>[
-                        SplashColors.bg0,
-                        SplashColors.bg1,
-                        SplashColors.bg2,
-                      ],
-                stops: const <double>[0.0, 0.55, 1.0],
-              ),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: Opacity(
-            opacity: aura,
-            child: plain
-                ? blobs
-                : ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(
-                        sigmaX: 64, sigmaY: 64, tileMode: TileMode.decal),
-                    child: blobs,
-                  ),
-          ),
-        ),
-        const Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _NoisePainter()))),
-      ],
-    );
-  }
-}
-
-// ── 琉璃块:132×132,圆角 40 ───────────────────────────────────────────
-
-/// 琉璃块。填充 `#FFFFFF@0.55 → #DDE3FF@0.35`(深色 `#FFFFFF@0.08 → #8FA0FF@0.16`)、
-/// 1.5px 白色内高光边、外阴影 `0 24 60 rgba(96,110,255,.22)`、顶部内高光、
-/// 120° 斜扫高光带;内部用 [BackdropFilter] 把背后的极光磨砂掉。
-///
-/// [blurSigma] 16→4 就是"磨砂→澄澈"那一段;整块面积只有 132²,性能可控。
-class SplashGlassBlock extends StatelessWidget {
-  final bool dark;
-  final double blurSigma;
-  final double shine;
-  final Widget child;
-
-  const SplashGlassBlock({
-    super.key,
-    required this.dark,
-    required this.blurSigma,
-    required this.shine,
-    required this.child,
-  });
-
-  static const double _size = 168;
-  static const double _radius = 46;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _size,
-      height: _size,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(_radius),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: SplashColors.brand.withValues(alpha: dark ? 0.30 : 0.22),
-              blurRadius: 60,
-              offset: const Offset(0, 24),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(_radius),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-            child: Stack(
-              children: <Widget>[
-                // 填充渐变
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: <Color>[
-                          Colors.white.withValues(alpha: dark ? 0.08 : 0.55),
-                          (dark ? SplashColors.glassBottomDark : SplashColors.glassBottom)
-                              .withValues(alpha: dark ? 0.16 : 0.35),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // 顶部内高光
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 46,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: <Color>[
-                          Colors.white.withValues(alpha: dark ? 0.16 : 0.40),
-                          Colors.white.withValues(alpha: 0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // 120° 斜扫高光带(40% 宽)
-                Positioned.fill(
-                  child: ClipRect(
-                    child: Transform.translate(
-                      offset: Offset(shine * 160, 0),
-                      child: Transform.rotate(
-                        angle: math.pi / 6,
-                        child: SizedBox(
-                          width: 54,
-                          height: 260,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: <Color>[
-                                  Colors.white.withValues(alpha: 0),
-                                  Colors.white
-                                      .withValues(alpha: dark ? 0.14 : 0.42),
-                                  Colors.white.withValues(alpha: 0),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // 1.5px 内高光边
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.all(1.5),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(_radius - 1.5),
-                        border: Border.all(
-                          color: Colors.white
-                              .withValues(alpha: dark ? 0.35 : 0.90),
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(child: Center(child: child)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ── 方案 A 的整帧:纯函数 (t, dark) → 画面 ──────────────────────────────
 
 /// 方案 A「琉璃凝结」的一帧。
@@ -521,171 +200,106 @@ class SplashKineticA extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 时序(秒)与 docs §2.2 一一对应:
-    // 0–0.42 背景/块入场 | 0.26–0.90 磨砂→澄澈 | 0.48–0.90 高光扫
-    // 0.20–0.62 语言层(引号) | 0.28–0.74 AI 层(星芒) | 0.80–1.02 融合波
-    // 0.98–1.18 合成标 | 1.00–1.32 字标 | 1.08–1.42 文案 | 0.70–1.00 跳过提示
-    final aura = _ease(_seg(t, 0.00, 0.42));
-    final blockIn = _ease(_seg(t, 0.00, 0.42));
-    final sigma = _lerp(16, 4, _seg(t, 0.26, 0.90));
-    final shine = _lerp(-0.8, 1.8, _seg(t, 0.48, 0.90));
-
-    // 2026-11-07 用户提供了自己的 Logo（琉璃气泡 +「語」+ AI）：
-    // 开屏不再画旧引号/星芒，改为「琉璃块凝结 → 新 Logo 淡入放大」，
-    // 旧的两元素汇合动画留参数但置零（避免删代码引发无关回归）。
-    final quoteIn = 0.0;
-    final starIn = 0.0;
-    final wave = 0.0;
-    final layerOut = 0.0;
-    final mergeT = _seg(t, 0.86, 1.14);
-    final wordT = _seg(t, 1.00, 1.32);
-    final tagT = _seg(t, 1.08, 1.42);
-    final skipT = _seg(t, 0.70, 1.00) * 0.85;
-
+    // 2026-12-12 用户拍板：定稿「墨线语 + 对话气泡 + 红花瓣」标，白底（深色主题反白）。
+    // 动效只做三件事：标淡入上浮 → 字标 → 文案；不再有玻璃/光斑/引号汇合。
+    final markT = _ease(_seg(t, 0.04, 0.52));
+    final wordT = _ease(_seg(t, 0.30, 0.74));
+    final tagT = _ease(_seg(t, 0.44, 0.86));
+    final skipT = _seg(t, 0.90, 1.20) * 0.8;
     final ink = dark ? SplashColors.darkInk : SplashColors.ink;
 
-    return Stack(
-      children: <Widget>[
-        Positioned.fill(
-          child: SplashBackdrop(
-            dark: dark,
-            aura: _lerp(0.6, 1.0, aura),
-            plain: plainBackdrop,
-          ),
-        ),
-        Align(
-          alignment: const Alignment(0, -0.14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Transform.scale(
-                scale: _lerp(0.92, 1.0, blockIn),
-                child: Opacity(
-                  opacity: blockIn,
-                  child: SplashGlassBlock(
-                    dark: dark,
-                    blurSigma: sigma,
-                    shine: shine,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: <Widget>[
-                        // 汇合波
-                        if (wave > 0 && wave < 1)
-                          SizedBox(
-                            width: _lerp(30, 150, _ease(wave)),
-                            height: _lerp(30, 150, _ease(wave)),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white
-                                      .withValues(alpha: 0.6 * (1 - wave)),
-                                  width: 1.4,
-                                ),
-                              ),
-                            ),
-                          ),
-                        // 语言层:引号
-                        Opacity(
-                          opacity: quoteIn * (1 - layerOut),
-                          child: Transform.translate(
-                            offset: Offset.zero,
-                            child: const _QuotePair(size: 74),
-                          ),
-                        ),
-                        // AI 层:星芒 + 节点
-                        Opacity(
-                          opacity: starIn * (1 - layerOut),
-                          child: Transform.translate(
-                            offset: Offset.zero,
-                            child: Transform.scale(
-                              scale: _lerp(0.74, 1.0, _ease(starIn)),
-                              child: const _StarBurst(size: 68),
-                            ),
-                          ),
-                        ),
-                        // 合成标
-                        Opacity(
-                          opacity: mergeT,
-                          child: Transform.scale(
-                            scale: _lerp(0.90, 1.0, _ease(mergeT)),
-                            child: const _LogoCardImage(size: 168),
-                          ),
-                        ),
-                      ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF0E1017) : Colors.white,
+      ),
+      child: Stack(
+        children: <Widget>[
+          Align(
+            alignment: const Alignment(0, -0.10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Opacity(
+                  opacity: markT,
+                  child: Transform.translate(
+                    offset: Offset(0, _lerp(14, 0, markT)),
+                    child: Transform.scale(
+                      scale: _lerp(0.94, 1.0, markT),
+                      child: _BrandMarkImage(size: 196, dark: dark),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 40),
-              Opacity(
-                opacity: wordT,
-                child: Text(
-                  'AI上外语',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 32,
-                    height: 1.15,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 2,
-                    color: ink,
+                const SizedBox(height: 30),
+                Opacity(
+                  opacity: wordT,
+                  child: Text(
+                    'AI上外语',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 32,
+                      height: 1.15,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2,
+                      color: ink,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Opacity(
-                opacity: tagT,
-                child: Transform.translate(
-                  offset: Offset(0, _lerp(10, 0, _ease(tagT))),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Text(
-                      tagline,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 1.5,
-                        letterSpacing: 3,
-                        color: ink.withValues(alpha: 0.55),
+                const SizedBox(height: 12),
+                Opacity(
+                  opacity: tagT,
+                  child: Transform.translate(
+                    offset: Offset(0, _lerp(10, 0, tagT)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: Text(
+                        tagline,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.5,
+                          letterSpacing: 3,
+                          color: ink.withValues(alpha: 0.55),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 40,
-          child: Opacity(
-            opacity: skipT,
-            child: Text(
-              '轻触任意处跳过',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.2,
-                letterSpacing: 1.6,
-                color: ink.withValues(alpha: 0.35),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 40,
+            child: Opacity(
+              opacity: skipT,
+              child: Text(
+                '轻触任意处跳过',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  letterSpacing: 1.6,
+                  color: ink.withValues(alpha: 0.35),
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// 用户自己的 Logo（整图，`assets/logo/app_logo_full.png`）：直接铺满琉璃块，
-/// 不再叠一层手绘引号/星芒——开屏主视觉就是用户选的那张图。
-class _LogoCardImage extends StatelessWidget {
+/// 定稿品牌标：`assets/logo/logo_mark_clear.png`（透明白底墨线）/
+/// `logo_mark_inverted.png`（深色主题反白）。位图本身就是成品，不再叠玻璃块。
+class _BrandMarkImage extends StatelessWidget {
   final double size;
+  final bool dark;
 
-  const _LogoCardImage({required this.size});
+  const _BrandMarkImage({required this.size, required this.dark});
 
   @override
   Widget build(BuildContext context) {
@@ -693,10 +307,10 @@ class _LogoCardImage extends StatelessWidget {
       width: size,
       height: size,
       child: Image.asset(
-        'assets/logo/app_logo_full.png',
+        dark ? 'assets/logo/logo_mark_inverted.png' : 'assets/logo/logo_mark_clear.png',
         width: size,
         height: size,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         filterQuality: FilterQuality.high,
         errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
             const SizedBox.shrink(),
@@ -704,7 +318,3 @@ class _LogoCardImage extends StatelessWidget {
     );
   }
 }
-
-/// 透明底 Logo（`assets/logo/app_logo_fg.png`）保留在资源里，
-/// 开屏当前用整图 `_LogoCardImage`；需要抠图叠加时再用这张。
-

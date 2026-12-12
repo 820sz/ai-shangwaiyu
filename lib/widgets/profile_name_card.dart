@@ -183,13 +183,20 @@ class ProfileCardView extends StatelessWidget {
               ),
             ),
           ],
-          // 身份条:设置里选的渐变/背景图收成顶部 3px —— 还看得见,但不再压住文字
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            child: IgnorePointer(child: _identityRule(t, hasPhoto, bgPath)),
-          ),
+          // 身份条:设置里选的渐变收成顶部 3px —— 只在**没有自选背景图**时画。
+          //
+          // v2.31(2026-12-12,用户 12/10 第 10 条):有背景图时旧实现把同一张照片
+          // 截一条 3px 切片画在这里(`_identityRule` 的 hasPhoto 分支),而这一层
+          // 位于渐变 scrim / 压暗层**之上** —— 于是卡片顶部出现一条清晰、没被
+          // scrim 覆盖的照片横条,正是用户说的"模糊效果没覆盖的残留"。
+          // 有图时照片本身就是身份,不需要这条切片;无图时保留渐变条。
+          if (!hasPhoto)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: IgnorePointer(child: _identityRule(t, hasPhoto, bgPath)),
+            ),
           // ② 内容 + 点击反馈。
           //    Material 的 ink 特性默认画在 child **下面**,所以上一版
           //    `Material(透明) > InkWell > 背景图` 的结构里,水波纹被背景图整块盖住 ——
@@ -754,10 +761,11 @@ class _CardEditSheetState extends State<_CardEditSheet> {
                                       _draft.copyWith(avatarPath: null)),
                                   child: const Text('用文字头像'),
                                 ),
-                              // v2.11:文字头像预设从"单独一行"挪到这里 ——
-                              // 它本来就和"从相册选"是同一件事的两个选项
-                              //(选图 or 用文字),分两行只是白占 40px。
-                              for (final t in ProfileCardSettings.avatarTexts)
+                              // v2.31(用户 12/10 第 10 条:"大量无用和低级编辑待选项"):
+                              // 文字头像从 10 个砍到 4 个(只是抽认卡式的兜底头像,
+                              // 不需要一屏 emoji 墙);老数据里选过的其它字符照常显示。
+                              for (final t
+                                  in ProfileCardSettings.avatarTexts.take(4))
                                 _chip(
                                   label: t,
                                   selected: (_draft.avatarPath ?? '').isEmpty &&
@@ -771,42 +779,13 @@ class _CardEditSheetState extends State<_CardEditSheet> {
                       ],
                     ),
                     const SizedBox(height: Gap.xs),
-                    // v2.11:大小 / 形状 / 边框 三个标签合并成一行标题,
-                    // 三组 chip 依次排在下面(以前各占一行标题 = 白占 54px)
-                    _label('大小 · 形状 · 边框', muted),
-                    Wrap(
-                      spacing: Gap.xs,
-                      runSpacing: Gap.xs,
-                      children: [
-                        for (final s in ProfileCardSettings.avatarSizes)
-                          _chip(
-                            label:
-                                '${s['label']} ${(s['size'] as double).round()}',
-                            selected: _draft.avatarDiameter == s['size'],
-                            onTap: () => _apply(_draft
-                                .copyWith(avatarSize: s['size'] as double)),
-                          ),
-                        for (final s in ProfileCardSettings.avatarShapes)
-                          _chip(
-                            label: s['label']!,
-                            selected: _draft.avatarShape == s['id'],
-                            onTap: () => _apply(
-                                _draft.copyWith(avatarShape: s['id'])),
-                          ),
-                        for (final b in ProfileCardSettings.avatarBorders)
-                          _chip(
-                            label: b['label']!,
-                            selected: _draft.avatarBorder == b['id'],
-                            onTap: () => _apply(
-                                _draft.copyWith(avatarBorder: b['id'])),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: Gap.sm),
+                    // v2.31:删除「大小 · 形状 · 边框」三组共 9 个 chip ——
+                    // 头像只是名片上的一个圆形标识,尺寸/形状/边框属于"调参洁癖",
+                    // 用户已明确说这些是"低级编辑待选项"(settings 字段保留兼容老数据)。
 
                     // ── 背景 ──
                     _section('名片背景',
-                        hint: hasBgImage ? '正在用你自己的图,下面四项都是调它' : null),
+                        hint: hasBgImage ? '正在用你自己的图' : null),
                     Wrap(
                       spacing: Gap.xs,
                       runSpacing: Gap.xs,
@@ -879,7 +858,7 @@ class _CardEditSheetState extends State<_CardEditSheet> {
                         children: [
                           Expanded(
                             child: Text(
-                              '自选背景图(压暗是为了白字看得清)',
+                              '自选背景图',
                               style: TextStyle(fontSize: 11, color: muted),
                             ),
                           ),
@@ -891,67 +870,72 @@ class _CardEditSheetState extends State<_CardEditSheet> {
                           ),
                         ],
                       ),
-                      _slider(
-                        label: '缩放',
-                        valueText: '${_draft.bgScale.toStringAsFixed(1)}×',
-                        value: _draft.bgScale,
-                        min: ProfileCardSettings.minBgScale,
-                        max: ProfileCardSettings.maxBgScale,
-                        divisions: 12,
-                        onChanged: (v) =>
-                            _apply(_draft.copyWith(bgScale: v)),
-                      ),
-                      _label('图片位置(取景)', muted),
-                      Wrap(
-                        spacing: Gap.xs,
-                        runSpacing: Gap.xs,
-                        children: [
-                          for (final a in ProfileCardSettings.bgAligns)
-                            _chip(
-                              label: a['label']!,
-                              selected: _draft.bgAlign == a['id'],
-                              onTap: () =>
-                                  _apply(_draft.copyWith(bgAlign: a['id'])),
+                      // v2.31(用户 12/10 第 10 条):缩放/取景/暗度收进「高级」折叠。
+                      // 默认收起 —— 绝大多数人只需要"换一张图",不需要调参;
+                      // 「模糊」滑块直接删除(展示层已把模糊封顶 2px,调大基本无感,
+                      // 留着只会让用户以为设置没生效)。settings 字段保留兼容老数据。
+                      Theme(
+                        data: theme.copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(bottom: Gap.xs),
+                          title: Text(
+                            '高级:缩放 · 取景 · 暗度',
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                          children: <Widget>[
+                            _slider(
+                              label: '缩放',
+                              valueText:
+                                  '${_draft.bgScale.toStringAsFixed(1)}×',
+                              value: _draft.bgScale,
+                              min: ProfileCardSettings.minBgScale,
+                              max: ProfileCardSettings.maxBgScale,
+                              divisions: 12,
+                              onChanged: (v) =>
+                                  _apply(_draft.copyWith(bgScale: v)),
                             ),
-                        ],
-                      ),
-                      _slider(
-                        label: '暗度',
-                        valueText: '${(_draft.bgDim * 100).round()}%',
-                        value: _draft.bgDim,
-                        min: ProfileCardSettings.minBgDim,
-                        max: ProfileCardSettings.maxBgDim,
-                        divisions: 16,
-                        onChanged: (v) => _apply(_draft.copyWith(bgDim: v)),
-                      ),
-                      _slider(
-                        label: '模糊',
-                        valueText: _draft.bgBlur <= 0
-                            ? '不模糊'
-                            : '${_draft.bgBlur.round()}',
-                        value: _draft.bgBlur,
-                        min: ProfileCardSettings.minBgBlur,
-                        max: ProfileCardSettings.maxBgBlur,
-                        divisions: 12,
-                        onChanged: (v) => _apply(_draft.copyWith(bgBlur: v)),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () => _apply(_draft.copyWith(
-                            bgScale: 1.0,
-                            bgAlign: 'center',
-                            bgDim: ProfileCardSettings.defaults.bgDim,
-                            bgBlur: 0,
-                          )),
-                          icon: const Icon(Icons.restart_alt, size: 16),
-                          label: const Text('还原这四项'),
+                            _label('图片位置(取景)', muted),
+                            Wrap(
+                              spacing: Gap.xs,
+                              runSpacing: Gap.xs,
+                              children: [
+                                for (final a in ProfileCardSettings.bgAligns)
+                                  _chip(
+                                    label: a['label']!,
+                                    selected: _draft.bgAlign == a['id'],
+                                    onTap: () => _apply(
+                                        _draft.copyWith(bgAlign: a['id'])),
+                                  ),
+                              ],
+                            ),
+                            _slider(
+                              label: '暗度',
+                              valueText: '${(_draft.bgDim * 100).round()}%',
+                              value: _draft.bgDim,
+                              min: ProfileCardSettings.minBgDim,
+                              max: ProfileCardSettings.maxBgDim,
+                              divisions: 16,
+                              onChanged: (v) =>
+                                  _apply(_draft.copyWith(bgDim: v)),
+                            ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => _apply(_draft.copyWith(
+                                  bgScale: 1.0,
+                                  bgAlign: 'center',
+                                  bgDim: ProfileCardSettings.defaults.bgDim,
+                                )),
+                                icon: const Icon(Icons.restart_alt, size: 16),
+                                label: const Text('还原为默认'),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ] else
-                      // v2.11(用户 10/5:"去掉…多余的描述,要精美简洁"):
-                      // 这一整段说明文案删掉了 —— 上面就是「选图」格子,
-                      // 选完四项滑条自己出现,不需要一句解释。
+                      // 上面就是「选图」格子,选完高级项自己出现,不需要一句解释。
                       const SizedBox.shrink(),
                   ],
                 ),

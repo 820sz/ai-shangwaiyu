@@ -91,9 +91,17 @@ class _ImportedMaterialsSectionState extends State<ImportedMaterialsSection> {
   }
 
   Future<void> _import() async {
+    // v2.31:收窄导入通道 —— 不再提供「从图片提取」(image)。
+    // 拍照/相册的唯一入口是输入首页的「拍照识别」卡;这里保留文本/文件/链接,
+    // 否则输入页又会出现第三处拍照入口(用户 2026-12-10 反馈⑧)。
     final ingested = await MaterialImportFlow.run(
       context,
       model: LearnerModelStore.load(),
+      channels: const <ImportChannel>[
+        ImportChannel.paste,
+        ImportChannel.file,
+        ImportChannel.link,
+      ],
       dialogTitle: '导入材料',
     );
     if (ingested == null || !mounted) return;

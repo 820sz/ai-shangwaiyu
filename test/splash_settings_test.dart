@@ -8,7 +8,7 @@ import 'dart:io';
 
 /// 开屏/退出文案设置测试(v2.5,M3)。
 ///
-/// 用户要求开屏文案**支持自定义**,默认「让语言,回归本质」;
+/// 用户要求开屏文案**支持自定义**,默认「让语言，回归本质」;
 /// 退出提示是两句话固定的字幕,且"一天只问一次"。
 void main() {
   late Directory tmp;
@@ -26,8 +26,8 @@ void main() {
 
   group('开屏文案', () {
     test('默认文案就是用户定的那句', () {
-      expect(SplashSettings.defaultTagline, '让语言,回归本质');
-      expect(SplashSettings.tagline(), '让语言,回归本质');
+      expect(SplashSettings.defaultTagline, '让语言，回归本质');
+      expect(SplashSettings.tagline(), '让语言，回归本质');
     });
 
     test('自定义后立刻生效', () async {
@@ -39,10 +39,10 @@ void main() {
       await SplashSettings.setTagline('先改一个');
       expect(SplashSettings.tagline(), '先改一个');
       await SplashSettings.setTagline('   ');
-      expect(SplashSettings.tagline(), '让语言,回归本质');
+      expect(SplashSettings.tagline(), '让语言，回归本质');
       await SplashSettings.setTagline('改成别的');
       await SplashSettings.setTagline('');
-      expect(SplashSettings.tagline(), '让语言,回归本质');
+      expect(SplashSettings.tagline(), '让语言，回归本质');
     });
   });
 

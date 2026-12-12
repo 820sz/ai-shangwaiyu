@@ -15,7 +15,7 @@ class SplashSettings {
   SplashSettings._();
 
   /// 默认开屏文案
-  static const String defaultTagline = '让语言,回归本质';
+  static const String defaultTagline = '让语言，回归本质';
 
   /// 退出提示的两句话
   static const String exitStay = '辛苦啦,再学一会儿?';

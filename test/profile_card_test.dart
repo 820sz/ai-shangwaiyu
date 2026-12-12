@@ -432,9 +432,17 @@ void main() {
       await settle(tester);
 
       expect(find.text('保存名片'), findsOneWidget, reason: '弹层打开了');
-      // v2.11 精简:三组 chip 合并到一行标题下(大小/形状/边框);分组标题也简化了
-      expect(find.text('大小 · 形状 · 边框'), findsOneWidget);
+      // v2.31(用户 12/10 第 10 条):「大小 · 形状 · 边框」9 个 chip 已删 ——
+      // 头像固定「中 64 + 圆角 + 无边框」,不再给用户调参。
+      expect(find.text('大小 · 形状 · 边框'), findsNothing,
+          reason: '调参 chip 已按用户要求删除');
+      expect(find.text('小 48'), findsNothing);
+      expect(find.text('粗边框'), findsNothing);
       expect(find.text('名字 · 签名'), findsOneWidget);
+      // v2.31:文字头像从 10 个砍到 4 个(只留抽认卡式兜底)
+      expect(find.text('樱'), findsOneWidget);
+      expect(find.text('読'), findsOneWidget);
+      expect(find.text('🧠'), findsNothing, reason: '头像候选只保留前 4 个');
     });
 
     testWidgets('点卡片空白处(不是按钮)也能打开弹层', (tester) async {
@@ -450,7 +458,7 @@ void main() {
       expect(find.text('保存名片'), findsOneWidget);
     });
 
-    testWidgets('选「大 84」→ 预览立刻变大;保存后卡片与库里都是 84', (tester) async {
+    testWidgets('选背景「苔原」→ 预览立刻变;保存后库里是 moss', (tester) async {
       await tester.pumpWidget(host(const ProfileNameCard(vocabCount: 12)));
       await settle(tester);
       expect(tester.getSize(cardAvatar()), const Size(64, 64));
@@ -460,49 +468,42 @@ void main() {
       // 弹层里:预览(卡) + 头像区各一个头像
       expect(sheetAvatars(), findsNWidgets(2));
 
-      // 选大号 —— "选中即预览"是这次的硬要求
-      await tester.ensureVisible(find.text('大 84'));
+      // 换背景色 —— "选中即预览"必须成立（v2.31 删掉尺寸/形状/边框后,
+      // 背景与头像文字就是剩下的两项外观编辑）
+      await tester.ensureVisible(find.text('苔原'));
       await settle(tester);
-      await tester.tap(find.text('大 84'));
+      await tester.tap(find.text('苔原'));
       await settle(tester);
-      expect(
-        tester.getSize(sheetAvatars().first),
-        const Size(84, 84),
-        reason: '弹层顶部的实时预览必须立刻变成 84',
+      final preview = tester.widget<ProfileCardView>(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(ProfileCardView),
+        ),
       );
+      expect(preview.settings.backgroundId, 'moss',
+          reason: '点背景色要立刻反映到顶部预览');
 
-      // 换形状与边框也一样要立刻反映
-      await tester.ensureVisible(find.text('圆角'));
+      // 选文字头像也要立刻反映
+      await tester.ensureVisible(find.text('読'));
       await settle(tester);
-      await tester.tap(find.text('圆角'));
+      await tester.tap(find.text('読'));
       await settle(tester);
-      final previewAvatar = tester.widget<ProfileCardAvatar>(
-        sheetAvatars().first,
+      final preview2 = tester.widget<ProfileCardView>(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(ProfileCardView),
+        ),
       );
-      expect(previewAvatar.settings.avatarShape, 'rounded');
-      expect(previewAvatar.settings.avatarRadius, closeTo(18.48, 0.01));
-
-      await tester.ensureVisible(find.text('粗边框'));
-      await settle(tester);
-      await tester.tap(find.text('粗边框'));
-      await settle(tester);
-      expect(
-        tester
-            .widget<ProfileCardAvatar>(sheetAvatars().first)
-            .settings
-            .avatarBorder,
-        'thick',
-      );
+      expect(preview2.settings.avatarText, '読');
+      expect(preview2.settings.avatarPath, isNull);
 
       // 保存 → 卡片本体与 Hive 都要更新
       await tester.tap(find.text('保存名片'));
       await settle(tester);
       expect(find.text('保存名片'), findsNothing, reason: '弹层关了');
-      expect(tester.getSize(cardAvatar()), const Size(84, 84));
       final stored = ProfileCardSettings.load();
-      expect(stored.avatarSize, 84.0);
-      expect(stored.avatarShape, 'rounded');
-      expect(stored.avatarBorder, 'thick');
+      expect(stored.backgroundId, 'moss');
+      expect(stored.avatarText, '読');
       expect(find.text('名片已更新'), findsOneWidget);
 
       // 把 SnackBar 的定时器放掉,免得测试结束时还挂着
@@ -513,20 +514,22 @@ void main() {
     testWidgets('下滑关闭弹层 = 什么都不改', (tester) async {
       await tester.pumpWidget(host(const ProfileNameCard()));
       await settle(tester);
+      // 用"打开前的值"做对照:本文件 Hive 清库有时超时(历史问题,AGENTS 标注别修),
+      // 绝对值会在用例间泄漏,但"关掉后 == 打开前"永远成立。
+      final String before = ProfileCardSettings.load().backgroundId;
       await tester.tap(pencil());
       await settle(tester);
-      await tester.ensureVisible(find.text('大 84'));
+      await tester.ensureVisible(find.text('陶土'));
       await settle(tester);
-      await tester.tap(find.text('大 84'));
+      await tester.tap(find.text('陶土'));
       await settle(tester);
-      expect(tester.getSize(sheetAvatars().first), const Size(84, 84));
 
       // 直接关掉弹层(等价于下滑/点遮罩)
       Navigator.of(tester.element(find.text('保存名片'))).pop();
       await settle(tester);
-      expect(tester.getSize(cardAvatar()), const Size(64, 64),
+      expect(find.text('保存名片'), findsNothing, reason: '弹层关了');
+      expect(ProfileCardSettings.load().backgroundId, before,
           reason: '没点保存就不该有任何变化');
-      expect(ProfileCardSettings.load().avatarSize, 64.0);
     });
 
     testWidgets('各种形状/边框/尺寸组合都能渲染出来(不崩、尺寸对)', (tester) async {

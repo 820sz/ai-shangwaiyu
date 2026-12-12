@@ -12,6 +12,7 @@ import '../../widgets/error_state.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/v4/v4_kit.dart';
 import '../../widgets/waiting.dart';
+import '../review/review_screen.dart';
 import '../writing/write_review_screen.dart';
 
 /// 错误档案里 source 的中文名(用户不认识 'reading_quiz' 这类内部名)
@@ -28,6 +29,32 @@ String _errorSourceLabel(String source) {
   final raw = source.trim();
   if (raw.isEmpty) return '其他';
   return _errorSourceLabels[raw] ?? raw;
+}
+
+/// 来源链路的中文解释:v2.31(用户 12/10 第 3 条"错误档案意义不明")——
+/// 详情页必须说清"这个数字是怎么长出来的",而不是只丢一个 tag。
+String _errorSourceDesc(String source) {
+  switch (source.trim()) {
+    case 'writing':
+      return '来源:写译批改 —— 你的作文/翻译里被扣分的考点,同类再错次数 +1。';
+    case 'exercise':
+      return '来源:回译练习 —— 回译时没还原出来的表达,同类再错次数 +1。';
+    case 'reading_quiz':
+      return '来源:读后测验 —— 测验里答错的知识点,同类再错次数 +1。';
+    case 'placement':
+      return '来源:水平测试 —— 词汇量速测暴露的薄弱项(只记一次,用于定基线)。';
+    case 'review':
+      return '来源:复习 —— 复习卡片时选了「不认识」的词,每错一次 +1(选「模糊」不计)。';
+    default:
+      return '来源:输出练习 —— 练习里的失分点,同类再错次数 +1。';
+  }
+}
+
+/// 详情页用完整时间(到分钟);列表里仍用短格式。
+String _errorFmtFull(DateTime? t) {
+  if (t == null) return '—';
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
 }
 
 /// 错误档案页(v2.1)。
@@ -522,6 +549,217 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
         // 只有待处理页签才可能是复发
         fixedAt: _tab == 0 ? _fixedAt['${list[i].id}'] : null,
         onToggle: () => _setStatus(list[i], toFixed: _tab == 0),
+        // v2.31(用户 12/10 第 3 条):整卡可点 → 详情页(此前只有"标记已改正"
+        // 一个按钮,用户点条目没有任何反应,才会觉得"点进去也只有记录")
+        onTap: () => _showDetail(list[i]),
+      ),
+    );
+  }
+
+  /// 单条错误详情(v2.31)。
+  ///
+  /// 数据现实:`error_tags` 是**聚合表**(source+tag 唯一,evidence 一列),
+  /// 没有单次记录行 —— 所以详情页能给的是:完整样例(不再截 60 字)、
+  /// 首次/最近/次数、来源链路解释、以及"去同类场景再练"的两个动作。
+  /// 真正的逐条错误记录需要新表(error_events),排 v2.32 迁移。
+  Future<void> _showDetail(_ErrorTag tag) async {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final isFixed = _tab == 1;
+    final fixedAt = _tab == 0 ? _fixedAt['${tag.id}'] : null;
+    final recurring = tag.isRecurring(fixedAt);
+    final nav = Navigator.of(context);
+    final canGoWriting = const <String>{
+      'writing',
+      'exercise',
+      'output',
+    }.contains(tag.source);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        void close() => Navigator.of(sheetCtx).pop();
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              Gap.md,
+              0,
+              Gap.md,
+              Gap.md + MediaQuery.viewInsetsOf(sheetCtx).bottom,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.84,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${tag.tag} · ${_errorSourceLabel(tag.source)}',
+                      style: AppFont.titleStyle.copyWith(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _errorSourceDesc(tag.source),
+                      style: AppFont.bodyStyle.copyWith(
+                        fontSize: 12,
+                        height: 1.6,
+                        color: muted,
+                      ),
+                    ),
+                    const SizedBox(height: Gap.sm),
+                    Wrap(
+                      spacing: Gap.xs,
+                      runSpacing: Gap.xxs,
+                      children: <Widget>[
+                        AppTag('${tag.count} 次',
+                            tone: tag.count >= 3
+                                ? AppTagTone.danger
+                                : AppTagTone.primary,
+                            icon: Icons.repeat),
+                        if (recurring)
+                          const AppTag('复发',
+                              tone: AppTagTone.danger, icon: Icons.replay),
+                      ],
+                    ),
+                    const SizedBox(height: Gap.sm),
+                    _detailRow('首次', _errorFmtFull(tag.firstAt), muted),
+                    _detailRow('最近', _errorFmtFull(tag.lastAt), muted),
+                    if (fixedAt != null)
+                      _detailRow('上次标已改正', _errorFmtFull(fixedAt), muted),
+                    const SizedBox(height: Gap.sm),
+                    Text(
+                      tag.evidence.isEmpty ? '记录样例' : '记录样例(共 ${tag.evidence.length} 条)',
+                      style: AppFont.metaStyle.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: muted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    if (tag.evidence.isEmpty)
+                      Text(
+                        '这条记录只存了次数与时间,没有留下样例文本 —— '
+                        '样例来自出错当时的上下文,旧数据可能缺失。',
+                        style: AppFont.bodyStyle.copyWith(
+                          fontSize: 12,
+                          height: 1.6,
+                          color: muted,
+                        ),
+                      )
+                    else
+                      for (final String e in tag.evidence)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: SelectableText(
+                            '· $e',
+                            style: AppFont.bodyStyle.copyWith(
+                              fontSize: 12.5,
+                              height: 1.65,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ),
+                    const SizedBox(height: Gap.md),
+                    if (!isFixed)
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () {
+                            close();
+                            _setStatus(tag, toFixed: true);
+                          },
+                          icon: const Icon(Icons.check, size: 18),
+                          label: const Text('标记已改正'),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            close();
+                            _setStatus(tag, toFixed: false);
+                          },
+                          icon: const Icon(Icons.undo, size: 18),
+                          label: const Text('恢复为待处理'),
+                        ),
+                      ),
+                    const SizedBox(height: Gap.xs),
+                    Row(
+                      children: <Widget>[
+                        if (canGoWriting) ...<Widget>[
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                close();
+                                nav.push(MaterialPageRoute<void>(
+                                  builder: (_) => const WriteReviewScreen(),
+                                ));
+                              },
+                              child: const Text('去写译批改'),
+                            ),
+                          ),
+                          const SizedBox(width: Gap.xs),
+                        ],
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {
+                              close();
+                              nav.push(MaterialPageRoute<void>(
+                                builder: (_) => const ReviewScreen(),
+                              ));
+                            },
+                            child: const Text('去复习'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Gap.xxs),
+                    Center(
+                      child: TextButton(
+                        onPressed: close,
+                        child: const Text('关闭'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _detailRow(String label, String value, Color muted) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: 88,
+            child: Text(
+              label,
+              style: AppFont.metaStyle.copyWith(fontSize: 11, color: muted),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: AppFont.metaStyle.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -587,11 +825,15 @@ class _ErrorTagCard extends StatelessWidget {
   final DateTime? fixedAt;
   final VoidCallback onToggle;
 
+  /// v2.31:整卡可点 → 详情(不再只有"标记已改正"一个出口)
+  final VoidCallback? onTap;
+
   const _ErrorTagCard({
     required this.tag,
     required this.onToggle,
     this.isFixed = false,
     this.fixedAt,
+    this.onTap,
   });
 
   String get _sourceLabel => _errorSourceLabel(tag.source);
@@ -616,6 +858,7 @@ class _ErrorTagCard extends StatelessWidget {
 
     return AppCard(
       margin: EdgeInsets.zero,
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -628,8 +871,10 @@ class _ErrorTagCard extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      // v2.31(用户 12/10 第 3 条):标题带上来源 ——
+                      // 「词汇」会从复习/写译两处各写一行,不写来源用户分不清
                       Text(
-                        tag.tag,
+                        '${tag.tag} · $_sourceLabel',
                         style: AppFont.subheadStyle,
                       ),
                       // 次数是最重要的信息:做成醒目的徽标(v3 回流后次数会涨,
@@ -641,11 +886,9 @@ class _ErrorTagCard extends StatelessWidget {
                             : AppTagTone.primary,
                         icon: Icons.repeat,
                       ),
-                      AppTag(
-                        _sourceLabel,
-                        tone: AppTagTone.neutral,
-                        icon: Icons.edit_note,
-                      ),
+                      // 详情入口提示:整卡可点,但要让用户看出来
+                      Icon(Icons.chevron_right,
+                          size: 18, color: muted),
                     ],
                   ),
                 ),

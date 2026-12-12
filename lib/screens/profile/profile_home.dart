@@ -150,7 +150,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
             ),
           ),
           const SizedBox(height: Gap.xs),
-          BriefLead(title: b.headline, body: briefOneLine(b.lead)),
+          BriefLead(title: b.headline, body: _safeLead(b.lead)),
           const SizedBox(height: Gap.md),
 
           // ── 个性化名片(保留原有头像/背景/签名能力)──
@@ -544,6 +544,31 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
   }
 
   String _baselineDetail() => LearnerContext.describeBaseline(_learnerModel);
+
+  /// 我的首页 lead 的安全截断(v2.31)。
+  ///
+  /// 旧实现直接用 `briefOneLine(b.lead)`(30 字硬截),把
+  /// 「词汇量约 4250 词（2741-…」截成半截括号 —— 用户截图里就是一行乱码感。
+  /// 时间/词数等真实数据不丢:删掉的是**补充性的括号区间**,
+  /// 词库数、词汇量、连续天数这些主数据仍在正文与卡片里。
+  static String _safeLead(String raw) {
+    String s = raw.trim();
+    if (s.isEmpty) return s;
+    // 括号里的"参考范围"是补充信息:截断时宁可整段去掉,不要留半个括号
+    s = s.replaceAll(RegExp(r'[（(][^）)]*[）)]'), ' ');
+    // 收拢分隔符与空段
+    s = s.replaceAll(RegExp(r'\s*[·,;]\s*'), ' · ');
+    s = s.replaceAll(RegExp(r'^[\s·,;]+'), '').trim();
+    // 只留第一句
+    final int cut = s.indexOf(RegExp(r'[。;;!！?？]'));
+    if (cut >= 0) s = s.substring(0, cut).trim();
+    const int max = 46;
+    if (s.length <= max) return s;
+    // 按「·」边界裁,保证不会切在数字/单词中间
+    final int lastSep = s.substring(0, max).lastIndexOf(' · ');
+    if (lastSep >= 12) return s.substring(0, lastSep).trim();
+    return s.substring(0, max).trim();
+  }
 
   String _preferencesSubtitle() {
     final List<String> topics = _learnerModel.blockedTopics;

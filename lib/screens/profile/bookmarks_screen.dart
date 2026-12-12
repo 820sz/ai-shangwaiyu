@@ -561,7 +561,7 @@ class BookmarkReaderScreen extends StatelessWidget {
                       Text(
                         style.label,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: style.color,
                         ),
@@ -572,7 +572,7 @@ class BookmarkReaderScreen extends StatelessWidget {
                 const Spacer(),
                 Text(
                   _formatTime(bookmark.createdAt),
-                  style: TextStyle(fontSize: 11, color: muted),
+                  style: TextStyle(fontSize: 12, color: muted),
                 ),
               ],
             ),
@@ -587,7 +587,7 @@ class BookmarkReaderScreen extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               meta.join(' · '),
-              style: TextStyle(fontSize: 11, color: muted, height: 1.4),
+              style: TextStyle(fontSize: 12, color: muted, height: 1.4),
             ),
           ],
         ),

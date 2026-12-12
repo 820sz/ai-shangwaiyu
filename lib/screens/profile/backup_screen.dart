@@ -267,8 +267,7 @@ class _BackupScreenState extends State<BackupScreen> {
         padding: Insets.page,
         children: [
           Text(
-            '你的数据只在这台手机上(系统云备份已关闭)。'
-            '换机、丢机或误清数据前,请先导出一份完整备份。',
+            '换机或误清数据前先导出备份(数据只在本机)。',
             style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
           ),
           const SizedBox(height: Gap.xs),
@@ -355,8 +354,7 @@ class _BackupScreenState extends State<BackupScreen> {
           // ── 02 从备份恢复 ──
           const AppSectionHeader(indexLabel: '02', title: '从备份恢复'),
           Text(
-            '把备份 JSON 的内容粘进下面(全选复制文件内容即可)。'
-            '「合并」只补本地没有的词;「覆盖」会先清空本地生词再导入。',
+            '粘贴备份 JSON:「合并」补缺,「覆盖」先清空。',
             style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
           ),
           const SizedBox(height: Gap.xs),
@@ -431,8 +429,7 @@ class _BackupScreenState extends State<BackupScreen> {
           AppCard(
             color: theme.colorScheme.surfaceContainerHighest,
             child: Text(
-              '· 备份文件里不包含 API Key(那是你的密钥,不该出现在导出文件里),'
-              '换机后需要在「API 设置」里重新填一次。',
+              '· 备份不含 API Key;换机后到「API 设置」重填。',
               style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
             ),
           ),

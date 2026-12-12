@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../config/constants.dart';
@@ -5,12 +7,14 @@ import '../../../config/design_tokens.dart';
 import '../../../config/theme.dart';
 import '../../../providers/vocab_provider.dart';
 import '../../../services/database.dart';
+import '../../../services/docx_export.dart';
 import '../../../models/vocabulary.dart';
 import '../../../utils/material_group.dart';
 import '../../../utils/page_label.dart';
 import '../../../widgets/app_ui.dart';
 import '../../../widgets/waiting.dart';
 import '../../profile/vocab_list.dart';
+import '../../review/review_screen.dart';
 
 /// 板块:**我的词汇本**(v1.6.0 起叫「我的学习材料」;v2.9 改名)。
 ///
@@ -645,9 +649,112 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
     );
   }
 
+  /// 扁平小分组的动作条(v2.31):只有一本书/一页时也能导出 Word / 按组复习。
+  Widget _flatActions(List<Vocabulary> items, String scopeTitle) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      child: Row(
+        children: <Widget>[
+          TextButton.icon(
+            onPressed: () => _exportDocx(items, scopeTitle),
+            icon: const Icon(Icons.file_download_outlined, size: 16),
+            label: const Text('导出 Word'),
+          ),
+          const SizedBox(width: Gap.xs),
+          TextButton.icon(
+            onPressed: () => _openReview(items, scopeTitle),
+            icon: const Icon(Icons.play_circle_outline, size: 16),
+            label: const Text('复习这一组'),
+          ),
+          const Spacer(),
+          Text(
+            '${items.length} 个词',
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 从词条自带出处拼范围标题(书 + 页码);拿不到时退回分类名。
+  String _scopeTitleOf(List<Vocabulary> items, String fallback) {
+    if (items.isEmpty) return fallback;
+    final String book = (items.first.sourceBook ?? '').trim();
+    final String page = (items.first.sourcePage ?? '').trim();
+    final List<String> parts = <String>[];
+    if (book.isNotEmpty) {
+      parts.add(book.startsWith('《') ? book : '《$book》');
+    }
+    if (page.isNotEmpty) parts.add(page);
+    return parts.isEmpty ? fallback : parts.join(' ');
+  }
+
   /// 分组(v1.6.0):书籍 = 一本书一个文件夹,页/章为子分类;
   /// 其他分类沿用整条 material_path 作一级分组。
   List<MaterialGroup> _grouped() => groupMaterials(_items!, category: widget.category);
+
+  /// v2.31(用户 12/10 第 4 条):这一本书/这一页的词 → 复习模式。
+  /// `ReviewScreen(initialIds)` 是新增的可选范围参数;FSRS 排队逻辑不动,
+  /// 带范围进来时只走"自由复习"的卡组(见 review_screen.dart 注释)。
+  void _openReview(List<Vocabulary> items, String scopeTitle) {
+    final List<int> ids =
+        items.map((Vocabulary v) => v.id).whereType<int>().toList();
+    if (ids.isEmpty) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ReviewScreen(initialIds: ids, scopeTitle: scopeTitle),
+      ),
+    );
+  }
+
+  /// v2.31:导出这一组为**真 .docx**(零依赖手写 OOXML,见 docx_export.dart)。
+  /// 落盘目录与 CSV/备份一致(`exports/`),成功后给"文件名 + 路径"两步提示。
+  Future<void> _exportDocx(List<Vocabulary> items, String scopeTitle) async {
+    if (items.isEmpty) return;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final String? path = await DocxExport.exportVocabDocx(
+      title: scopeTitle,
+      subtitle: '${widget.category} · 共 ${items.length} 个词',
+      vocab: items,
+    );
+    if (!mounted) return;
+    if (path == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('导出失败:生成 Word 文件时出错,可稍后重试')),
+      );
+      return;
+    }
+    final String name = path.split(Platform.pathSeparator).last;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('已导出 Word:$name'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: '文件位置',
+          onPressed: () {
+            showDialog<void>(
+              context: context,
+              builder: (BuildContext ctx) => AlertDialog(
+                title: const Text('文件位置'),
+                content: SelectableText(path),
+                actions: <Widget>[
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('知道了'),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -706,11 +813,19 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
         final only = subs.isEmpty ? <Vocabulary>[] : subs.values.first;
         // P2-4:改为惰性构建 —— 原 `ListView(children: ...)` 会把该分组下
         // 全部词条一次性建成 ListTile(词表上限 5000,最坏一次建几千个)
-        return ListView.builder(
-          controller: widget.scrollCtrl,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: only.length,
-          itemBuilder: (_, i) => _buildVocabRow(only[i]),
+        // v2.31:即使只有"一本书 + 一页",也要给导出/复习入口(用户第 4 条)。
+        return Column(
+          children: <Widget>[
+            _flatActions(only, _scopeTitleOf(only, widget.category)),
+            Expanded(
+              child: ListView.builder(
+                controller: widget.scrollCtrl,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: only.length,
+                itemBuilder: (_, i) => _buildVocabRow(only[i]),
+              ),
+            ),
+          ],
         );
       }
     }
@@ -762,6 +877,7 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
                     e.key,
                     e.value,
                     needMaterial: isUncategorized,
+                    scopeTitle: '${g.label} ${e.key}',
                   ),
                 )
               else
@@ -814,6 +930,16 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
               onPressed: () => _detachGroup(g.label, items),
             ),
           ActionChip(
+            avatar: const Icon(Icons.file_download_outlined, size: 15),
+            label: const Text('导出整本 Word'),
+            onPressed: () => _exportDocx(items, g.label),
+          ),
+          ActionChip(
+            avatar: const Icon(Icons.play_circle_outline, size: 15),
+            label: const Text('复习整本'),
+            onPressed: () => _openReview(items, g.label),
+          ),
+          ActionChip(
             avatar: Icon(Icons.delete_outline, size: 15, color: danger),
             label: Text('删除整组(${ids.length})',
                 style: TextStyle(color: danger)),
@@ -832,6 +958,7 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
     String label,
     List<Vocabulary> items, {
     bool needMaterial = false,
+    String? scopeTitle,
   }) {
     final theme = Theme.of(context);
     final danger = AppTheme.dangerColor(context);
@@ -861,9 +988,21 @@ class _CategoryVocabSheetState extends State<_CategoryVocabSheet> {
         ),
         // 改页码/章节(v1.8.0)+ 删除这一组(v2.7,第 6(1) 条):
         // 二级也能直接删,不必进生词本一个个删
+        // v2.31(用户 12/10 第 4 条):这一组(某本书的某一页)支持
+        // 「导出 Word」与「只复习这一组」—— 用户明确要的两个小按钮。
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            IconButton(
+              tooltip: '导出这一组 Word',
+              icon: const Icon(Icons.file_download_outlined, size: 15),
+              onPressed: () => _exportDocx(items, scopeTitle ?? label),
+            ),
+            IconButton(
+              tooltip: '只复习这一组(${items.length} 个词)',
+              icon: const Icon(Icons.play_circle_outline, size: 15),
+              onPressed: () => _openReview(items, scopeTitle ?? label),
+            ),
             IconButton(
               tooltip: needMaterial ? '编辑出处(材料名 / 页码)' : '修改页码/章节',
               icon: const Icon(Icons.edit_outlined, size: 15),

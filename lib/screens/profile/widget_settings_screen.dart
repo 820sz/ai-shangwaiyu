@@ -181,20 +181,7 @@ class _WidgetSettingsScreenState extends State<WidgetSettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '· 显示:今天第一件该做的事、待复习词数、今天的新词额度、连续学习天数;'
-                  '点整块打开 App。',
-                  style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
-                ),
-                const SizedBox(height: Gap.xxs),
-                Text(
-                  '· 数据是「打开 App 时推送」的(桌面挂件读不到 App 的数据库),'
-                  '所以超过一天没打开 App,小组件会自己改说「打开 App 刷新今日任务」,'
-                  '不会拿旧数字冒充今天。',
-                  style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
-                ),
-                const SizedBox(height: Gap.xxs),
-                Text(
-                  '· 不显示:生词内容、AI 回复 —— 桌面是公开场合,学习内容不该默认摊在外面。',
+                  '· 只显示今日任务与数字,内容不摊在桌面;打开 App 时刷新。',
                   style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
                 ),
               ],
@@ -246,7 +233,7 @@ class _WidgetPreviewCard extends StatelessWidget {
                       child: Text(
                         'AI上外语 · 今天',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                           color: Color(0xFF8FC0F0),
                         ),
@@ -256,7 +243,7 @@ class _WidgetPreviewCard extends StatelessWidget {
                       Text(
                         payload.badge,
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: Color(0xFF8FC0F0),
                         ),
                       ),
@@ -285,7 +272,7 @@ class _WidgetPreviewCard extends StatelessWidget {
                   Text(
                     lines[2],
                     style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 12,
                       color: Color(0xFF8B93A5),
                     ),
                   ),

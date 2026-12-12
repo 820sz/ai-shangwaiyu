@@ -159,12 +159,15 @@ class MaterialImportFlow {
   /// 跑一条通道 → 入库 → 返回结果(null = 用户取消或失败已提示)
   ///
   /// [initialUrl] 非空时直接进"链接导入"的确认框(第 3 条:外部链接导入入口)。
+  /// [channels] 收窄可选通道(v2.31:输入首页的「材料导入→导入」只保留
+  /// paste/file/link,不再提供 image —— 拍照的唯一入口是首页「拍照识别」卡)。
   static Future<IngestedMaterial?> run(
     BuildContext context, {
     required LearnerModel model,
     ImportChannel? channel,
     String? initialUrl,
     ImportChannel? only,
+    List<ImportChannel>? channels,
     String dialogTitle = '导入材料',
   }) async {
     final chosen = channel ??
@@ -172,7 +175,9 @@ class MaterialImportFlow {
             ? ImportChannel.link
             : await pickChannel(
                 context,
-                channels: only == null ? ImportChannel.values : [only],
+                channels: only != null
+                    ? <ImportChannel>[only]
+                    : (channels ?? ImportChannel.values),
                 title: dialogTitle,
               ));
     if (chosen == null || !context.mounted) return null;

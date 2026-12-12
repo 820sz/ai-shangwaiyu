@@ -27,7 +27,6 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
     return Scaffold(
       appBar: const V4JellyAppBar(title: '外观'),
       body: ValueListenableBuilder<ThemeMode>(
@@ -55,23 +54,6 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                             color: theme.colorScheme.onSurface,
                           ),
                         ),
-                        subtitle: entry.key == 'dark'
-                            ? Text(
-                                '深底浅字,夜间/弱光下更省眼',
-                                style: AppFont.tagStyle.copyWith(
-                                  color: muted,
-                                  height: 1.35,
-                                ),
-                              )
-                            : Text(
-                                entry.key == 'system'
-                                    ? '随手机的深色开关自动切换(系统设了夜间自动切换也生效)'
-                                    : '始终使用浅色页面',
-                                style: AppFont.tagStyle.copyWith(
-                                  color: muted,
-                                  height: 1.35,
-                                ),
-                              ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: Gap.md,
                         ),
@@ -89,30 +71,6 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
             const AppSectionHeader(indexLabel: '03', title: '开屏文案'),
             const _SplashTaglineCard(),
 
-            // ── 04 说明 ──
-            const AppSectionHeader(indexLabel: '04', title: '说明'),
-            AppCard(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '· 深色改全局配色,不只换背景。',
-                    style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
-                  ),
-                  const SizedBox(height: Gap.xxs),
-                  Text(
-                    '· 彩色标签两种模式下都保留颜色。',
-                    style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
-                  ),
-                  const SizedBox(height: Gap.xxs),
-                  Text(
-                    '· 主题偏好记在本机。',
-                    style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
@@ -159,7 +117,7 @@ class _SplashTaglineCardState extends State<_SplashTaglineCard> {
             ),
             Text(
               '留空 = 用默认文案「${SplashSettings.defaultTagline}」',
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: 12),
             ),
           ],
         ),

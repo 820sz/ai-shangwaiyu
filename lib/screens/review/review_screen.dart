@@ -11,6 +11,7 @@ import '../../providers/vocab_provider.dart';
 import '../../services/database.dart';
 import '../../services/fsrs.dart';
 import '../../services/learner_model_store.dart';
+import '../../services/output_bank.dart' show WordBankEntry;
 import '../../services/review_queue.dart';
 import '../../services/tts_service.dart';
 import '../../services/tutor_engine.dart' show TutorEngine;
@@ -18,6 +19,7 @@ import '../../utils/review_deck.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/graphics/graphics.dart';
 import '../../widgets/v4/v4_kit.dart';
+import '../output/word_bank_drill_screen.dart';
 
 /// 复习题型(v2.1 扩展):
 /// - [recognize] 认词:看词回想释义(原来的卡片方式)
@@ -49,7 +51,26 @@ enum ReviewCardMode {
 /// 4. 分类增加日期筛选(今天/近3天/近一周/近一月),卡片显示保存时间
 /// 5. 复习进度持久化(Hive):退出再进可「继续上次」
 class ReviewScreen extends StatefulWidget {
-  const ReviewScreen({super.key});
+  /// v2.31(用户 12/10 第 4 条):从词汇本某本书/某一页直接进复习时,
+  /// 只练这一组词;`scopeTitle` 显示在页头("《Character》p0-3")。
+  /// 为空 = 原有入口(今日复习 / 自由复习),行为完全不变。
+  final List<int>? initialIds;
+  final String? scopeTitle;
+
+  /// 仅测试/渲染注入:绕开 Provider 与 DB。
+  /// 原因:`testWidgets` 是 fake-async,provider 在 build 期懒创建时
+  /// `loadVocabularies` 的 notify 会触发框架断言("notify during build");
+  /// 生产环境这两个参数永远是 null。
+  final List<Vocabulary>? previewVocab;
+  final List<Vocabulary>? previewRecentHard;
+
+  const ReviewScreen({
+    super.key,
+    this.initialIds,
+    this.scopeTitle,
+    this.previewVocab,
+    this.previewRecentHard,
+  });
 
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
@@ -57,6 +78,9 @@ class ReviewScreen extends StatefulWidget {
 
 class _ReviewScreenState extends State<ReviewScreen> {
   static const _progressKey = 'review_progress';
+
+  /// v2.31:词汇本传进来的"只练这一组"范围(null = 不限制)
+  List<int>? _scopeIds;
 
   /// 掌握度筛选:-1=全部
   int _filterLevel = -1;
@@ -96,6 +120,16 @@ class _ReviewScreenState extends State<ReviewScreen> {
   /// 本次会话的评分统计(评分值 → 次数)
   final Map<int, int> _ratingCounts = {};
 
+  /// v2.31(用户 12/10 第 2 条):本轮选了「模糊 / 不认识」的词 ——
+  /// 完成后可以"只练这些",这是"事后强化入口"的第一层(会话内,0 迁移)。
+  final Map<int, Vocabulary> _hardThisRound = <int, Vocabulary>{};
+  final Map<int, Vocabulary> _weakThisRound = <int, Vocabulary>{};
+
+  /// 最近一次评分是「模糊」的词(来自 `word_review.last_rating == 2`)。
+  /// 第二层(跨会话):不建 review_logs 表也能把"上次模糊"找回来重练;
+  /// 真历史(每次评分一行)排 v2.32 迁移。
+  List<Vocabulary> _recentHard = const [];
+
   /// 复习题型(v2.1 扩展):认词 / 拼写 / 听写
   ReviewCardMode _cardMode = ReviewCardMode.recognize;
 
@@ -106,8 +140,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
   @override
   void initState() {
     super.initState();
+    _scopeIds = widget.initialIds;
+    // 带范围进来 = 自由复习模式(不排 FSRS 队列,只刷这一组)
+    if (_scopeIds != null) _fsrsMode = false;
+    if (widget.previewVocab != null) {
+      // 测试/渲染注入:不读 Provider/DB,直接把卡组建出来
+      _loading = false;
+      _recentHard = widget.previewRecentHard ?? const <Vocabulary>[];
+      _buildDeck();
+      return;
+    }
     _load();
-    _loadQueue();
+    if (_scopeIds == null) _loadQueue();
   }
 
   @override
@@ -139,6 +183,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
         // 配额来自「学习偏好」页(v2.1):默认 20,复习吃满预算时自动降到 0
         maxNewWords: model.maxNewWords?.value ?? 20,
       );
+      // v2.31:「最近一次评为模糊」的词(0 迁移;真历史等 v2.32 review_logs)。
+      final Set<int> hardIds = <int>{};
+      for (final Map<String, Object?> row in rows) {
+        final int? vid = (row['vocab_id'] as num?)?.toInt();
+        final int? last = (row['last_rating'] as num?)?.toInt();
+        if (vid != null && last == FsrsRating.hard.value) hardIds.add(vid);
+      }
+      final List<Vocabulary> recentHard = <Vocabulary>[
+        for (final Vocabulary v in vocab)
+          if (v.id != null && hardIds.contains(v.id)) v,
+      ];
       if (!mounted) return;
       setState(() {
         _plan = plan;
@@ -146,6 +201,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
         _qIndex = 0;
         _qFlipped = false;
         _queueLoading = false;
+        _recentHard = recentHard;
+        // 新一批 = 新会话:本轮评分与"再练"清单一起清空
+        _ratingCounts.clear();
+        _hardThisRound.clear();
+        _weakThisRound.clear();
       });
     } catch (e) {
       if (!mounted) return;
@@ -183,6 +243,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
     setState(() {
       _ratingCounts[rating.value] = (_ratingCounts[rating.value] ?? 0) + 1;
+      // v2.31:记下本轮"模糊 / 不认识"的词(id 为空的老数据跳过)
+      if (id != null) {
+        if (rating == FsrsRating.hard) _hardThisRound[id] = item.vocab;
+        if (rating == FsrsRating.again) _weakThisRound[id] = item.vocab;
+      }
       // 本地也更新卡片,便于同一会话里回看/重复评分
       _queue[_qIndex] = ReviewQueueItem(
         vocab: item.vocab,
@@ -314,12 +379,21 @@ class _ReviewScreenState extends State<ReviewScreen> {
     bool keepResumable = false,
     bool save = true,
   }) {
-    final all = context.read<VocabProvider>().vocabularies;
-    final items = filterReviewItems(
+    final all = widget.previewVocab ?? context.read<VocabProvider>().vocabularies;
+    var items = filterReviewItems(
       all,
       level: _filterLevel,
       days: _filterDays,
     );
+    // v2.31:词汇本"这一本书/这一页"的复习范围。
+    // preview 注入的假词没有 id(不落库),范围由注入列表本身表达,跳过 id 过滤。
+    final List<int>? scope = widget.previewVocab != null ? null : _scopeIds;
+    if (scope != null) {
+      items = items
+          .where((Vocabulary v) => v.id != null && scope.contains(v.id))
+          .toList(growable: false);
+    }
+    items = List<Vocabulary>.of(items);
     List<Vocabulary> deck;
     int index = 0;
     int mastered = 0, learning = 0, fresh = 0;
@@ -355,7 +429,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         ..addAll(restoredMarks);
       if (!keepResumable) _resumable = null;
     });
-    if (save) _saveProgress();
+    if (save && widget.previewVocab == null) _saveProgress();
   }
 
   /// 标记掌握度(v1.8.0 按用户反馈重做):
@@ -455,10 +529,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
             // v4(2026-11-03):复习页换成内页果冻头;"打乱/重算"收成玻璃圆键。
             V4DetailHeader(
               domain: GraphicDomain.exam,
-              title: _fsrsMode ? '今日复习' : '自由复习',
+              title: _fsrsMode
+                  ? '今日复习'
+                  : (widget.scopeTitle ?? '自由复习'),
               subtitle: _fsrsMode
                   ? '按记忆强度排的到期队列,先过该忘的'
-                  : '按书籍/类型自由刷词,不计入记忆曲线',
+                  : (_scopeIds != null
+                      ? '只复习这一组 · ${_deck.length} 个词'
+                      : '按书籍/类型自由刷词,不计入记忆曲线'),
               actions: <Widget>[
                 if (!_fsrsMode && _deck.isNotEmpty && !_finished)
                   V4IconAction(
@@ -500,25 +578,84 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final muted = theme.colorScheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('今日复习')),
-              ButtonSegment(value: false, label: Text('自由复习')),
-            ],
-            selected: {_fsrsMode},
-            onSelectionChanged: (s) {
-              setState(() => _fsrsMode = s.first);
-              if (s.first) _loadQueue();
-            },
-            showSelectedIcon: false,
-          ),
-          const Spacer(),
-          if (_fsrsMode && _plan != null)
-            Text(
-              '预计 ${_plan!.estimatedMinutes} 分钟',
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          // v2.31:带范围进来(词汇本某本书/某一页)时不显示模式切换,
+          // 改成一条"范围 + 退出范围",避免用户以为这是全库复习。
+          if (_scopeIds != null)
+            Row(
+              children: <Widget>[
+                const Icon(Icons.filter_alt_outlined, size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    // 页头已经显示 scopeTitle,这里只写"范围"两个字,避免重复
+                    '只复习这一组',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _scopeIds = null;
+                      _fsrsMode = true;
+                    });
+                    _loadQueue();
+                  },
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    // 用主题字样式(带 fontFamily/fallback),不要裸 TextStyle ——
+                    // 测试环境里裸样式会落到 Ahem,渲染成方块
+                    textStyle: theme.textTheme.labelSmall?.copyWith(fontSize: 12),
+                  ),
+                  child: const Text('退出范围'),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('今日复习')),
+                    ButtonSegment(value: false, label: Text('自由复习')),
+                  ],
+                  selected: {_fsrsMode},
+                  onSelectionChanged: (s) {
+                    setState(() => _fsrsMode = s.first);
+                    if (s.first) _loadQueue();
+                  },
+                  showSelectedIcon: false,
+                ),
+                const Spacer(),
+                if (_fsrsMode && _plan != null)
+                  Text(
+                    '预计 ${_plan!.estimatedMinutes} 分钟',
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+              ],
+            ),
+          // v2.31(用户 12/10 第 2 条):"模糊/记不清"事后想单独强化 ——
+          // 跨会话入口:最近一次评为模糊的词(0 迁移,只认最后一次)。
+          if (_recentHard.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _openDrill(_recentHard, '最近模糊的词'),
+                icon: const Icon(Icons.bolt, size: 16),
+                label: Text('最近模糊 ${_recentHard.length} 词 · 去强化'),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: theme.textTheme.labelSmall?.copyWith(fontSize: 12),
+                ),
+              ),
             ),
         ],
       ),
@@ -571,87 +708,43 @@ class _ReviewScreenState extends State<ReviewScreen> {
         _cardMode == ReviewCardMode.spell || _cardMode == ReviewCardMode.dictate;
     return Column(
       children: [
+        // ── 进度:压成一行(序号 + 细条 + 剩余时间)──
+        // v2.31(用户 12/10 第 1 条"又烂又满"):旧版 = 大字序号 + 8px 粗条 +
+        // 题型 chips 一整行,三块吃掉卡片约 1/5 高度;现在只留这一行。
         Padding(
           padding: const EdgeInsets.fromLTRB(Gap.md, Gap.xs, Gap.md, 0),
-          child: Column(
+          child: Row(
             children: [
-              // ── 进度:复习时最想知道"还剩几个/多久" ──
-              // 大字号当前序号 + 粗进度条 + 剩余时间,一眼可读
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('${_qIndex + 1}',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        height: 1.0,
-                      )),
-                  Text(' / $total',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(color: muted, height: 1.2)),
-                  const Spacer(),
-                  // 系统字号 2× 时这行会变长 —— 让它可省略,别撑破 Row
-                  Flexible(
-                    child: Text('还剩约 ${_remainingMinutes(plan)} 分钟',
-                        textAlign: TextAlign.right,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            theme.textTheme.bodySmall?.copyWith(color: muted)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Gap.xs),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 8,
-                  backgroundColor: skin.surfaceAlt,
-                  color: skin.accent,
+              Text(
+                '${_qIndex + 1}/$total',
+                style: AppFont.metaStyle.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(height: Gap.sm),
-              Row(
-                children: [
-                  // 题型切换:同一批词换一种问法(拼写/听写检验"能产出")
-                  for (final m in ReviewCardMode.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: Gap.xxs),
-                      child: ChoiceChip(
-                        label: Text(m.label, style: const TextStyle(fontSize: 11)),
-                        selected: _cardMode == m,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(() {
-                          _cardMode = m;
-                          _spellCtrl.clear();
-                          _spellAnswer = null;
-                          _qFlipped = false;
-                        }),
-                      ),
-                    ),
-                  const Spacer(),
-                  if (item.isNew)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: Gap.xs, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: skin.accent.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text('新词',
-                          style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: skin.accent)),
-                    ),
-                ],
+              const SizedBox(width: Gap.xs),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 3,
+                    backgroundColor: skin.surfaceAlt,
+                    color: skin.accent,
+                  ),
+                ),
+              ),
+              const SizedBox(width: Gap.xs),
+              Text(
+                '约 ${_remainingMinutes(plan)} 分钟',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             ],
           ),
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, Gap.xs),
+            padding: const EdgeInsets.fromLTRB(Gap.md, Gap.xs, Gap.md, Gap.xs),
             child: Container(
               decoration: BoxDecoration(
                 color: skin.surface,
@@ -659,32 +752,63 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 border: Border.all(color: skin.hairline),
                 boxShadow: skin.shadow,
               ),
-              child: SizedBox(
-                width: double.infinity,
-                // 大卡片:内容在卡内**垂直居中**(短内容不再贴在顶部),
-                // 内容超高时照旧可滚
-                child: LayoutBuilder(
-                  builder: (ctx, box) => SingleChildScrollView(
-                    padding: const EdgeInsets.all(Gap.lg),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: (box.maxHeight - Gap.lg * 2)
-                            .clamp(0.0, double.infinity),
-                      ),
-                      child: Center(
-                        child: isTyping
-                            ? _buildTypingCard(theme, v)
-                            : GestureDetector(
-                                onTap: () =>
-                                    setState(() => _qFlipped = !_qFlipped),
-                                child: _qFlipped
-                                    ? _cardBack(theme, v, null)
-                                    : _cardFront(theme, v),
-                              ),
+              child: Column(
+                children: [
+                  // 题型切换收进卡内(v2.31):三个小图标,不再占一整行文字 chip
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.sm, 6, Gap.sm, 0),
+                    child: Row(
+                      children: [
+                        for (final ReviewCardMode m in ReviewCardMode.values)
+                          _modeIcon(theme, m),
+                        const Spacer(),
+                        if (item.isNew)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: Gap.xs, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: skin.accent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text('新词',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: skin.accent)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: SizedBox(
+                      width: double.infinity,
+                      // 卡片:内容在卡内垂直居中,内容超高时照旧可滚
+                      child: LayoutBuilder(
+                        builder: (ctx, box) => SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(
+                              Gap.md, Gap.xs, Gap.md, Gap.md),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: (box.maxHeight - Gap.md * 2)
+                                  .clamp(0.0, double.infinity),
+                            ),
+                            child: Center(
+                              child: isTyping
+                                  ? _buildTypingCard(theme, v)
+                                  : GestureDetector(
+                                      onTap: () => setState(
+                                          () => _qFlipped = !_qFlipped),
+                                      child: _qFlipped
+                                          ? _cardBack(theme, v, null)
+                                          : _cardFront(theme, v),
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -706,24 +830,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ),
           )
         else if (!isTyping && !_qFlipped)
+          // v2.31:未翻面只留「显示答案」一个动作(旧版上面还有一行
+          // "先自己回忆,再看答案"—— 按钮本身已经把这件事说完了)
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.md),
-            child: Column(
-              children: [
-                Text('先自己回忆,再看答案',
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-                const SizedBox(height: Gap.xs),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => setState(() => _qFlipped = true),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: Gap.md),
-                    ),
-                    child: const Text('显示答案', style: TextStyle(fontSize: 16)),
-                  ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => setState(() => _qFlipped = true),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.md),
                 ),
-              ],
+                child: const Text('显示答案', style: TextStyle(fontSize: 16)),
+              ),
             ),
           )
         else
@@ -731,19 +850,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
             padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.md),
             child: Column(
               children: [
-                Text(
-                  _spellAnswer == null
-                      ? '刚才想起来的难度?'
-                      : (_spellCorrect == true ? '拼对了 —— 给自己定个档' : '拼错了 —— 建议选「不认识」'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: _spellAnswer == null
-                        ? muted
-                        : (_spellCorrect == true
-                            ? AppTheme.successColor(context)
-                            : AppTheme.dangerColor(context)),
+                // 拼写模式才保留一行对错反馈(普通认词不需要"难度?"提示)
+                if (isTyping) ...[
+                  Text(
+                    _spellCorrect == true ? '拼对了' : '拼错了 —— 建议选「不认识」',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: _spellCorrect == true
+                          ? AppTheme.successColor(context)
+                          : AppTheme.dangerColor(context),
+                    ),
                   ),
-                ),
-                const SizedBox(height: Gap.xs),
+                  const SizedBox(height: Gap.xxs),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -785,6 +903,43 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  /// 卡内题型切换的小图标(v2.31 去 chrome:原来是一整行文字 chip)
+  Widget _modeIcon(ThemeData theme, ReviewCardMode mode) {
+    final bool selected = _cardMode == mode;
+    final Color c = selected
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+    final IconData icon = switch (mode) {
+      ReviewCardMode.recognize => Icons.style_outlined,
+      ReviewCardMode.spell => Icons.keyboard_outlined,
+      ReviewCardMode.dictate => Icons.headphones_outlined,
+    };
+    return Tooltip(
+      message: '题型:${mode.label}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() {
+          _cardMode = mode;
+          _spellCtrl.clear();
+          _spellAnswer = null;
+          _qFlipped = false;
+        }),
+        child: Container(
+          width: 30,
+          height: 30,
+          margin: const EdgeInsets.only(right: 2),
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Icon(icon, size: 17, color: c),
+        ),
+      ),
     );
   }
 
@@ -895,7 +1050,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       style: FilledButton.styleFrom(
         foregroundColor: color,
         backgroundColor: color.withAlpha(emphasized ? 30 : 16),
-        minimumSize: const Size(0, 52),
+        minimumSize: const Size(0, 46),
         padding: const EdgeInsets.symmetric(vertical: Gap.sm, horizontal: Gap.xxs),
         shape: RoundedRectangleBorder(borderRadius: Radii.controlRadius),
       ),
@@ -940,6 +1095,29 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 Text('$again 个"不认识"已经回到队列(更早再见),并记进错误档案。',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+              ],
+              // v2.31(用户 12/10 第 2 条):模糊/记不清没有事后记录与单独强化。
+              // 这里直接"只练本轮没记住的词"(会话内,0 迁移)。
+              if (_hardThisRound.isNotEmpty ||
+                  _weakThisRound.isNotEmpty) ...[
+                const SizedBox(height: Gap.sm),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _openDrill(
+                      _hardThisRound.isNotEmpty
+                          ? _hardThisRound.values.toList(growable: false)
+                          : _weakThisRound.values.toList(growable: false),
+                      _hardThisRound.isNotEmpty ? '本轮模糊词' : '本轮没记住的词',
+                    ),
+                    icon: const Icon(Icons.fitness_center, size: 18),
+                    label: Text(
+                      _hardThisRound.isNotEmpty
+                          ? '再练这 ${_hardThisRound.length} 个模糊词 →'
+                          : '再练这 ${_weakThisRound.length} 个不认识的词 →',
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -1003,6 +1181,24 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
     if (peak > 30) return '峰值 $peak 个/天 —— 节奏正常,新词按配额加就行。';
     return '峰值 $peak 个/天 —— 很轻松。';
+  }
+
+  /// v2.31:把一批词转成"强化拼写"练习(WordBankDrillScreen,现成页面、零新组件)。
+  /// 数据来源都是 Vocabulary,不额外查库;空列表直接不跳(避免进空白页)。
+  void _openDrill(List<Vocabulary> words, String title) {
+    if (words.isEmpty) return;
+    final List<WordBankEntry> entries = <WordBankEntry>[
+      for (final Vocabulary v in words)
+        WordBankEntry(v.word, v.translation ?? '', v.partOfSpeech ?? ''),
+    ];
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WordBankDrillScreen(
+          words: entries,
+          sourceTitle: title,
+        ),
+      ),
+    );
   }
 
   /// 自由复习(原有逻辑):筛选 + 整库浏览
@@ -1164,46 +1360,48 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  /// 进度条(v2.5,U3:进度要做成"一眼可读")
-  /// 大字号当前张数 + 粗进度条 + 三个状态计数分行,不再挤在一行小字里
+  /// 进度条(v2.5 → v2.31 去 chrome)。
+  /// 旧版:大字张数 + 8px 粗条 + 右侧三状态长文案(两行块)。
+  /// 新版:一行 = `3/20` + 3px 细条 + 三状态计数,和今日队列同一种"轻"。
   Widget _buildProgressBar(ThemeData theme) {
-    final total = _deck.length;
-    final current = _finished ? total : _index + 1;
+    final int total = _deck.length;
+    final int current = _finished ? total : _index + 1;
+    final Color muted = theme.colorScheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.md, Gap.xs, Gap.md, Gap.xs),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                _finished ? '本轮完成' : '$current',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  height: 1.0,
+      child: Row(
+        children: <Widget>[
+          Text(
+            _finished ? '完成' : '$current/$total',
+            style: AppFont.metaStyle.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(width: Gap.xs),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: total == 0 ? 0 : current / total,
+                minHeight: 3,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  theme.colorScheme.primary,
                 ),
               ),
-              if (!_finished)
-                Text(' / $total 张',
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(height: 1.2)),
-              const Spacer(),
-              Text(
-                '认识 $_countMastered · 模糊 $_countLearning · 新词 $_countNew',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ],
+            ),
           ),
-          const SizedBox(height: Gap.xs),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Gap.xxs),
-            child: LinearProgressIndicator(
-              value: total == 0 ? 0 : current / total,
-              minHeight: 8,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                theme.colorScheme.primary,
+          const SizedBox(width: Gap.xs),
+          Flexible(
+            child: Text(
+              '认识 $_countMastered · 模糊 $_countLearning · 新词 $_countNew',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: AppFont.metaStyle.copyWith(
+                fontSize: 11,
+                color: muted,
               ),
             ),
           ),
@@ -1311,11 +1509,23 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 ),
                 child: SizedBox(
                   width: double.infinity,
-                  child: Padding(
-                    padding: const EdgeInsets.all(Gap.lg),
-                    child: _flipped
-                        ? _cardBack(theme, v, markedLevel)
-                        : _cardFront(theme, v),
+                  // v2.31:内容可滚 —— 800×600 小窗/横屏时旧版会 overflow 44px;
+                  // 短内容仍然居中(和今日队列卡片同一套结构)。
+                  child: LayoutBuilder(
+                    builder: (ctx, box) => SingleChildScrollView(
+                      padding: const EdgeInsets.all(Gap.lg),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: (box.maxHeight - Gap.lg * 2)
+                              .clamp(0.0, double.infinity),
+                        ),
+                        child: Center(
+                          child: _flipped
+                              ? _cardBack(theme, v, markedLevel)
+                              : _cardFront(theme, v),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1453,7 +1663,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Widget _cardFront(ThemeData theme, Vocabulary v) {
     return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      // 父层(卡区)已提供滚动;这里只排内容、不抢高度(v2.31 修小窗 overflow)
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           '看词想义',
@@ -1489,7 +1700,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             color: theme.colorScheme.primary,
           ),
         ),
-        const Spacer(),
+        const SizedBox(height: 16),
         Text(
           [
             if ((v.sourceBook ?? '').trim().isNotEmpty) '《${v.sourceBook!.trim()}》',
@@ -1540,48 +1751,47 @@ class _ReviewScreenState extends State<ReviewScreen> {
         const SizedBox(height: 10),
         Divider(height: 1, color: theme.colorScheme.outlineVariant),
         const SizedBox(height: 10),
-        Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  v.translation ?? '',
-                  style: (theme.textTheme.titleMedium ?? const TextStyle())
-                      .copyWith(height: 1.4),
-                ),
-                if (v.originalSentence != null &&
-                    v.originalSentence!.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    v.originalSentence!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontStyle: FontStyle.italic,
-                      color: theme.colorScheme.onSurface,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-                if (v.grammarNote != null && v.grammarNote!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    v.grammarNote!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Text(
-                  '保存于 ${v.createdLabel}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+        // 父层(自由复习卡区/今日队列卡区)已提供滚动,这里不再套
+        // Expanded + SingleChildScrollView —— 那会在"无限高约束"下抛
+        // "RenderFlex children have non-zero flex but height unbounded"。
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              v.translation ?? '',
+              style: (theme.textTheme.titleMedium ?? const TextStyle())
+                  .copyWith(height: 1.4),
             ),
-          ),
+            if (v.originalSentence != null &&
+                v.originalSentence!.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                v.originalSentence!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontStyle: FontStyle.italic,
+                  color: theme.colorScheme.onSurface,
+                  height: 1.5,
+                ),
+              ),
+            ],
+            if (v.grammarNote != null && v.grammarNote!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                v.grammarNote!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              '保存于 ${v.createdLabel}',
+              style: TextStyle(
+                fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ],
     );
