@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../config/design_tokens.dart';
 import '../config/v4_theme.dart';
+import '../services/learner_context.dart';
 import '../services/material_source.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1172,11 +1173,11 @@ class MaterialLevel {
   static String label(String cefr, {String kind = 'article'}) =>
       'Lv${of(cefr, kind: kind)}';
 
-  /// 个人匹配文案(与 MaterialBand 的档位口径一致,但更口语)
+  /// 个人匹配文案(与 LearnerContext 的 i+1 阈值同源,但用更口语的说法)
   static String matchHint(double knownTokenRatio) {
-    if (knownTokenRatio >= 0.98) return '刚好适合你';
-    if (knownTokenRatio >= 0.95) return '有点挑战';
-    if (knownTokenRatio >= 0.90) return '需要带读';
+    if (knownTokenRatio >= LearnerContext.comfortableMax) return '刚好适合你';
+    if (knownTokenRatio >= LearnerContext.comfortableMin) return '有点挑战';
+    if (knownTokenRatio >= LearnerContext.tooHardTokenRatio) return '需要带读';
     if (knownTokenRatio > 0) return '先攒点基础';
     return '';
   }

@@ -28,3 +28,13 @@
 - `bash tool/lockrun.sh analyze --no-pub lib` → 0 error / 0 warning（剩余 info 为存量）。
 - 定向测试 34 passed（见上）。
 - 未跑全量（按效率要求）。
+
+
+## 补充 · tidy-code 二次清理（2026-12-12 Lead 复核后并入）
+
+同一 agent 恢复后又清了一批**确认无引用**的旧页面与死链路（净删约 1450 行）：
+
+- 删 `lib/screens/input/ai_material_search.dart`、`lib/screens/input/learner_profile_screen.dart`、`lib/screens/input/material_recommendation_detail_screen.dart`；
+- 连带清掉 `material_center_screen.dart` / `material_discover_screen.dart` / `feed_parser.dart` / `html_text.dart` / `learner_profile_store.dart` / `material_discovery.dart` / `material_library.dart` / `material_prefs.dart` / `material_recommend_service.dart` / `tutor_engine.dart` / `material_cover.dart` 中的死引用；
+- `git diff --stat`：15 files changed，+580 / -2028。
+- 复核：全库 grep 三个被删文件名 0 引用；`analyze --no-pub lib` 0 error/0 warning；定向测试 9 个文件 **182 passed**（material_discovery/material_library/material_prefs/material_cover/material_result_list/tutor_engine 等）。

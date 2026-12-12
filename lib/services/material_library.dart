@@ -523,7 +523,8 @@ class MaterialLibrary {
   }
 
   /// 回译句/摘要段的原始选取逻辑等不在本文件;这里只放"排序/去重"这类纯函数。
-  static List<ShelfItem> rankForToday(List<ShelfItem> items) {    final score = <ShelfItem, int>{};
+  static List<ShelfItem> rankForToday(List<ShelfItem> items) {
+    final score = <ShelfItem, int>{};
     for (final it in items) {
       var s = 0;
       if (it.finished) {
@@ -533,11 +534,12 @@ class MaterialLibrary {
       }
       if (it.coverage != null) {
         final c = it.coverage!;
-        if (c >= 0.95 && c < 0.98) {
+        // 区间判断全部走 LearnerContext 的 i+1 阈值(与难度标签/推荐同源)
+        if (LearnerContext.isComfortable(c)) {
           s += 50; // 舒适精读区
-        } else if (c >= 0.98) {
+        } else if (c >= LearnerContext.comfortableMax) {
           s += 20; // 偏易:能读但收益低
-        } else if (c >= 0.90) {
+        } else if (c >= LearnerContext.tooHardTokenRatio) {
           s += 10; // 挑战区
         } else {
           s -= 30; // 过载

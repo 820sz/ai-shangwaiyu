@@ -31,7 +31,7 @@ import 'material_reader_screen.dart';
 /// 3. AI 出检索计划 → 4. 公开源 + DeepSeek 官方搜索一起找 →
 /// 5. **抓回正文本地算真实难度** → 6. 每张卡告诉你"为什么推荐它"。
 ///
-/// 与旧"AI 推荐"的区别(旧链路在 `ai_material_search.dart`):
+/// 与旧"AI 推荐"的区别(旧链路已删除,tidy 2026-12):
 /// - 旧链路让模型**编**推荐清单,难度靠模型嘴上说;这里每条结果都有真实 URL,
 ///   难度是本地用词频算出来的覆盖率;
 /// - 支持 DeepSeek 官方 `/v1/tools/search` + `/v1/tools/fetch`(用户已配 DS

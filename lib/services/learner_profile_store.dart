@@ -33,19 +33,22 @@ class LearnerProfileStore {
   }) {
     if (vocab.isEmpty) return base;
 
-    // 水平:按收录词量粗估(词汇量是最直接的证据)
+    // 水平:按收录词量粗估(词汇量是最直接的证据)。
+    // 档位文案取 [LearnerProfile.levelOptions] 前 5 项(与画像页同一份文案),
+    // 阈值只在这里;文案只在模型里,不抄第二份。
     final count = vocab.length;
+    final options = LearnerProfile.levelOptions;
     final String level;
     if (count < 50) {
-      level = '入门（A1-A2）';
+      level = options[0];
     } else if (count < 150) {
-      level = '初级（A2-B1）';
+      level = options[1];
     } else if (count < 400) {
-      level = '中级（B1-B2）';
+      level = options[2];
     } else if (count < 800) {
-      level = '中高级（B2-C1）';
+      level = options[3];
     } else {
-      level = '高级（C1-C2）';
+      level = options[4];
     }
 
     // 兴趣:从来源书籍/分类关键词猜题材

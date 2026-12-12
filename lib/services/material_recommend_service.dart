@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/material_recommendation.dart';
 import '../models/vocabulary.dart';
+import 'doubao_api.dart';
 import 'translation_policy.dart';
 
 /// 「其他输入材料」的 AI 推荐逻辑(v1.8.0)。
@@ -142,7 +143,7 @@ ${TranslationPolicy.discipline}''';
     String profileSnapshot = '',
     DateTime? now,
   }) {
-    final jsonStr = _extractJson(content);
+    final jsonStr = DoubaoApiService.extractJsonBlock(content);
     if (jsonStr.isEmpty) return const [];
     try {
       final parsed = jsonDecode(jsonStr);
@@ -172,22 +173,6 @@ ${TranslationPolicy.discipline}''';
     } catch (_) {
       return const [];
     }
-  }
-
-  /// 取 JSON 主体(与 DoubaoApiService.extractJsonBlock 同规则,
-  /// 这里独立实现以便服务层单测不依赖 API 类)
-  static String _extractJson(String text) {
-    final t = text.trim();
-    if (t.isEmpty) return '';
-    final fence = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(t);
-    if (fence != null) {
-      final inner = (fence.group(1) ?? '').trim();
-      if (inner.startsWith('{') || inner.startsWith('[')) return inner;
-    }
-    final start = t.indexOf('{');
-    final end = t.lastIndexOf('}');
-    if (start >= 0 && end > start) return t.substring(start, end + 1);
-    return '';
   }
 
   // ═══════════════ 题材黑名单(v2.0) ═══════════════

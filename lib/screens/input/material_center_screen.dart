@@ -130,7 +130,9 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
         adviceLine: coverage == null
             ? ''
             : '${s.cefr.isNotEmpty ? s.cefr : "CEFR"} · ${MaterialLevel.matchHint(coverage)}',
-        adviceWarning: coverage != null && coverage < 0.90,
+        // 「过载」= 落在 i+100 档(阈值见 MaterialBand,与难度提示同一口径)
+        adviceWarning: coverage != null &&
+            MaterialBand.of(coverage) == MaterialBand.i100,
         reason: reasonFor(coverage: coverage),
         coverUrl: MaterialSourceService.coverFor(
           storedCoverUrl: s.coverUrl,

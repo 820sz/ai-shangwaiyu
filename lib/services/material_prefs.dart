@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../config/constants.dart';
+import 'learner_context.dart';
 import 'material_source.dart';
 
 /// **内容层面**的类型(v2.10,用户 10/4 第 2(4) 条)。
@@ -44,11 +45,15 @@ class MaterialContentType {
 /// 边界归属:**0.98 归 i+1、0.90 归 i+10**(区间左闭右开,三档不重不漏)。
 /// 这三种档在界面上就是四个 chip,选中后会:①把材料库/今日推荐里**符合档位的
 /// 排前面并标注**;②把这个难度作为约束交给 AI 去找材料。用户如果对
-/// "i+1/i+10/i+100"的定义有别的理解,改这里的区间即可 —— 阈值只写在这一处。
+/// "i+1/i+10/i+100"的定义有别的理解,**改 `learner_context.dart` 的阈值**即可
+/// —— 数字只在那一处定义,本枚举只引用它(不再抄一份字面量)。
 enum MaterialBand {
-  i1('i+1', '舒适区（每 100 词 ≤2 个生词）：几乎无阻力，适合长期积累', 0.98, 1.0001),
-  i10('i+10', '挑战区（每 100 词 2~10 个生词）：够一够，进步最快', 0.90, 0.98),
-  i100('i+100', '快反馈区（每 100 词 >10 个生词）：费劲但爽，短期冲量形成正反馈', 0.0, 0.90),
+  i1('i+1', '舒适区（每 100 词 ≤2 个生词）：几乎无阻力，适合长期积累',
+      LearnerContext.comfortableMax, 1.0001),
+  i10('i+10', '挑战区（每 100 词 2~10 个生词）：够一够，进步最快',
+      LearnerContext.tooHardTokenRatio, LearnerContext.comfortableMax),
+  i100('i+100', '快反馈区（每 100 词 >10 个生词）：费劲但爽，短期冲量形成正反馈',
+      0.0, LearnerContext.tooHardTokenRatio),
   any('不限', '不限制难度（仍会显示每篇的覆盖率）', 0.0, 1.0001);
 
   const MaterialBand(this.label, this.description, this.min, this.max);
@@ -73,9 +78,10 @@ enum MaterialBand {
 
   /// 一份材料**实际**属于哪一档(用于"这条对你正合适/偏易/偏难"的标注)。
   /// 注意 **0.98 归 i+1**(≥98% 就是"几乎全认识",与 [contains] 的区间一致)。
+  /// 阈值直接读枚举自己的下界,不在这里写第二份字面量。
   static MaterialBand of(double knownTokenRatio) {
-    if (knownTokenRatio >= 0.98) return MaterialBand.i1;
-    if (knownTokenRatio >= 0.90) return MaterialBand.i10;
+    if (knownTokenRatio >= MaterialBand.i1.min) return MaterialBand.i1;
+    if (knownTokenRatio >= MaterialBand.i10.min) return MaterialBand.i10;
     return MaterialBand.i100;
   }
 

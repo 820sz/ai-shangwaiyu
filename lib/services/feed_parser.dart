@@ -10,7 +10,8 @@
 /// - 供**个人学习**使用,不二次分发、不商用。
 ///
 /// ## 为什么是正则 + 状态机,而不是 XML 库
-/// 项目零额外依赖(见 `material_recommend_service.dart` 的自写 `_extractJson`),
+/// 项目零额外依赖(JSON 抠取也只用一个自写纯函数
+/// `DoubaoApiService.extractJsonBlock`),
 /// 而订阅源的 XML 结构极其规整:`<item>`/`<entry>` 平铺、字段名固定。
 /// 引入 XML 解析器换不来多少可靠性,却要付依赖与包体的代价。
 ///

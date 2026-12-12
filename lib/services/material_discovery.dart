@@ -956,19 +956,6 @@ List<Map<String, Object?>> normalizeSeenCandidates(
   return out;
 }
 
-/// 丢掉没有 url 的候选(纯函数,可单测)。
-///
-/// 整个流水线的铁律:没有 url 就不是"可验证的真实材料",不能进卡片。
-/// 补救轮同样适用 —— 即使未来模型能直接返回资源候选,也先过这道闸。
-List<DiscoveredCandidate> dropCandidatesWithoutUrl(
-  Iterable<DiscoveredCandidate> candidates,
-) {
-  return <DiscoveredCandidate>[
-    for (final c in candidates)
-      if (dedupeKeyOf(c.url).isNotEmpty) c,
-  ];
-}
-
 /// 构建"换检索词"提示词(纯函数,可单测)。
 ///
 /// 纪律写死在三处:①只输出 JSON;②只准给检索词,不准编资源/链接;

@@ -12,6 +12,7 @@
 library;
 
 import '../models/learner_model.dart';
+import 'learner_context.dart';
 
 /// 诊断结论的严重度(决定 UI 配色与排序)
 enum FindingSeverity {
@@ -235,9 +236,8 @@ class TutorEngine {
   static const int reviewWarnThreshold = 50;
   static const int reviewActionThreshold = 200;
 
-  /// 覆盖率阈值(与 PLAN-2.0 §3.2 的 i+1 规则一致,这里只用两端)
-  static const double tooHardCoverage = 0.90;
-  static const double tooEasyCoverage = 0.99;
+  // 覆盖率阈值不在这里定义:偏难/偏易两端直接用 [LearnerContext] 的 i+1 阈值
+  // (与材料库、难度标签、推荐同一份数字)。
 
   /// 主入口:把快照变成按优先级排好的结论列表
   static List<TutorFinding> diagnose(LearnerSnapshot s) {
@@ -310,7 +310,7 @@ class TutorEngine {
     final hardest = _hardestRecent(s);
     if (hardest != null &&
         hardest.coverage != null &&
-        hardest.coverage! < tooHardCoverage) {
+        hardest.coverage! < LearnerContext.tooHardTokenRatio) {
       out.add(TutorFinding(
         id: 'material_too_hard',
         severity: FindingSeverity.warn,
@@ -328,7 +328,7 @@ class TutorEngine {
     final easiest = _easiestRecent(s);
     if (easiest != null &&
         easiest.coverage != null &&
-        easiest.coverage! >= tooEasyCoverage) {
+        easiest.coverage! >= LearnerContext.tooEasyTokenRatio) {
       out.add(TutorFinding(
         id: 'material_too_easy',
         severity: FindingSeverity.info,
