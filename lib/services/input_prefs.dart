@@ -380,8 +380,11 @@ Future<BandSignals> loadBandSignals({
   }
 
   try {
-    final accuracy =
-        await DatabaseService.getQuizAccuracy(days: days <= 0 ? 30 : days);
+    final accuracy = await DatabaseService.getQuizAccuracy(
+      days: days <= 0 ? 30 : days,
+      // 与上面的读完率用同一个时钟（at 已经处理了 now ?? DateTime.now()）
+      now: at,
+    );
     final reading = accuracy['reading_comprehension'];
     if (reading != null) {
       quizAccuracy = reading;

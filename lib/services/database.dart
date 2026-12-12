@@ -3140,10 +3140,17 @@ class DatabaseService {
   /// 近 [days] 天按 kind 的正确率:`{'vocab_placement': 0.72, ...}`。
   /// 按 kind 先合计再相除(不是"每次测验正确率的平均" —— 那样 3 题的测验
   /// 会和 50 题的测验一样重)。total 为 0 的 kind 直接跳过,避免除零。
-  static Future<Map<String, double>> getQuizAccuracy({int days = 30}) async {
+  static Future<Map<String, double>> getQuizAccuracy({
+    int days = 30,
+    DateTime? now,
+  }) async {
     try {
       final db = await database;
-      final cutoff = DateTime.now()
+      // [now] 可注入：统计口径与 `loadBandSignals(now:)` 用同一个时钟，
+      // 否则"固定日期的测试"和"真实时钟的窗口"对不上（2026-12 修，
+      // band_suggestion_ui_test 的测验正确率两条曾因此恒为 null）。
+      final base = now ?? DateTime.now();
+      final cutoff = base
           .subtract(Duration(days: days <= 0 ? 0 : days))
           .toIso8601String();
       final rows = await db.rawQuery(
