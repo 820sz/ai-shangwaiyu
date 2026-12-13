@@ -339,13 +339,22 @@ class ExpressionFeedback {
     this.content = const ExpressionContent(),
     this.rejected = 0,
     this.rawText = '',
-  });
+    // 旧链路（写译批改/四阶练习）自己知道"内容判断"和"语言问题"分别有没有给到，
+    // 允许显式覆盖；新链路不传就按解析出来的算。
+    bool? contentProvided,
+    bool? languageProvided,
+  })  : _contentOverride = contentProvided,
+        _languageOverride = languageProvided;
+
+  final bool? _contentOverride;
+  final bool? _languageOverride;
 
   /// 内容块这次到底给没给到（界面要**明说**没给到，不假装完整）
-  bool get contentProvided => content.provided;
+  bool get contentProvided => _contentOverride ?? content.provided;
 
   /// 语言块给没给到（有具体问题或至少一条更好的说法）
-  bool get languageProvided => natural.isNotEmpty || better.isNotEmpty;
+  bool get languageProvided =>
+      _languageOverride ?? (natural.isNotEmpty || better.isNotEmpty);
 
   /// 有没有一条**可执行**的意见（能给出改法的）
   bool get hasActionable =>
