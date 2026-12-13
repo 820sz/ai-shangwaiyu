@@ -329,6 +329,39 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
             last: true,
           ),
         ),
+        // 03 口语（v2.38：用户要求先把灰色板块区建好，功能待定）
+        // 纪律：**不放能点的假按钮** —— 整块置灰、标明「待建」，
+        // 并给一句"现在想练表达去哪儿"，不让用户点了个寂寞。
+        const RfSectionTitle(index: '03', title: '口语'),
+        Opacity(
+          opacity: 0.6,
+          child: RfCard(
+            padding: const EdgeInsets.fromLTRB(
+                RfGap.md, RfGap.sm, RfGap.md, RfGap.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.record_voice_over_outlined,
+                        size: 18, color: V4Skin.of(context).inkFaint),
+                    const SizedBox(width: 6),
+                    Text('口语练习',
+                        style: RfType.rowTitle(V4Skin.of(context))),
+                    const Spacer(),
+                    const RfTag(label: '待建'),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '跟读 · 看图描述 · 即兴回答 —— 位置留好了，功能还在做；'
+                  '现在想练表达，先用上面「自由写」+ 语音输入。',
+                  style: RfType.meta(V4Skin.of(context)),
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: RfGap.xl),
       ],
     );

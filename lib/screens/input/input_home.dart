@@ -10,11 +10,13 @@ import '../../providers/vocab_provider.dart';
 import '../../config/constants.dart';
 import '../../config/v4_theme.dart';
 import '../../models/saved_session.dart';
+import '../../services/database.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/input_prefs.dart';
 import '../../services/material_cover_backfill.dart';
 import '../../services/material_library.dart';
 import '../../services/material_prefs.dart';
+import '../../services/material_resume.dart';
 import '../../widgets/material_cover.dart';
 import '../../widgets/rf/rf.dart';
 import 'find_material_screen.dart';
@@ -46,7 +48,14 @@ import 'widgets/analysis_mode_picker.dart';
 /// - 模型/思考行(API 设置里本来就有);
 /// - 外层 + 内层重复标题、卡中卡。
 class InputHomeScreen extends StatefulWidget {
-  const InputHomeScreen({super.key});
+  /// **仅测试用**：注入「继续读」封面补抓的实现（生产不传 → 真的去抓网页 og:image）。
+  ///
+  /// 为什么要这个口子：封面补抓的验收要求"给一篇 cover_url 为空、页面里有
+  /// og:image 的材料 → 进首页后封面真的换成那张图"，而真实抓取依赖网络，
+  /// 测试里只能碰运气。注入假实现后走的是**生产同一条 `_backfillCovers` 路径**。
+  final MaterialCoverFetcher? debugCoverFetcher;
+
+  const InputHomeScreen({super.key, this.debugCoverFetcher});
 
   @override
   State<InputHomeScreen> createState() => _InputHomeScreenState();
@@ -70,6 +79,15 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   /// 第一屏以前是"上传图片" —— 一个"工具入口"占了输入的主位。
   List<ShelfItem> _shelf = const [];
   bool _shelfLoading = true;
+
+  /// 材料库里的材料按 id 索引（「继续读」选出来的是 id，渲染要拿到整条 ShelfItem）。
+  Map<int, ShelfItem> _shelfById = const <int, ShelfItem>{};
+
+  /// 「继续读」的候选（读过一点、还没读完；带上次进度时间，供"7 天没动就顺延"判断）。
+  List<ResumeCandidate> _resumeCandidates = const <ResumeCandidate>[];
+
+  /// 用户手动指定的那一篇（null = 自动，见 services/material_resume.dart）。
+  int? _resumePin;
 
   /// 老数据补抓到的封面(materialId → 真实图片地址)。
   ///
@@ -113,16 +131,51 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   }
 
   /// 加载"在读材料"(失败静默:首页不能因为一次书架查询失败就白屏)。
+  ///
+  /// v2.38 起多读一份 `getRecentMaterials`:自动选材要判"这篇几天没动了",
+  /// 需要每条材料的**进度更新时间**;`ShelfItem` 只是排好序的展示模型,没有这个字段。
   Future<void> _loadShelf() async {
     try {
       final items = await MaterialLibrary.shelf(limit: 30);
+      var candidates = <ResumeCandidate>[];
+      try {
+        final rows = await DatabaseService.getRecentMaterials(limit: 30);
+        candidates = <ResumeCandidate>[
+          for (final r in rows)
+            if (((r['material_id'] as num?)?.toInt() ??
+                    (r['id'] as num?)?.toInt() ??
+                    0) >
+                0)
+              ResumeCandidate(
+                materialId: (r['material_id'] as num?)?.toInt() ??
+                    (r['id'] as num?)!.toInt(),
+                percent: (r['percent'] as num?)?.toDouble() ?? 0,
+                finished: r['finished_at'] != null,
+                updatedAt: DateTime.tryParse('${r['updated_at'] ?? ''}'),
+              ),
+        ];
+      } catch (e) {
+        // 读不到更新时间:退回"按材料库顺序"（至少还能按顺序选，不乱）
+        debugPrint('输入首页读取材料进度时间失败(按顺序兜底): $e');
+        candidates = <ResumeCandidate>[
+          for (final i in items)
+            ResumeCandidate(
+              materialId: i.id,
+              percent: i.percent,
+              finished: i.finished,
+            ),
+        ];
+      }
       if (!mounted) return;
       setState(() {
         _shelf = items;
+        _shelfById = <int, ShelfItem>{for (final i in items) i.id: i};
+        _resumeCandidates = candidates;
+        _resumePin = ReadingResumePin.load();
         _shelfLoading = false;
       });
       // 老材料可能没有封面(cover_url 是后加的列,历史数据为空)——
-      // 后台补抓一次,抓到就原地换图(用户 12-13:"首页的'继续读'没有了爬图功能")
+      // 后台补抓一次,抓到就原地换图(用户 12-13/12-14 两次反馈:"继续读"没有爬图)
       unawaited(_backfillCovers(items));
     } catch (_) {
       if (!mounted) return;
@@ -159,6 +212,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
         materialId: item.id,
         storedCoverUrl: item.coverUrl,
         url: item.url,
+        fetch: widget.debugCoverFetcher,
       );
       if (!mounted) return;
       if (cover == null || cover.trim().isEmpty) continue;
@@ -173,12 +227,144 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     return item.coverUrl;
   }
 
-  /// 正在读的那一份:读过一点、还没读完;没有就返回 null(空态)。
+  /// 「继续读」到底是哪一篇:手动指定优先,否则按"最近在读 + 7 天没动就顺延"。
+  ///
+  /// 规则全在纯函数 [pickResumeMaterialId] 里(可单测);这里只做 id → ShelfItem 的映射。
   ShelfItem? get _continueItem {
-    for (final item in _shelf) {
-      if (!item.finished && item.percent > 0) return item;
+    final id = pickResumeMaterialId(
+      _resumeCandidates,
+      pinnedId: _resumePin,
+      now: DateTime.now(),
+    );
+    if (id == null) return null;
+    final item = _shelfById[id];
+    if (item != null) return item;
+    // 候选里有、材料库里没有（极端情况：库读失败）→ 按 id 在 shelf 里找一遍
+    for (final s in _shelf) {
+      if (s.id == id) return s;
     }
     return null;
+  }
+
+  /// 当前这一篇的上次进度时间（卡片上那句"自动挑的 · N 天前读过"用）。
+  DateTime? get _continueUpdatedAt {
+    final id = _continueItem?.id;
+    if (id == null) return null;
+    for (final c in _resumeCandidates) {
+      if (c.materialId == id) return c.updatedAt;
+    }
+    return null;
+  }
+
+  /// 能换的那些材料：读过一点、还没读完，排除当前这篇。
+  List<ShelfItem> get _resumeAlternatives {
+    final current = _continueItem?.id;
+    final out = <ShelfItem>[];
+    for (final c in _resumeCandidates) {
+      if (!c.inProgress || c.materialId == current) continue;
+      final item = _shelfById[c.materialId];
+      if (item != null) out.add(item);
+    }
+    return out;
+  }
+
+  /// 「换一篇」:从最近读过的材料里挑一篇（用户 12-14:"也不支持用户自己编辑换"）。
+  ///
+  /// 选完立刻把 Hero 换成新的那篇（setState），并落 Hive 记住"手动指定"；
+  /// 选「回到自动」= 清掉这条偏好，交回 [pickResumeMaterialId] 的自动规则。
+  Future<void> _showResumePicker() async {
+    final current = _continueItem;
+    final alternatives = _resumeAlternatives;
+    int? chosen;
+    var backToAuto = false;
+    final proceeded = await showRfSheet<bool>(
+      context: context,
+      title: '换一篇继续读',
+      subtitle: _resumePin == null
+          ? '现在是自动挑的（最近在读的那篇）。'
+          : '现在是你手动选的这篇。',
+      body: (ctx) {
+        final s = V4Skin.of(ctx);
+        final rows = <Widget>[
+          for (var i = 0; i < alternatives.length; i++)
+            RfListRow(
+              title: alternatives[i].titleCn.isNotEmpty
+                  ? alternatives[i].titleCn
+                  : alternatives[i].title,
+              subtitle: alternatives[i].estMinutes > 0
+                  ? '${alternatives[i].progressLabel} · 约 ${alternatives[i].estMinutes} 分钟'
+                  : alternatives[i].progressLabel,
+              trailing: Icon(
+                Icons.arrow_forward_rounded,
+                size: 16,
+                color: s.inkFaint,
+              ),
+              last: false,
+              onTap: () {
+                chosen = alternatives[i].id;
+                Navigator.of(ctx).maybePop(true);
+              },
+            ),
+          if (alternatives.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                '最近没有别的在读材料了 —— 去材料库挑一篇开始读，它就会出现在这里。',
+                style: TextStyle(fontSize: 12, height: 1.5, color: s.inkSoft),
+              ),
+            ),
+          if (_resumePin != null)
+            RfListRow(
+              title: '回到自动',
+              subtitle: '按"最近在读"自动挑，7 天没动就顺延下一篇',
+              showChevron: false,
+              last: true,
+              onTap: () {
+                backToAuto = true;
+                Navigator.of(ctx).maybePop(true);
+              },
+            )
+          else if (current != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                '自动规则：优先最近读过的那篇；某一篇 7 天没有新进度，就顺延到下一篇。',
+                style: TextStyle(fontSize: 11, height: 1.5, color: s.inkFaint),
+              ),
+            ),
+        ];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
+    );
+    if (proceeded != true || !mounted) return;
+    if (backToAuto) {
+      await ReadingResumePin.save(null);
+      if (!mounted) return;
+      setState(() => _resumePin = null);
+      _snack('已回到自动:优先最近读过的那篇');
+      return;
+    }
+    final id = chosen;
+    if (id == null) return;
+    await ReadingResumePin.save(id);
+    if (!mounted) return;
+    setState(() => _resumePin = id);
+    final item = _shelfById[id];
+    _snack('已换到《${item?.titleCn.isNotEmpty == true ? item!.titleCn : (item?.title ?? '这篇')}》');
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ));
   }
 
   /// 打开阅读器,回来刷新进度(继续读卡的百分比要立刻变)。
@@ -443,7 +629,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       if (item.estMinutes > 0) '约 ${item.estMinutes} 分钟',
       if (item.wordCount > 0) '${item.wordCount} 词',
     ];
-    return RfHeroCard(
+    final hero = RfHeroCard(
       eyebrow: '继续读',
       title: title,
       meta: meta.isEmpty ? null : meta.join(' · '),
@@ -462,22 +648,112 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       actionIcon: Icons.arrow_forward_rounded,
       onAction: () => _openShelfItem(item),
       onTap: () => _openShelfItem(item),
-      bottom: item.percent > 0
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: (item.percent.clamp(0, 100)) / 100.0,
-                    minHeight: 5,
-                    backgroundColor:
-                        s.hairline.withValues(alpha: s.dark ? 0.5 : 0.9),
-                  ),
-                ),
-              ],
-            )
-          : null,
+      bottom: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (item.percent > 0)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: (item.percent.clamp(0, 100)) / 100.0,
+                minHeight: 5,
+                backgroundColor:
+                    s.hairline.withValues(alpha: s.dark ? 0.5 : 0.9),
+              ),
+            ),
+          const SizedBox(height: RfGap.xs),
+          // 「换一篇」+ 当前是"自动/手动"的说明（用户 12-14:
+          // 「这个"继续读"的材料好像不会换？也不支持用户自己编辑换」）
+          _resumeSwitchRow(s),
+        ],
+      ),
+    );
+    // 长按也能换（Card 上再点一下是"继续读"，所以只把长按借给"换一篇"）
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onLongPress: _showResumePicker,
+      child: hero,
+    );
+  }
+
+  /// Hero 底部那行小动作：「换一篇」 · 自动/手动说明 ·（手动时）「回到自动」。
+  Widget _resumeSwitchRow(V4Skin s) {
+    final manual = _resumePin != null;
+    final status = describeResumeChoice(
+      manual: manual,
+      staleDays: kResumeStaleDays,
+      lastProgressAt: _continueUpdatedAt,
+    );
+    return Row(
+      children: <Widget>[
+        _resumePill(
+          s,
+          icon: Icons.swap_horiz_rounded,
+          label: '换一篇',
+          onTap: _showResumePicker,
+        ),
+        const SizedBox(width: RfGap.xs),
+        Expanded(
+          child: Text(
+            status,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.35,
+              color: manual ? s.accent : s.inkFaint,
+              fontWeight: manual ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ),
+        if (manual)
+          _resumePill(
+            s,
+            icon: Icons.autorenew_rounded,
+            label: '回到自动',
+            onTap: () async {
+              await ReadingResumePin.save(null);
+              if (!mounted) return;
+              setState(() => _resumePin = null);
+              _snack('已回到自动:优先最近读过的那篇');
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _resumePill(
+    V4Skin s, {
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: s.surfaceAlt,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: s.hairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 13, color: s.inkSoft),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: s.inkSoft,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

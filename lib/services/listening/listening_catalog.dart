@@ -113,9 +113,29 @@ class ListeningFeedResult {
   final String xml;
 }
 
+/// 一次「打开/刷新某个源」要给界面的东西(v2.38)。
+///
+/// 为什么要带上 [note]：用户点刷新却还是那批材料时，必须**如实说明**
+/// "这一源暂时没有新的一集"，而不是假装刷新成功（BRIEF 第 2 条）。
+class ListeningFeedPage {
+  const ListeningFeedPage({
+    required this.episodes,
+    this.note,
+    this.fresh = false,
+  });
+
+  /// 这次要显示的集
+  final List<ListeningEpisode> episodes;
+
+  /// 给用户看的一句话(刷新换不到新的一集 / 刷新失败保留了旧列表)
+  final String? note;
+
+  /// 这次是不是**真的**换出了一批没看过的集
+  final bool fresh;
+}
+
 class ListeningCatalog {
   ListeningCatalog._();
-
   /// 默认字节上限 1.5MB(v2.35):NPR 510338 实测 3.48MB / 1208 条,
   /// 弱网整包下载必超时;1.5MB 足够拿到最近几十集(limit 默认 30)。
   static const int defaultMaxFeedBytes = 1500 * 1024;
@@ -231,6 +251,20 @@ class ListeningCatalog {
     }
     return out;
   }
+
+  /// **纯函数**(v2.38)：刷新时「换一批」—— 只留本次会话还没展示过的集。
+  ///
+  /// 为什么需要它：RSS 每次返回的还是同一批条目，旧实现"刷新"只是把同一批
+  /// 重新排一遍，用户看到的就是"刷新没用"。有了 [shownIds]（本会话已展示过的
+  /// 集）才能真的换一批；换不到时由调用方如实说明，而不是假装成功。
+  static List<ListeningEpisode> unseen(
+    List<ListeningEpisode> all,
+    Set<String> shownIds,
+  ) =>
+      <ListeningEpisode>[
+        for (final ListeningEpisode e in all)
+          if (!shownIds.contains(e.id)) e,
+      ];
 
   /// 拉一集的列表(唯一联网入口)。
   ///

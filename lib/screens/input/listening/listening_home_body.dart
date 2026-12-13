@@ -1,28 +1,32 @@
-/// 听力频道主体(v2.33 起;v2.35 补 刷新/筛选/搜索/其它源)。
+/// 听力频道主体(v2.33 起;v2.35 补 刷新/筛选/搜索/其它源;v2.38 补可达性优先)。
 ///
 /// 为什么是 body 而不是独立页:输入 = 读 + 听,两者是同一件事的两种输入方式,
 /// 顶部一个分段切换就够;多一层页面只会多一次点击(用户 12-12 抱怨过入口冗余)。
 ///
-/// v2.35 用户反馈:「音频大部分没法听,而且没法切换、刷新、筛选、搜索音频」。
-/// 这里补齐频道页的四件事(播放页的切换/缓冲/失败出口见 `listening_player_screen`):
-/// 1. **刷新**:清掉本页的源缓存(下次打开重新拉,且带 `no-cache`);
-/// 2. **按难度筛选**:按源难度档过滤(入门/适中/偏难);
-/// 3. **搜索**:源名/关键词过滤当前频道;打开某个源后,同一个搜索词继续过滤单集标题;
-/// 4. **其它源常驻入口**:添加 RSS / 刷新全部 / 清掉"可能打不开"标记,永远看得到。
+/// v2.38 用户反馈两条:
+/// 1. **「部分板块一直打不开」→ 优先展示能打开的**：进页面先渲染列表(不阻塞首屏),
+///    同时对 6 个源各做一次轻量探测(并发、6s、结果记 24h)，探完把能打开的排前面，
+///    打不开的**折叠**进「可能打不开的源（展开）」一节 —— **不删**，用户网络可能变了；
+/// 2. **「刷新没用，还是那批材料」**：刷新 = 绕过本地快照 + 绕开源站缓存 +
+///    排除本会话已展示过的集(换一批)；换不到就如实说，失败保留旧列表。
 ///
 /// 版权边界:只用订阅源自带的音频地址,界面显示来源与"NPR/BBC/TED 版权归各自所有,
 /// 仅限个人学习收听"口径,不内置音频、不再分发。
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../../config/v4_theme.dart';
 import '../../../services/listening/listening_catalog.dart';
 import '../../../services/listening/listening_probe.dart';
+import '../../../services/listening/listening_reachability.dart';
 import '../../../services/listening/listening_source.dart';
 import '../../../services/listening/listening_store.dart';
 import '../../../widgets/rf/rf.dart';
 import 'listening_player_screen.dart';
+import 'listening_source_sheet.dart';
 
 /// 频道页的难度筛选(按源难度档,不是单集:源才有稳定难度口径)
 enum ListeningLevelFilter {
@@ -59,8 +63,18 @@ class ListeningHomeBody extends StatefulWidget {
 
 class _ListeningHomeBodyState extends State<ListeningHomeBody> {
   /// 每个源只拉一次(重试按钮复用同一个 future,避免连点打爆对方服务器)
-  final Map<String, Future<List<ListeningEpisode>>> _feeds =
-      <String, Future<List<ListeningEpisode>>>{};
+  final Map<String, Future<ListeningFeedPage>> _feeds =
+      <String, Future<ListeningFeedPage>>{};
+
+  /// 本会话里这个源**已经展示过**的集(刷新时据此"换一批")
+  final Map<String, List<ListeningEpisode>> _lastBatch =
+      <String, List<ListeningEpisode>>{};
+
+  /// 探测结论（sourceId → 能不能打开）；空 = 还没探完，先按注册表结论渲染
+  Map<String, bool> _reach = <String, bool>{};
+  bool _probing = false;
+  bool _blockedExpanded = false;
+  String? _refreshNote;
 
   /// 搜索词:先过滤源;打开源后继续过滤单集标题
   String _query = '';
@@ -73,6 +87,8 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
   void initState() {
     super.initState();
     _refreshLocal();
+    // 不 await：先渲染首屏，探测结果回来了再重排（BRIEF 第 3 条第 4 点）
+    _probeSources();
   }
 
   void _refreshLocal() {
@@ -82,23 +98,101 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
     });
   }
 
-  Future<List<ListeningEpisode>> _feedOf(
+  /// 探测 6 个源的可达性（并发、各 6s、24h 复用）
+  Future<void> _probeSources({bool force = false}) async {
+    if (_probing) return;
+    setState(() => _probing = true);
+    final Map<String, bool> reach = await ListeningReachability.probeAll(
+      ListeningSources.all(),
+      force: force,
+    );
+    if (!mounted) return;
+    setState(() {
+      _reach = reach;
+      _probing = false;
+    });
+  }
+
+  /// 刷新：绕过本地快照 + 重新探测（能打开的会排到前面）
+  Future<void> _refreshAll() async {
+    if (_probing) return;
+    setState(() {
+      _feeds.clear(); // 本地快照作废：下次打开源重新拉（并带 no-cache）
+      _refreshNote = null;
+      _probing = true;
+    });
+    final List<ListeningSource> all = ListeningSources.all();
+    final Map<String, bool> reach =
+        await ListeningReachability.probeAll(all, force: true);
+    if (!mounted) return;
+    final int open =
+        ListeningReachability.split(sources: all, reach: reach).open.length;
+    final String snack = '已刷新：$open / ${all.length} 个源能打开'
+        '（能打开的排前面；打不开的收在下面一节，没删）';
+    setState(() {
+      _reach = reach;
+      _probing = false;
+      // 页面上留一条可见的结论（不只靠会消失的 snackbar）
+      _refreshNote = '刷新完成：$open / ${all.length} 个源能打开，列表已按"能打开的优先"重排';
+    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(snack)));
+  }
+
+  /// 首次打开某源：拉一次列表，并记为本会话"已展示过的集"
+  Future<ListeningFeedPage> _loadFirstBatch(ListeningSource source) async {
+    final List<ListeningEpisode> eps = await ListeningCatalog.fetch(source);
+    _lastBatch[source.id] = eps;
+    return ListeningFeedPage(episodes: eps);
+  }
+
+  /// 刷新某源 = **换一批**（不是把同一批重新排一遍）
+  Future<ListeningFeedPage> _loadFreshBatch(ListeningSource source) async {
+    _feeds.remove(source.id);
+    final List<ListeningEpisode> shown =
+        _lastBatch[source.id] ?? const <ListeningEpisode>[];
+    final Set<String> shownIds =
+        shown.map((ListeningEpisode e) => e.id).toSet();
+    try {
+      // 绕开源站缓存 + 多要一倍条目，才有"下 30 集"可换
+      final List<ListeningEpisode> all = await ListeningCatalog.fetch(
+        source,
+        forceRefresh: true,
+        limit: 60,
+      );
+      final List<ListeningEpisode> fresh =
+          ListeningCatalog.unseen(all, shownIds);
+      if (fresh.isEmpty) {
+        // 换不到就如实说，不假装刷新成功
+        return ListeningFeedPage(
+          episodes: shown.isEmpty ? all : shown,
+          note: '这一源暂时没有新的一集（源站返回的还是这些）；'
+              '过一会儿再刷新,或换个源',
+        );
+      }
+      _lastBatch[source.id] = fresh;
+      final ListeningFeedPage page =
+          ListeningFeedPage(episodes: fresh, note: _freshNote(fresh), fresh: true);
+      _feeds[source.id] = Future<ListeningFeedPage>.value(page);
+      return page;
+    } catch (e) {
+      // 失败保留旧列表（BRIEF 第 2 条）
+      return ListeningFeedPage(
+        episodes: shown,
+        note: '刷新失败：${'$e'.replaceFirst('Exception: ', '')}；下面的列表保持原样',
+      );
+    }
+  }
+
+  static String _freshNote(List<ListeningEpisode> fresh) =>
+      '换了一批：${fresh.length} 集这次新出现的（上次看的已收起来）';
+
+  Future<ListeningFeedPage> _feedOf(
     ListeningSource source, {
     bool force = false,
   }) {
-    if (force) {
-      _feeds.remove(source.id);
-    }
-    return _feeds[source.id] ??=
-        ListeningCatalog.fetch(source, forceRefresh: force);
-  }
-
-  /// 刷新所有源(绕过本页缓存 + 请求头 no-cache)
-  void _refreshAll() {
-    setState(() => _feeds.clear());
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已刷新:下次打开源会重新拉取最新列表')),
-    );
+    if (force) return _loadFreshBatch(source);
+    return _feeds[source.id] ??= _loadFirstBatch(source);
   }
 
   void _openPlayer(
@@ -133,9 +227,12 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
-    final List<ListeningSource> allSources = ListeningSources.all();
     final List<ListeningSource> sources =
-        allSources.where(_sourceMatches).toList();
+        ListeningSources.all().where(_sourceMatches).toList();
+    final ({List<ListeningSource> open, List<ListeningSource> blocked}) split =
+        ListeningReachability.split(sources: sources, reach: _reach);
+    final List<ListeningSource> openSources = split.open;
+    final List<ListeningSource> blockedSources = split.blocked;
     final ListeningEpisode? resume = _progress?.toEpisode();
     final ListeningSource? resumeSource =
         resume == null ? null : ListeningSources.byId(resume.sourceId);
@@ -168,7 +265,8 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
                   label: '接着听',
                   height: 44,
                   icon: Icons.play_arrow_rounded,
-                  onPressed: () => _openPlayer(resumeSource, <ListeningEpisode>[resume], 0),
+                  onPressed: () =>
+                      _openPlayer(resumeSource, <ListeningEpisode>[resume], 0),
                 ),
               ],
             ),
@@ -176,7 +274,7 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
           const SizedBox(height: RfGap.xs),
         ],
         const RfSectionTitle(index: '01', title: '选一个源'),
-        // 搜索 + 刷新:一行工具栏;刷新是"绕过缓存重新拉",不是重新进页面
+        // 搜索 + 刷新:一行工具栏;刷新是"绕过缓存重新拉 + 重新探测"
         RfCard(
           padding: const EdgeInsets.fromLTRB(RfGap.md, RfGap.xs, RfGap.xs, RfGap.xs),
           child: Row(
@@ -215,78 +313,75 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
               ),
           ],
         ),
+        // 探测中的细进度条：不阻塞首屏，但用户能看见"它在重排"
+        if (_probing)
+          Padding(
+            padding: const EdgeInsets.only(top: RfGap.xs),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                color: s.accent,
+                backgroundColor: s.inkFaint.withValues(alpha: 0.15),
+              ),
+            ),
+          ),
+        if (_refreshNote != null)
+          Padding(
+            padding: const EdgeInsets.only(top: RfGap.xs),
+            child: RfNotice(icon: Icons.refresh_rounded, text: _refreshNote!),
+          ),
         const SizedBox(height: RfGap.xs),
         if (sources.isEmpty)
-          RfCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  _query.trim().isEmpty ? '这个难度档还没有预置源' : '没有匹配「$_query」的源',
-                  style: RfType.cardTitle(s),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '换个关键词 / 换成「全部」;也可以把别的播客 RSS 加进来。',
-                  style: RfType.meta(s),
-                ),
-                const SizedBox(height: RfGap.sm),
-                RfSecondaryButton(
-                  label: '清空筛选',
-                  icon: Icons.filter_alt_off_rounded,
-                  expand: true,
-                  onPressed: () => setState(() {
-                    _query = '';
-                    _levelFilter = ListeningLevelFilter.all;
-                  }),
-                ),
-              ],
-            ),
-          )
-        else
+          _buildEmptySources(s)
+        else ...<Widget>[
           RfCard(
             padding:
                 const EdgeInsets.symmetric(horizontal: RfGap.md, vertical: 2),
             child: Column(
               children: <Widget>[
-                for (int i = 0; i < sources.length; i++)
-                  RfListRow(
-                    title: sources[i].label,
-                    subtitle: sources[i].description,
-                    icon: Icons.headphones_rounded,
-                    tintIndex: i % 4,
-                    // 难度 + "可能打不开"都收在右侧：副标只留一句短说明，
-                    // 不然 320 宽的小屏上副标会被截成半句（用户原话是"挤"）。
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        if (sources[i].reach ==
-                            ListeningReach.maybeBlocked) ...<Widget>[
-                          Icon(Icons.wifi_off_rounded,
-                              size: 14, color: s.inkFaint),
-                          const SizedBox(width: 4),
-                        ],
-                        RfTag(
-                          label: ListeningCatalog.levelLabel(sources[i].level),
-                        ),
-                      ],
-                    ),
-                    onTap: () => _openSource(sources[i]),
-                    last: i == sources.length - 1,
-                  ),
+                for (int i = 0; i < openSources.length; i++)
+                  _sourceRow(openSources[i], i,
+                      last: i == openSources.length - 1),
               ],
             ),
           ),
-        if (sources.isNotEmpty &&
-            sources.any((ListeningSource x) =>
-                x.reach == ListeningReach.maybeBlocked))
-          const Padding(
-            padding: EdgeInsets.only(top: RfGap.xs),
-            child: RfNotice(
-              icon: Icons.wifi_off_rounded,
-              text: '带断网图标的源,当前网络可能打不开(实测超时);打不开就换一个源,或用「添加 RSS」。',
+          if (blockedSources.isNotEmpty) ...<Widget>[
+            const SizedBox(height: RfGap.xs),
+            RfCard(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: RfGap.md, vertical: 2),
+              child: Column(
+                children: <Widget>[
+                  RfListRow(
+                    title: '可能打不开的源（${blockedSources.length}）',
+                    subtitle: _blockedExpanded
+                        ? '点一下收起'
+                        : '点开展开 · 不删除',
+                    icon: Icons.wifi_off_rounded,
+                    tintIndex: 0,
+                    showChevron: !_blockedExpanded,
+                    last: !_blockedExpanded,
+                    onTap: () => setState(
+                        () => _blockedExpanded = !_blockedExpanded),
+                  ),
+                  if (_blockedExpanded)
+                    for (int i = 0; i < blockedSources.length; i++)
+                      _sourceRow(blockedSources[i], i,
+                          last: i == blockedSources.length - 1),
+                ],
+              ),
             ),
-          ),
+            const Padding(
+              padding: EdgeInsets.only(top: RfGap.xs),
+              child: RfNotice(
+                icon: Icons.wifi_off_rounded,
+                text: '这些源在当前网络可能打不开（实测超时/连不上）：已收起，点开照样能试；'
+                    '打不开就换一个源，或用「添加 RSS」。',
+              ),
+            ),
+          ],
+        ],
         const RfSectionTitle(index: '02', title: '其它源'),
         RfCard(
           padding: const EdgeInsets.symmetric(horizontal: RfGap.md, vertical: 2),
@@ -301,7 +396,7 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
               ),
               RfListRow(
                 title: '刷新全部源',
-                subtitle: '绕过缓存重新拉取列表(弱网时先等几秒)',
+                subtitle: '绕过缓存重新拉取 + 重新探测哪些源能打开',
                 icon: Icons.refresh_rounded,
                 tintIndex: 2,
                 onTap: _refreshAll,
@@ -318,10 +413,13 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
                 onTap: ListeningBadDomains.all().isEmpty
                     ? null
                     : () async {
+                        // 先拿好 messenger：await 之后不再碰 context
+                        final ScaffoldMessengerState messenger =
+                            ScaffoldMessenger.of(context);
                         await ListeningBadDomains.clear();
                         if (!mounted) return;
                         setState(() {});
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           const SnackBar(content: Text('已清除失败域名标记')),
                         );
                       },
@@ -369,6 +467,60 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
     );
   }
 
+  /// 一行源（能打开的列表与折叠区共用同一个写法）
+  Widget _sourceRow(ListeningSource source, int index, {required bool last}) {
+    final V4Skin s = V4Skin.of(context);
+    final bool maybeBlocked =
+        source.reach == ListeningReach.maybeBlocked && _reach[source.id] != true;
+    return RfListRow(
+      title: source.label,
+      subtitle: source.description,
+      icon: Icons.headphones_rounded,
+      tintIndex: index % 4,
+      // 难度 + "可能打不开"都收在右侧：副标只留一句短说明，
+      // 不然 320 宽的小屏上副标会被截成半句（用户原话是"挤"）。
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (maybeBlocked) ...<Widget>[
+            Icon(Icons.wifi_off_rounded, size: 14, color: s.inkFaint),
+            const SizedBox(width: 4),
+          ],
+          RfTag(label: ListeningCatalog.levelLabel(source.level)),
+        ],
+      ),
+      onTap: () => _openSource(source),
+      last: last,
+    );
+  }
+
+  Widget _buildEmptySources(V4Skin s) => RfCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              _query.trim().isEmpty ? '这个难度档还没有预置源' : '没有匹配「$_query」的源',
+              style: RfType.cardTitle(s),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '换个关键词 / 换成「全部」;也可以把别的播客 RSS 加进来。',
+              style: RfType.meta(s),
+            ),
+            const SizedBox(height: RfGap.sm),
+            RfSecondaryButton(
+              label: '清空筛选',
+              icon: Icons.filter_alt_off_rounded,
+              expand: true,
+              onPressed: () => setState(() {
+                _query = '';
+                _levelFilter = ListeningLevelFilter.all;
+              }),
+            ),
+          ],
+        ),
+      );
+
 // ── 源 → 单集列表（底部弹层） ────────────────────────────────────────
 
   Future<void> _openSource(ListeningSource source) async {
@@ -377,12 +529,17 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
       title: source.label,
       subtitle: <String>[
         ListeningCatalog.levelDetail(source.level),
-        if (source.reach == ListeningReach.maybeBlocked)
+        if (_reach[source.id] == false)
+          '当前网络探测不到这个源,打不开就换一个'
+        else if (source.reach == ListeningReach.maybeBlocked)
           '当前网络可能打不开,打不开就换一个'
         else
           '公开播客订阅 · 个人学习收听',
       ].join('\n'),
-      body: (BuildContext ctx) => _SourceSheetBody(
+      // 自己带滚动 + 下拉刷新（弹层默认的 SingleChildScrollView 包不了 RefreshIndicator）
+      scrollable: false,
+      expand: true,
+      body: (BuildContext ctx) => ListeningSourceSheetBody(
         source: source,
         initialQuery: _query,
         load: ({bool force = false}) => _feedOf(source, force: force),
@@ -473,149 +630,10 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
         nav.pop();
         setState(() => _feeds.clear());
         _refreshLocal();
+        unawaited(_probeSources());
       },
     );
     ctrl.dispose();
-  }
-}
-
-/// 单集列表弹层(v2.35):自带"按标题搜索 + 刷新列表"。
-///
-/// 抽成 StatefulWidget 是因为搜索/刷新会改这一层自己的状态,
-/// 而 [showRfSheet] 的 body builder 只建一次。
-class _SourceSheetBody extends StatefulWidget {
-  const _SourceSheetBody({
-    required this.source,
-    required this.load,
-    required this.onPlay,
-    this.initialQuery = '',
-  });
-
-  final ListeningSource source;
-  final Future<List<ListeningEpisode>> Function({bool force}) load;
-  final void Function(List<ListeningEpisode> episodes, int index) onPlay;
-  final String initialQuery;
-
-  @override
-  State<_SourceSheetBody> createState() => _SourceSheetBodyState();
-}
-
-class _SourceSheetBodyState extends State<_SourceSheetBody> {
-  late Future<List<ListeningEpisode>> _future;
-  late final TextEditingController _ctrl =
-      TextEditingController(text: widget.initialQuery);
-  String _query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _query = widget.initialQuery.trim().toLowerCase();
-    _future = widget.load();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _reload({bool force = false}) {
-    setState(() {
-      if (force) _ctrl.clear();
-      _query = _ctrl.text.trim().toLowerCase();
-      _future = widget.load(force: force);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final V4Skin s = V4Skin.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: TextField(
-                controller: _ctrl,
-                onChanged: (String v) => setState(() => _query = v.trim().toLowerCase()),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  icon: Icon(Icons.search_rounded, size: 18),
-                  hintText: '按标题搜这一源的单集',
-                ),
-              ),
-            ),
-            RfHeaderAction(
-              icon: Icons.refresh_rounded,
-              tooltip: '刷新这一源',
-              onTap: () => _reload(force: true),
-            ),
-          ],
-        ),
-        FutureBuilder<List<ListeningEpisode>>(
-          future: _future,
-          builder:
-              (BuildContext c, AsyncSnapshot<List<ListeningEpisode>> snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: RfGap.md),
-                child: RfLoading(label: '正在读这一集的列表…'),
-              );
-            }
-            if (snap.hasError) {
-              return RfErrorState(
-                message: '${snap.error}'.replaceFirst('Instance of ', ''),
-                onRetry: () => _reload(),
-              );
-            }
-            final List<ListeningEpisode> all =
-                snap.data ?? const <ListeningEpisode>[];
-            final List<ListeningEpisode> eps = _query.isEmpty
-                ? all
-                : all
-                    .where((ListeningEpisode e) =>
-                        e.title.toLowerCase().contains(_query))
-                    .toList();
-            if (eps.isEmpty) {
-              return RfEmptyState(
-                icon: Icons.headphones_outlined,
-                title: _query.isEmpty ? '这个源暂时没有可播的条目' : '没有匹配「$_query」的单集',
-                hint: _query.isEmpty ? '换个源，或稍后再来' : '清空搜索词，或换一集',
-              );
-            }
-            return Column(
-              children: <Widget>[
-                for (int i = 0; i < eps.length; i++)
-                  RfListRow(
-                    title: eps[i].title,
-                    subtitle: (eps[i].published ?? '').isEmpty
-                        ? '点开收听'
-                        : eps[i].published,
-                    icon: Icons.play_circle_outline_rounded,
-                    tintIndex: i % 4,
-                    // v2.35:域名进过失败账本的单集先标灰,别让用户点进去才失望
-                    trailing: ListeningBadDomains.contains(eps[i].audioUrl)
-                        ? const RfTag(label: '可能打不开', tintIndex: 0)
-                        : null,
-                    onTap: () => widget.onPlay(eps, i),
-                    last: i == eps.length - 1,
-                  ),
-                if (all.length > eps.length)
-                  Padding(
-                    padding: const EdgeInsets.only(top: RfGap.xs),
-                    child: Text(
-                      '共 ${all.length} 集,当前显示 ${eps.length} 集',
-                      style: RfType.meta(s),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
   }
 }
 

@@ -7,13 +7,13 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:readflow/config/constants.dart';
 import 'package:readflow/services/material_cover_backfill.dart';
 
-/// B4-2「继续读」老数据补抓封面的验收测试。
+/// B4-2 / v2.38「继续读」封面补抓的验收测试。
 ///
-/// 守三件真事（brief 要求原样）：
-/// 1. 抓到的图**写回材料**（不然下次进首页又是排版封面）；
-/// 2. 抓不到**不抛**、不显示破图，且**同一材料只试一次**（用户不会每次进首页
-///    都等一遍超时）；
-/// 3. 只认 http(s)——`file://`/`data:`/本地路径一律不写库。
+/// v2.37 的三个坑（用户第二次反馈"依然没有显示封面"）必须在测试里锁住：
+/// 1. **失败一次就永久拉黑** → 现在按原因给冷却期（拿不到页面 24h、页面没图 30 天）；
+/// 2. 抓取实现走"抓正文"链路，正文闸门一失败连 og:image 都拿不到 →
+///    现在只做"取网页里那张图"，与正文能否阅读无关；
+/// 3. 抓到要能写回材料并把地址交给界面原地换图。
 void main() {
   late Directory hiveDir;
 
@@ -41,23 +41,103 @@ void main() {
       expect(usableMaterialCoverUrl(null), isFalse);
       expect(usableMaterialCoverUrl('https://x.com/a b.jpg'), isFalse);
     });
+
+    test('结果对象的 ok 只认可用的 http(s) 地址', () {
+      expect(const CoverFetchResult.found('https://x.com/a.jpg').ok, isTrue);
+      expect(const CoverFetchResult.found('').ok, isFalse);
+      expect(
+        const CoverFetchResult.failed(CoverFetchFailure.pageNoImage, '无图').ok,
+        isFalse,
+      );
+    });
   });
 
-  group('失败表（Hive 往返）', () {
-    test('记一条失败 → 这条不再补抓;清掉后可以再试', () async {
-      expect(MaterialCoverBackfill.coverFetchFailed(7), isFalse);
-      await MaterialCoverBackfill.markCoverFetchFailed(7);
-      expect(MaterialCoverBackfill.coverFetchFailed(7), isTrue);
+  group('失败表：原因 + 冷却期（v2.38 核心修正）', () {
+    test('「拿不到页面」24 小时后可以重试（不再永久拉黑）', () async {
+      final t0 = DateTime(2026, 12, 14, 9);
+      await MaterialCoverBackfill.markCoverFetchFailed(
+        7,
+        reason: CoverFetchFailure.pageUnreachable,
+        now: t0,
+      );
+      // 冷却期内：不试
+      expect(
+        MaterialCoverBackfill.shouldAttempt(
+          7,
+          now: t0.add(const Duration(hours: 1)),
+        ),
+        isFalse,
+      );
+      expect(MaterialCoverBackfill.shouldBackfill(
+        materialId: 7,
+        url: 'https://example.com/a',
+        now: t0.add(const Duration(hours: 1)),
+      ), isFalse);
+      // 过了 24h：允许再试（这是 v2.37 最坑的地方）
+      expect(
+        MaterialCoverBackfill.shouldAttempt(
+          7,
+          now: t0.add(const Duration(hours: 25)),
+        ),
+        isTrue,
+      );
+    });
 
-      await MaterialCoverBackfill.clearCoverFetchFailed(7);
-      expect(MaterialCoverBackfill.coverFetchFailed(7), isFalse);
+    test('「图片不可用」也是 24h 后可重试', () async {
+      final t0 = DateTime(2026, 12, 14, 9);
+      await MaterialCoverBackfill.markCoverFetchFailed(
+        8,
+        reason: CoverFetchFailure.imageRejected,
+        now: t0,
+      );
+      expect(
+        MaterialCoverBackfill.shouldAttempt(8, now: t0.add(const Duration(hours: 2))),
+        isFalse,
+      );
+      expect(
+        MaterialCoverBackfill.shouldAttempt(8, now: t0.add(const Duration(days: 2))),
+        isTrue,
+      );
+    });
+
+    test('「页面没有配图」长期记住（30 天内不再白抓）', () async {
+      final t0 = DateTime(2026, 12, 14, 9);
+      await MaterialCoverBackfill.markCoverFetchFailed(
+        9,
+        reason: CoverFetchFailure.pageNoImage,
+        now: t0,
+      );
+      expect(
+        MaterialCoverBackfill.shouldAttempt(9, now: t0.add(const Duration(days: 10))),
+        isFalse,
+      );
+      expect(
+        MaterialCoverBackfill.shouldAttempt(9, now: t0.add(const Duration(days: 31))),
+        isTrue,
+      );
+    });
+
+    test('旧格式（v2.37 写的纯时间戳）当「拿不到页面」，24h 后能重试', () async {
+      final t0 = DateTime(2026, 12, 13, 9);
+      await Hive.box(AppConstants.hiveBoxSettings).put(
+        kMaterialCoverFailedKey,
+        <String, Object?>{'11': t0.millisecondsSinceEpoch, 'bad': 'x'},
+      );
+      final entry = MaterialCoverBackfill.failureOf(11);
+      expect(entry, isNotNull);
+      expect(entry!.failure, CoverFetchFailure.pageUnreachable);
+      expect(
+        MaterialCoverBackfill.shouldAttempt(11, now: t0.add(const Duration(days: 2))),
+        isTrue,
+      );
     });
 
     test('超过 300 条丢最旧；脏数据当空', () async {
+      final t0 = DateTime(2026, 12, 14);
       for (var i = 1; i <= 305; i++) {
         await MaterialCoverBackfill.markCoverFetchFailed(
           i,
-          now: DateTime(2026, 12, 13).add(Duration(minutes: i)),
+          now: t0.add(Duration(minutes: i)),
         );
       }
       final ledger = MaterialCoverBackfill.failedLedger();
@@ -72,6 +152,9 @@ void main() {
   });
 
   group('ensureCover：补抓一次并回写', () {
+    MaterialCoverFetcher found(String url) =>
+        (_) async => CoverFetchResult.found(url);
+
     test('已有合法封面：直接返回，不联网、不写库', () async {
       var fetched = 0;
       var wrote = 0;
@@ -81,7 +164,7 @@ void main() {
         url: 'https://example.com/article',
         fetch: (_) async {
           fetched++;
-          return 'https://cdn.example.com/new.jpg';
+          return const CoverFetchResult.found('https://cdn.example.com/new.jpg');
         },
         write: (_, __) async {
           wrote++;
@@ -100,7 +183,7 @@ void main() {
         url: '',
         fetch: (_) async {
           fetched++;
-          return 'https://cdn.example.com/x.jpg';
+          return const CoverFetchResult.found('https://cdn.example.com/x.jpg');
         },
         write: (_, __) async => true,
       );
@@ -113,10 +196,7 @@ void main() {
       final cover = await MaterialCoverBackfill.ensureCover(
         materialId: 3,
         url: 'https://example.com/article',
-        fetch: (url) async {
-          expect(url, 'https://example.com/article');
-          return 'https://cdn.example.com/cover.jpg';
-        },
+        fetch: found('https://cdn.example.com/cover.jpg'),
         write: (id, cover) async {
           writes[id] = cover;
           return true;
@@ -124,13 +204,13 @@ void main() {
       );
       expect(cover, 'https://cdn.example.com/cover.jpg');
       expect(writes, <int, String>{3: 'https://cdn.example.com/cover.jpg'});
-      expect(MaterialCoverBackfill.coverFetchFailed(3), isFalse);
+      expect(MaterialCoverBackfill.failureOf(3), isNull);
     });
 
-    test('抓取抛异常 → 返回 null（不抛给界面）→ 记失败 → 第二次不再抓', () async {
+    test('拿不到页面 → 不抛、记原因；24h 内不重试，过了就重试', () async {
+      final t0 = DateTime(2026, 12, 14, 9);
       var fetched = 0;
-      var wrote = 0;
-      Future<String?> boom(String url) async {
+      Future<CoverFetchResult> boom(String url) async {
         fetched++;
         throw StateError('断网');
       }
@@ -139,32 +219,76 @@ void main() {
         materialId: 4,
         url: 'https://example.com/article',
         fetch: boom,
-        write: (_, __) async {
-          wrote++;
-          return true;
-        },
+        write: (_, __) async => true,
+        now: t0,
       );
       expect(first, isNull);
-      expect(MaterialCoverBackfill.coverFetchFailed(4), isTrue);
-      expect(wrote, 0);
+      expect(
+        MaterialCoverBackfill.failureOf(4)?.failure,
+        CoverFetchFailure.pageUnreachable,
+      );
 
-      // 第二次进首页:失败表里有它 → 直接跳过,不再重复抓
-      final second = await MaterialCoverBackfill.ensureCover(
+      // 冷却期内：连 fetch 都不会被调
+      await MaterialCoverBackfill.ensureCover(
         materialId: 4,
         url: 'https://example.com/article',
         fetch: boom,
         write: (_, __) async => true,
+        now: t0.add(const Duration(hours: 2)),
       );
-      expect(second, isNull);
-      expect(fetched, 1, reason: '同一材料只该试一次（否则每次进首页都等超时）');
+      expect(fetched, 1);
+
+      // 过了 24h：真的会再试一次（v2.37 在这里永远不再试）
+      final again = await MaterialCoverBackfill.ensureCover(
+        materialId: 4,
+        url: 'https://example.com/article',
+        fetch: found('https://cdn.example.com/retry.jpg'),
+        write: (_, __) async => true,
+        now: t0.add(const Duration(hours: 25)),
+      );
+      expect(again, 'https://cdn.example.com/retry.jpg');
+      expect(MaterialCoverBackfill.failureOf(4), isNull, reason: '成功要把失败记录清掉');
     });
 
-    test('抓到的是非 http(s) 地址 → 不写库、记失败、界面保持排版封面', () async {
-      var wrote = 0;
-      final cover = await MaterialCoverBackfill.ensureCover(
+    test('页面没有 og:image → 记「页面没有配图」，长期不再白抓', () async {
+      final t0 = DateTime(2026, 12, 14, 9);
+      var fetched = 0;
+      Future<CoverFetchResult> noImage(String url) async {
+        fetched++;
+        return const CoverFetchResult.failed(
+          CoverFetchFailure.pageNoImage,
+          '没有 og:image',
+        );
+      }
+
+      await MaterialCoverBackfill.ensureCover(
         materialId: 5,
         url: 'https://example.com/article',
-        fetch: (_) async => '/relative/path.jpg',
+        fetch: noImage,
+        write: (_, __) async => true,
+        now: t0,
+      );
+      expect(
+        MaterialCoverBackfill.failureOf(5)?.failure,
+        CoverFetchFailure.pageNoImage,
+      );
+      await MaterialCoverBackfill.ensureCover(
+        materialId: 5,
+        url: 'https://example.com/article',
+        fetch: noImage,
+        write: (_, __) async => true,
+        now: t0.add(const Duration(days: 7)),
+      );
+      expect(fetched, 1, reason: '「页面没有配图」不该反复抓');
+    });
+
+    test('找到的图不可用（非 http）→ 不写库、记「图片不可用」', () async {
+      var wrote = 0;
+      final cover = await MaterialCoverBackfill.ensureCover(
+        materialId: 6,
+        url: 'https://example.com/article',
+        fetch: (_) async =>
+            const CoverFetchResult.failed(CoverFetchFailure.imageRejected, 'data:'),
         write: (_, __) async {
           wrote++;
           return true;
@@ -172,78 +296,49 @@ void main() {
       );
       expect(cover, isNull);
       expect(wrote, 0);
-      expect(MaterialCoverBackfill.coverFetchFailed(5), isTrue);
+      expect(
+        MaterialCoverBackfill.failureOf(6)?.failure,
+        CoverFetchFailure.imageRejected,
+      );
     });
 
-    test('写库失败 → 返回 null 并记失败（不假装成功、下次不反复抓）', () async {
+    test('写库失败 → 返回 null 并记失败（不假装成功、不当场无限重抓）', () async {
       var fetched = 0;
+      Future<CoverFetchResult> ok(String url) async {
+        fetched++;
+        return const CoverFetchResult.found('https://cdn.example.com/c.jpg');
+      }
+
       final cover = await MaterialCoverBackfill.ensureCover(
-        materialId: 6,
+        materialId: 8,
         url: 'https://example.com/article',
-        fetch: (_) async {
-          fetched++;
-          return 'https://cdn.example.com/cover.jpg';
-        },
+        fetch: ok,
         write: (_, __) async => false,
       );
       expect(cover, isNull);
-      expect(MaterialCoverBackfill.coverFetchFailed(6), isTrue);
+      expect(MaterialCoverBackfill.failureOf(8), isNotNull);
 
       await MaterialCoverBackfill.ensureCover(
-        materialId: 6,
+        materialId: 8,
         url: 'https://example.com/article',
-        fetch: (_) async {
-          fetched++;
-          return 'https://cdn.example.com/cover.jpg';
-        },
+        fetch: ok,
         write: (_, __) async => true,
       );
       expect(fetched, 1);
     });
 
-    test('抓取超时（hang）也会被兜住，不让首页后台任务挂死', () async {
+    test('抓取超时（hang）也被兜住：不抛、不让首页后台任务挂死', () async {
       final cover = await MaterialCoverBackfill.ensureCover(
-        materialId: 8,
+        materialId: 10,
         url: 'https://example.com/slow',
-        // 永不完成的实现:验证 .timeout 真的生效（生产是 12 秒）
-        fetch: (_) => Completer<String?>().future,
+        fetch: (_) => Completer<CoverFetchResult>().future,
         write: (_, __) async => true,
         timeout: const Duration(milliseconds: 50),
       );
       expect(cover, isNull);
-      expect(MaterialCoverBackfill.coverFetchFailed(8), isTrue);
-    });
-
-    test('shouldBackfill：已有封面/没地址/试过失败都不该再试', () async {
       expect(
-        MaterialCoverBackfill.shouldBackfill(
-          materialId: 1,
-          storedCoverUrl: 'https://cdn.example.com/a.jpg',
-          url: 'https://example.com/a',
-        ),
-        isFalse,
-      );
-      expect(
-        MaterialCoverBackfill.shouldBackfill(
-          materialId: 1,
-          url: '',
-        ),
-        isFalse,
-      );
-      expect(
-        MaterialCoverBackfill.shouldBackfill(
-          materialId: 1,
-          url: 'https://example.com/a',
-        ),
-        isTrue,
-      );
-      await MaterialCoverBackfill.markCoverFetchFailed(1);
-      expect(
-        MaterialCoverBackfill.shouldBackfill(
-          materialId: 1,
-          url: 'https://example.com/a',
-        ),
-        isFalse,
+        MaterialCoverBackfill.failureOf(10)?.failure,
+        CoverFetchFailure.pageUnreachable,
       );
     });
   });

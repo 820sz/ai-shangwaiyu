@@ -463,15 +463,13 @@ class _MaterialHubHomeViewState extends State<MaterialHubHomeView> {
                     Row(
                       children: <Widget>[
                         Expanded(
-                          child: SizedBox(
-                            height: 42,
-                            child: FilledButton.icon(
-                              onPressed: () => widget.onOpenDaily(d),
-                              icon: const Icon(Icons.play_arrow_rounded,
-                                  size: 19),
-                              label: const Text('开始阅读'),
-                            ),
-                          ),
+                          // v2.38 修「开始阅读」文字被裁：以前这里是
+                          // `SizedBox(height: 42, child: FilledButton.icon(...))`,
+                          // 而主题里的 FilledButton 是 `minimumSize: Size(0, 52)` +
+                          // 上下 14 的内边距 —— 42 的固定高度比按钮自己的内容还矮，
+                          // 文字/圆角就被裁掉一点。现在不给固定高度：按钮按内容自撑，
+                          // 只给一个**不矮于内容**的最小高度，标签换成可省略的行。
+                          child: _startReadingButton(d),
                         ),
                         const SizedBox(width: 8),
                         _circleAction(
@@ -507,6 +505,43 @@ class _MaterialHubHomeViewState extends State<MaterialHubHomeView> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 今日精读卡的主按钮「开始阅读」。
+  ///
+  /// 三条防裁规则（v2.38 真机反馈"文字被裁了一点"）：
+  /// 1. **不套固定高度**：按钮按内容自撑，字号/系统缩放变大时只会变高，不会被切；
+  /// 2. 最小高度给到内容之上（44），并显式压掉主题里 52 的大内边距——
+  ///    既保持卡片里这枚按钮的紧凑观感，又不让"内容 > 容器"；
+  /// 3. 标签用 `Flexible` + 单行省略：窄屏（320dp）上也不会横向溢出被裁。
+  Widget _startReadingButton(MaterialHubDaily d) {
+    return FilledButton(
+      onPressed: () => widget.onOpenDaily(d),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        // 故意**不覆盖 textStyle**:覆盖会把主题里带 fontFamily 的样式顶掉
+        // （测试渲染里会退化成方框,真机上字体家族也可能跟全 App 不一致）。
+        // 高度靠上面的 minimumSize/padding 控制,与字号无关。
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(Icons.play_arrow_rounded, size: 19),
+          SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '开始阅读',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }

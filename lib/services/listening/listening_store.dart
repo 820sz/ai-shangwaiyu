@@ -5,6 +5,7 @@
 /// 真要做"听力统计报表"再考虑进 DB。
 library;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../config/constants.dart';
@@ -203,5 +204,75 @@ class ListeningStore {
     }
     await box.put(keySaved, next);
     return nowSaved;
+  }
+}
+
+/// AI 中文导读缓存(v2.38)。
+///
+/// 为什么缓存：一段导读要一次模型请求，用户来回进出播放页不该每次都重新生成；
+/// 存 `episode id → 中文文字`，命中就**0 请求**。
+/// 为什么不放 DB：和进度/收藏一样是高频小数据，改表结构要写迁移（路线图 §6 的纪律），
+/// 放 settings box 就够。
+class ListeningStudyCache {
+  ListeningStudyCache._();
+
+  static const String keySummaryCn = 'listening_summary_cn';
+
+  /// 缓存上限：settings box 是**同步读**的，塞太多会拖慢启动
+  static const int maxEntries = 120;
+
+  /// 仅测试用：置 true 后不写盘。
+  ///
+  /// 为什么需要：widget 测试跑在假时钟里，`unawaited` 的真实写盘会在用例结束后
+  /// 还在跑，偶发污染后续用例（AGENTS.md 的假时钟坑）。
+  @visibleForTesting
+  static bool debugDisableWrites = false;
+
+  static Box<dynamic>? get _box {
+    try {
+      return Hive.box(AppConstants.hiveBoxSettings);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Map<String, String> _allCn() {
+    final Object? raw = _box?.get(keySummaryCn);
+    if (raw is! Map) return <String, String>{};
+    final Map<String, String> out = <String, String>{};
+    for (final MapEntry<Object?, Object?> e in raw.entries) {
+      if (e.key is String && e.value is String) {
+        final String text = (e.value as String).trim();
+        if (text.isNotEmpty) out[e.key.toString()] = text;
+      }
+    }
+    return out;
+  }
+
+  /// 这一集缓存过的中文导读(null = 没生成过)
+  static String? cachedCn(String episodeId) {
+    if (episodeId.isEmpty) return null;
+    return _allCn()[episodeId];
+  }
+
+  /// 生成完写回(this 只在流式结束后调用一次，不逐块写盘)
+  static Future<void> saveCn(String episodeId, String text) async {
+    if (debugDisableWrites) return;
+    final String body = text.trim();
+    if (episodeId.isEmpty || body.isEmpty) return;
+    final Box<dynamic>? box = _box;
+    if (box == null) return;
+    final Map<String, String> next = _allCn()..[episodeId] = body;
+    // 超上限丢最旧的(按写入顺序)
+    while (next.length > maxEntries) {
+      next.remove(next.keys.first);
+    }
+    await box.put(keySummaryCn, next);
+  }
+
+  static Future<void> clear() async {
+    final Box<dynamic>? box = _box;
+    if (box == null) return;
+    await box.delete(keySummaryCn);
   }
 }

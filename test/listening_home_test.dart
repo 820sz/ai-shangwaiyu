@@ -18,6 +18,7 @@ import 'package:readflow/config/constants.dart';
 import 'package:readflow/config/theme.dart';
 import 'package:readflow/screens/input/listening/listening_home_body.dart';
 import 'package:readflow/services/listening/listening_probe.dart';
+import 'package:readflow/services/listening/listening_reachability.dart';
 import 'package:readflow/widgets/rf/rf.dart';
 
 void main() {
@@ -28,11 +29,17 @@ void main() {
     tmp = await Directory.systemTemp.createTemp('rf_listening_home_test');
     Hive.init(tmp.path);
     await Hive.openBox(AppConstants.hiveBoxSettings);
+    // v2.38：频道页进页面会探测源可达性 —— 这里注入"全部能打开"，
+    // 既不联网，也不会把源折叠起来（本文件测的是筛选/搜索/刷新）。
+    ListeningReachability.debugProbe = (String feedUrl) async => true;
+    ListeningReachability.debugDisableWrites = true;
   });
 
   // 注意（AGENTS.md 假时钟坑）：widget 测试跑在假时钟里，**任何 await 真实 I/O
   // 都会永久挂住** —— 所以这里不做 setUp 清库、tearDownAll 不 await Hive.close。
   tearDownAll(() {
+    ListeningReachability.debugProbe = null;
+    ListeningReachability.debugDisableWrites = false;
     try {
       Hive.close(); // 不 await：等它落盘会把测试文件挂死
     } catch (_) {}
