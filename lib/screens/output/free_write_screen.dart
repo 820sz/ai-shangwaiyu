@@ -63,6 +63,12 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
 
   String? _error;
 
+  /// 首次提交后把用户**送到反馈那一段**（否则他停在上方，会以为"点了没反应"）
+  final GlobalKey _feedbackKey = GlobalKey();
+
+  /// 「改一版」时把视线带回编辑区
+  final GlobalKey _editorKey = GlobalKey();
+
   /// 上次写过的那篇(Hive 记录;只用来给「接上上次那篇」)
   FreeWriteRecord? _lastRecord;
 
@@ -142,6 +148,8 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
         _lastIssueCount = result.issueCount;
         _revising = false;
       });
+      // 反馈在编辑区下方：不把用户带过去，他只会看到"什么都没发生"
+      _revealAfterFrame(_feedbackKey);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -163,6 +171,25 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
       text: prev,
       selection: TextSelection.collapsed(offset: prev.length),
     );
+    // 反馈在下方、按钮在底部：不回编辑区的话用户只觉得"这按钮没用"
+    _revealAfterFrame(_editorKey);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('上一版已填回编辑区，改完再点一次底部按钮')),
+    );
+  }
+
+  /// 下一帧把某个区域滚进视野（找不到就静默跳过，不打断流程）
+  void _revealAfterFrame(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? c = key.currentContext;
+      if (c == null) return;
+      Scrollable.ensureVisible(
+        c,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        alignment: 0.04,
+      );
+    });
   }
 
   /// 可回退:改乱了就换回提交时的那一版
@@ -313,7 +340,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
           index: '02',
           title: _revising ? '改一版：上一版已填回来' : '写在这里',
         ),
-        RfCard(child: _editor(context)),
+        RfCard(key: _editorKey, child: _editor(context)),
 
         if (_error != null)
           Padding(
@@ -325,52 +352,69 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
           ),
 
         // ── 03 三段反馈(提交后才有)────────────────────────────────
-        if (_feedback != null) ...<Widget>[
-          RfSectionTitle(
-            index: '03',
-            title: _revising ? '上一版的反馈（照着改）' : '这一版的人话反馈',
-            action: _revising
-                ? RfTertiaryButton(
-                    label: '换回原稿',
-                    icon: Icons.undo_rounded,
-                    onPressed: _restoreOriginal,
-                  )
-                : null,
+        if (_feedback != null)
+          Column(
+            key: _feedbackKey,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              RfSectionTitle(
+                index: '03',
+                title: _revising ? '上一版的反馈（照着改）' : '这一版的人话反馈',
+                action: _revising
+                    ? RfTertiaryButton(
+                        label: '换回原稿',
+                        icon: Icons.undo_rounded,
+                        onPressed: _restoreOriginal,
+                      )
+                    : null,
+              ),
+              FreeWriteFeedbackView(feedback: _feedback!),
+            ],
           ),
-          FreeWriteFeedbackView(feedback: _feedback!),
-        ],
         const SizedBox(height: RfGap.xl),
       ],
     );
   }
 
+  /// 编辑区：**固定高度、内部自己滚**。
+  ///
+  /// 为什么不让它随文字长高（v2.36 真机反馈"上传材料后卡住不能滑动"）：
+  /// 之前 `maxLines: 16` 会让编辑框在长文时铺满整屏，而 TextField 自己会吃掉
+  /// 手指拖动 —— 用户在框里滑，页面不动，看起来就是"卡死"。
+  /// 现在框高固定，框内滚动、页面照常滚。
   Widget _editor(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
     final FreeWriteRecord? record = _lastRecord;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        TextField(
-          controller: _ctrl,
-          minLines: 7,
-          maxLines: 16,
-          textInputAction: TextInputAction.newline,
-          keyboardType: TextInputType.multiline,
-          style: RfType.body(s).copyWith(height: 1.7),
-          decoration: InputDecoration(
-            hintText: _topic?.example ?? '今天发生的一件小事、一句吐槽、一段读后感 —— 写多写少都行。',
-            // 编辑区是"纸面":卡里再套一层描边框会让留白变成格子。
-            // AppTheme 默认给了 OutlineInputBorder,这里逐个 border 关掉(只关 border 关不住)。
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            disabledBorder: InputBorder.none,
-            errorBorder: InputBorder.none,
-            focusedErrorBorder: InputBorder.none,
-            isDense: true,
-            contentPadding: EdgeInsets.zero,
-            hintStyle: RfType.body(s).copyWith(color: s.inkFaint),
+        SizedBox(
+          height: _feedback == null ? 236 : 150,
+          child: TextField(
+            controller: _ctrl,
+            // expands 必须配 maxLines/minLines 都为 null + 父级给定高度
+            maxLines: null,
+            minLines: null,
+            expands: true,
+            textAlignVertical: TextAlignVertical.top,
+            textInputAction: TextInputAction.newline,
+            keyboardType: TextInputType.multiline,
+            style: RfType.body(s).copyWith(height: 1.7),
+            decoration: InputDecoration(
+              hintText: _topic?.example ?? '今天发生的一件小事、一句吐槽、一段读后感 —— 写多写少都行。',
+              // 编辑区是"纸面":卡里再套一层描边框会让留白变成格子。
+              // AppTheme 默认给了 OutlineInputBorder,这里逐个 border 关掉(只关 border 关不住)。
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+              hintStyle: RfType.body(s).copyWith(color: s.inkFaint),
+            ),
           ),
         ),
         const SizedBox(height: RfGap.xs),

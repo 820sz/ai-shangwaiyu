@@ -213,7 +213,16 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
   Widget build(BuildContext context) {
     return RfPage(
       title: '错误档案',
-      scroll: false,
+      // v2.36：页头跟着内容一起上移（用户投诉"顶部一直悬浮"），
+      // 刷新改成页头动作 —— 不再需要整页只有一个 ListView 才能下拉刷新。
+      actions: <Widget>[
+        RfHeaderAction(
+          icon: Icons.refresh_rounded,
+          tooltip: '刷新',
+          onTap: _loading ? null : _load,
+        ),
+      ],
+      // 内容自己排（页签/统计/列表在同一个滚动区里），所以这里给 Column
       body: _buildBody(),
     );
   }
@@ -233,25 +242,44 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
     }
     final base = _tab == 0 ? _active : _fixed;
     final list = _filtered(base);
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: Column(
-        children: [
-          _buildTabs(base, list),
-          _buildDashSummary(base, list),
-          Expanded(
-            // 空态也套一层可滚动容器:否则空列表时 RefreshIndicator 拉不动,
-            // 用户以为"下拉刷新坏了"
-            child: list.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: Insets.page,
-                    children: [_buildEmpty(base)],
-                  )
-                : _buildList(list),
-          ),
-        ],
-      ),
+    // v2.36 真机反馈：「整个一大块信息块一直悬在屏幕上方」。
+    // 根因：页签/来源筛选/统计条原来放在 `scroll: false` 的 Column 顶部，
+    // 也就是**滚动容器之外** → 永远钉在那儿，把列表挤成一条缝。
+    // 现在它们和列表在同一个滚动区域里，一起滚走。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _buildTabs(base, list),
+        _buildDashSummary(base, list),
+        if (list.isEmpty)
+          Padding(padding: Insets.page, child: _buildEmpty(base))
+        else
+          for (int i = 0; i < list.length; i++)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Insets.page.left,
+                i == 0 ? Gap.xxs : Gap.xs,
+                Insets.page.right,
+                i == list.length - 1 ? Gap.xl : 0,
+              ),
+              child: _buildCard(list[i]),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildCard(_ErrorTag tag) {
+    return _ErrorTagCard(
+      tag: tag,
+      // 已改正页签里的按钮固定是「恢复为待处理」,用 fixed 标志而不是时刻
+      isFixed: _tab == 1,
+      // 复发 = 标过已改正之后 last_at 又变晚(见 _fixedAtKey 的说明);
+      // 只有待处理页签才可能是复发
+      fixedAt: _tab == 0 ? _fixedAt['${tag.id}'] : null,
+      onToggle: () => _setStatus(tag, toFixed: _tab == 0),
+      // v2.31(用户 12/10 第 3 条):整卡可点 → 详情页(此前只有"标记已改正"
+      // 一个按钮,用户点条目没有任何反应,才会觉得"点进去也只有记录")
+      onTap: () => _showDetail(tag),
     );
   }
 
@@ -533,26 +561,6 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _buildList(List<_ErrorTag> list) {
-    return ListView.separated(
-      padding: Insets.page.copyWith(top: Gap.xxs, bottom: Gap.xl),
-      itemCount: list.length,
-      separatorBuilder: (_, _) => const SizedBox(height: Gap.xs),
-      itemBuilder: (context, i) => _ErrorTagCard(
-        tag: list[i],
-        // 已改正页签里的按钮固定是「恢复为待处理」,用 fixed 标志而不是时刻
-        isFixed: _tab == 1,
-        // 复发 = 标过已改正之后 last_at 又变晚(见 _fixedAtKey 的说明);
-        // 只有待处理页签才可能是复发
-        fixedAt: _tab == 0 ? _fixedAt['${list[i].id}'] : null,
-        onToggle: () => _setStatus(list[i], toFixed: _tab == 0),
-        // v2.31(用户 12/10 第 3 条):整卡可点 → 详情页(此前只有"标记已改正"
-        // 一个按钮,用户点条目没有任何反应,才会觉得"点进去也只有记录")
-        onTap: () => _showDetail(list[i]),
       ),
     );
   }

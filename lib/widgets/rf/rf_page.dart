@@ -17,6 +17,8 @@
 /// `DashPageHead`/`BriefDateHead`/`PaperScaffold` 的头部全部收敛到这里。
 library;
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../../config/v4_theme.dart';
@@ -35,7 +37,13 @@ import 'rf_tokens.dart';
 ///   body: Column(children: <Widget>[ ... ]),
 /// )
 /// ```
-class RfPage extends StatelessWidget {
+///
+/// v2.36（用户反馈「顶部大 UI 一直悬浮、没有琉璃玻璃、下滑不收」）：
+/// - 页头**跟着内容一起上移**（不再像 AppBar 那样钉死）；
+/// - 页头自带**毛玻璃**（BackdropFilter 真模糊底色，不是纯色渐变冒充）；
+/// - 滚过阈值后，顶部浮出一条**收起的迷你玻璃条**（返回键 + 小标题 + 动作），
+///   继续往回滑就消失 —— 这样"看标题"和"省屏幕"两件事都不丢。
+class RfPage extends StatefulWidget {
   const RfPage({
     super.key,
     required this.title,
@@ -102,55 +110,201 @@ class RfPage extends StatelessWidget {
   final double backdropOpacity;
 
   @override
+  State<RfPage> createState() => _RfPageState();
+}
+
+class _RfPageState extends State<RfPage> {
+  /// 是否已滚过阈值（= 顶部迷你玻璃条可见）
+  bool _collapsed = false;
+
+  /// 收起的判定阈值：页头大约 88~120 高，滚过它就当"大标题已离开"
+  static const double _collapseAt = 56;
+
+  bool _onScroll(ScrollNotification n) {
+    if (!widget.scroll) return false;
+    if (n.depth != 0) return false; // 只认最外层滚动（编辑框内部滚动不算）
+    if (n is! ScrollUpdateNotification && n is! ScrollEndNotification) {
+      return false;
+    }
+    final bool next = n.metrics.pixels > _collapseAt;
+    if (next != _collapsed) setState(() => _collapsed = next);
+    return false;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final bool showBack = back ?? Navigator.of(context).canPop();
+    final bool showBack = widget.back ?? Navigator.of(context).canPop();
+    final Widget body = widget.body ?? const SizedBox.shrink();
     return Scaffold(
       backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+      resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
       body: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          RfBackdrop(opacity: backdropOpacity),
+          RfBackdrop(opacity: widget.backdropOpacity),
           SafeArea(
             bottom: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                RfPageHeader(
-                  title: title,
-                  eyebrow: eyebrow,
-                  subtitle: subtitle,
-                  actions: actions,
-                  showBack: showBack,
-                  onBack: onBack,
-                ),
-                if (subHeader != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: subHeader,
+            child: widget.scroll
+                // 可滚动页：页头跟着内容走（用户明确要求"下滑时上移/收起"）
+                ? NotificationListener<ScrollNotification>(
+                    onNotification: _onScroll,
+                    child: CustomScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      slivers: <Widget>[
+                        SliverToBoxAdapter(
+                          child: RfPageHeader(
+                            title: widget.title,
+                            eyebrow: widget.eyebrow,
+                            subtitle: widget.subtitle,
+                            actions: widget.actions,
+                            showBack: showBack,
+                            onBack: widget.onBack,
+                          ),
+                        ),
+                        if (widget.subHeader != null)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                              child: widget.subHeader,
+                            ),
+                          ),
+                        SliverPadding(
+                          padding: widget.padding,
+                          sliver: SliverToBoxAdapter(child: body),
+                        ),
+                      ],
+                    ),
+                  )
+                // 不可滚动页：自己管滚动，页头固定（列表页/阅读器这类）
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      RfPageHeader(
+                        title: widget.title,
+                        eyebrow: widget.eyebrow,
+                        subtitle: widget.subtitle,
+                        actions: widget.actions,
+                        showBack: showBack,
+                        onBack: widget.onBack,
+                      ),
+                      if (widget.subHeader != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: widget.subHeader,
+                        ),
+                      Expanded(child: body),
+                      if (widget.bottomNavigationBar != null)
+                        widget.bottomNavigationBar!,
+                    ],
                   ),
-                Expanded(
-                  child: scroll
-                      ? SingleChildScrollView(
-                          padding: padding,
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          child: body ?? const SizedBox.shrink(),
-                        )
-                      : (body ?? const SizedBox.shrink()),
-                ),
-                if (bottomNavigationBar != null) bottomNavigationBar!,
-              ],
-            ),
           ),
-          if (bottomBar != null)
+          // 收起后的迷你玻璃条：只在可滚动页、滚过阈值后出现
+          if (widget.scroll)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _RfCollapsedBar(
+                title: widget.title,
+                actions: widget.actions,
+                showBack: showBack,
+                onBack: widget.onBack,
+                visible: _collapsed,
+              ),
+            ),
+          if (widget.bottomBar != null)
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: RfBottomBar(child: bottomBar!),
+              child: RfBottomBar(child: widget.bottomBar!),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 收起时顶部的迷你毛玻璃条（返回键 + 标题 + 动作）。
+///
+/// 用 `IgnorePointer` + 透明度控制：隐藏时完全不参与命中测试，
+/// 免得挡住页头自己的返回键。
+class _RfCollapsedBar extends StatelessWidget {
+  const _RfCollapsedBar({
+    required this.title,
+    required this.visible,
+    this.actions,
+    this.showBack = false,
+    this.onBack,
+  });
+
+  final String title;
+  final bool visible;
+  final List<Widget>? actions;
+  final bool showBack;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final V4Skin s = V4Skin.of(context);
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: ClipRect(
+          child: BackdropFilter(
+            // 真模糊：底下的内容被揉开，才是"琉璃"而不是一块白塑料
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+              decoration: BoxDecoration(
+                color: s.dark
+                    ? s.pageBg.withValues(alpha: 0.72)
+                    : Colors.white.withValues(alpha: 0.72),
+                border: Border(
+                  bottom: BorderSide(color: RfGlass.hairline(s)),
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Row(
+                  children: <Widget>[
+                    if (showBack) ...<Widget>[
+                      RfHeaderAction(
+                        icon: Icons.arrow_back_ios_new_rounded,
+                        onTap: onBack ?? () => Navigator.of(context).maybePop(),
+                        size: 16,
+                        dimension: 30,
+                        glass: true,
+                      ),
+                      const SizedBox(width: RfGap.xs),
+                    ],
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RfType.rowTitle(s).copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (actions != null)
+                      for (final Widget a in actions!)
+                        Padding(
+                          padding: const EdgeInsets.only(left: RfGap.xs),
+                          child: a,
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

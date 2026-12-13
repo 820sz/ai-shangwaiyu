@@ -21,6 +21,7 @@ import '../../../services/listening/listening_catalog.dart';
 import '../../../services/listening/listening_exercise.dart';
 import '../../../services/listening/listening_shadowing.dart';
 import '../../../services/listening/listening_store.dart';
+import '../../../services/voice/voice_service.dart';
 import '../../../widgets/rf/rf.dart';
 import 'listening_dictation_screen.dart';
 import 'listening_exercise_screen.dart';
@@ -77,6 +78,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   int _lastSavedSec = -100;
   double _speed = 1.0;
   late bool _saved;
+
+  /// AI 朗读简介（不依赖源站）正在出声
+  bool _busyAiRead = false;
 
   ListeningEpisode get _episode => _playlist[_index];
 
@@ -224,6 +228,36 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         const SnackBar(content: Text('没有可用的浏览器:可以复制音频地址到浏览器里打开')),
       );
     }
+  }
+
+  /// v2.36 兜底:**不依赖源站**也能听。
+  ///
+  /// 播客音频常挂在美国的 CDN / 广告中转链上，国内网络经常整条链打不开；
+  /// 但只要配了 DeepSeek Key，语音合成（api.deepseek.com）是通的 ——
+  /// 所以把这一集的文字简介交给 AI 朗读，至少"听"这件事能成立，
+  /// 也能接着用已有的「跟读」「听写」。
+  Future<void> _aiRead() async {
+    final String text = widget.episode.summary.trim();
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('这一集没有文字简介，AI 没法朗读')),
+      );
+      return;
+    }
+    setState(() => _busyAiRead = true);
+    await _audio.pause().catchError((_) {});
+    final VoiceResult r = await VoiceService.instance.speakSentence(text);
+    if (!mounted) return;
+    setState(() => _busyAiRead = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          r.ok
+              ? '正在用「${r.engineLabel}」朗读这一集的简介'
+              : '朗读失败：${r.note ?? '检查语音设置'}',
+        ),
+      ),
+    );
   }
 
   Future<void> _saveProgress({bool finished = false}) async {
@@ -508,6 +542,14 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
             icon: Icons.open_in_browser_rounded,
             expand: true,
             onPressed: _openInBrowser,
+          ),
+          const SizedBox(height: RfGap.xs),
+          // 源站整条链打不开时的可靠出口：AI 朗读（走 DeepSeek，国内可达）
+          RfSecondaryButton(
+            label: _busyAiRead ? '正在朗读…' : '让 AI 朗读这一集（不用源站）',
+            icon: Icons.record_voice_over_outlined,
+            expand: true,
+            onPressed: _busyAiRead ? null : _aiRead,
           ),
           if (_playlist.length > 1) ...<Widget>[
             const SizedBox(height: RfGap.md),

@@ -115,8 +115,12 @@ class AudioService {
     }
     // 探测通过就撤掉这个域名的"可能打不开"标记
     await ListeningBadDomains.forget(target);
+    // 播客的 enclosure 常是 4 跳中转地址（tracking → 广告中转 → CDN）。
+    // 探测已经跟着跳完并拿到了**真实地址**，就把它交给播放器 ——
+    // 让播放器再啃一遍跳转链，是手机上最容易挂的一步。
+    final String playUrl = probe.finalUrl ?? target;
     try {
-      await _p.setUrl(target);
+      await _p.setUrl(playUrl);
       _currentUrl = target;
     } catch (e) {
       _currentUrl = null;

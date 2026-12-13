@@ -424,6 +424,8 @@ Future<void> _render(
   String fileName,
   Widget screen, {
   bool providers = true,
+  /// 截图前对页面做点事（滚动/点击），用来验收"滑动之后"的状态
+  Future<void> Function(WidgetTester tester)? act,
 }) async {
   addTearDown(tester.view.reset);
   tester.view.physicalSize = const Size(390, 844);
@@ -463,6 +465,9 @@ Future<void> _render(
   for (var i = 0; i < 12; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump(const Duration(milliseconds: 80));
+  }
+  if (act != null) {
+    await act(tester);
   }
   await _capture(tester, key, fileName);
   await tester.pumpWidget(const SizedBox.shrink());
@@ -577,6 +582,35 @@ void main() {
 
   testWidgets('render 错误档案(A 诊断台)', (WidgetTester tester) async {
     await _render(tester, 'assist-mine-impl-error-archive.png', const ErrorArchiveScreen());
+  });
+
+  // v2.36 用户真机反馈：「错误档案整个一大块信息块一直悬在屏幕上方」。
+  // 这条守的是"下滑之后统计块必须跟着滚走"，不是"截图好看"。
+  testWidgets('render 错误档案 · 下滑后（统计块跟着滚走，不再钉在顶部）', (WidgetTester tester) async {
+    double topBefore = 0;
+    await _render(
+      tester,
+      'assist-mine-impl-error-archive-scrolled.png',
+      const ErrorArchiveScreen(),
+      act: (WidgetTester t) async {
+        final Finder summary = find.textContaining('最需要处理的是');
+        expect(summary, findsWidgets, reason: '先确认统计块真的渲染出来了');
+        topBefore = t.getRect(summary.first).top;
+        // 页面现在是 RfPage 的 CustomScrollView（页头也在滚动区里）
+        await t.drag(find.byType(CustomScrollView).first, const Offset(0, -320));
+        await t.pump(const Duration(milliseconds: 120));
+        await t.pump(const Duration(milliseconds: 120));
+        // 滚出去之后 ListView 会把这块回收掉（树里就找不到了）——这本身就是
+        // "它跟着列表走了"的证据；还在树里的情况再比位置。
+        final bool scrolledOut = summary.evaluate().isEmpty;
+        final double topNow = scrolledOut ? -1e9 : t.getRect(summary.first).top;
+        expect(
+          topNow,
+          lessThan(topBefore - 100),
+          reason: '统计块必须随着列表一起上移；钉在顶部就是用户投诉的那个"悬空大块"',
+        );
+      },
+    );
   });
 
   testWidgets('render API 设置(换 V4JellyAppBar)', (WidgetTester tester) async {

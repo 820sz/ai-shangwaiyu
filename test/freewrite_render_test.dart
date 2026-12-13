@@ -323,7 +323,10 @@ void main() {
     await tester.pump();
     expect(find.text('看看改得怎么样'), findsOneWidget);
     // 可回退：改乱了能一键换回提交时的那一版
+    // （v2.36：提交后会把用户带到反馈区，"换回原稿"可能在当前视野之外，先滚过去）
     expect(find.text('换回原稿'), findsOneWidget);
+    await tester.ensureVisible(find.text('换回原稿'));
+    await tester.pump();
     await tester.tap(find.text('换回原稿'));
     await tester.pump();
     expect(

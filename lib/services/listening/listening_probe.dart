@@ -52,6 +52,7 @@ class ListeningProbeResult {
     this.bytes = 0,
     this.ms = 0,
     this.reason = '',
+    this.finalUrl,
   });
 
   final ListeningProbeFailure failure;
@@ -67,6 +68,13 @@ class ListeningProbeResult {
   /// 给用户看的人话
   final String reason;
 
+  /// **跳转链走完后的真实地址**(v2.36)。
+  ///
+  /// 为什么需要它:播客的 enclosure 常是 `tracking.xxx → 广告中转 → CDN`
+  /// 这种 4 跳地址。我们能在这里跟着跳完并拿到最终 URL,
+  /// 就把它直接交给播放器,省得播放器自己再去啃跳转链（在手机上那一步最容易挂)。
+  final String? finalUrl;
+
   bool get ok => failure == ListeningProbeFailure.none;
 
   /// 这个失败该不该记账到域名:单集下架(404)不算域名问题,不记。
@@ -81,6 +89,7 @@ class ListeningProbeResult {
         'bytes': bytes,
         'ms': ms,
         'reason': reason,
+        if (finalUrl != null) 'finalUrl': finalUrl,
       };
 }
 
@@ -203,6 +212,8 @@ class ListeningProbe {
         contentType: contentType,
         bytes: bytes,
       );
+      // realUri = 跳转链走完后的真实地址（跟着 followRedirects 拿到的）
+      final String finalUrl = res.realUri.toString();
       return ListeningProbeResult(
         failure: classified.failure,
         statusCode: res.statusCode,
@@ -210,6 +221,7 @@ class ListeningProbe {
         bytes: bytes,
         ms: watch.elapsedMilliseconds,
         reason: classified.reason,
+        finalUrl: classified.ok && finalUrl != target ? finalUrl : null,
       );
     } catch (e) {
       watch.stop();
