@@ -204,11 +204,13 @@ class VoiceService {
     }
 
     final voice = cfg.voiceFor(accent);
-    final speed = cfg.speedFor(slow);
+    // DeepSeek TTS 不支持调语速：**同一段音频只合成一次**（缓存 key 不含语速），
+    // 慢速靠播放器降速（0.6×），这样既能慢放又不会重复花钱。
     final key = AudioCache.keyFor(
-      model: cfg.model.trim(),
+      // 不含语速：慢速只是播放倍速，音频本身同一份（省一次计费）
+      model: 'deepseek-tts',
       voice: voice,
-      speed: speed,
+      speed: VoiceConfig.normalSpeed,
       text: text,
     );
 
@@ -216,7 +218,7 @@ class VoiceService {
     final cache = await _ensureCache(cfg);
     if (cache != null) {
       final hit = await cache.get(key);
-      if (hit != null && await _playFile(hit.path)) {
+      if (hit != null && await _playFile(hit.path, speed: _playSpeed(slow))) {
         return const VoiceResult(
           ok: true,
           fromCache: true,
@@ -230,7 +232,7 @@ class VoiceService {
     }
 
     // ④ DeepSeek 语音
-    final synth = await _synthesize(cfg, text: text, voice: voice, speed: speed);
+    final synth = await _synthesize(cfg, text: text, voice: voice);
     if (!synth.ok) {
       return _speakSystem(text,
           accent: accent,
@@ -247,7 +249,7 @@ class VoiceService {
       return _speakSystem(text,
           accent: accent, slow: slow, note: '语音缓存写入失败,已用系统发音');
     }
-    if (await _playFile(file.path)) {
+    if (await _playFile(file.path, speed: _playSpeed(slow))) {
       return const VoiceResult(
         ok: true,
         fromCache: false,
@@ -305,19 +307,18 @@ class VoiceService {
     VoiceConfig cfg, {
     required String text,
     required String voice,
-    required double speed,
   }) async {
     final uri = cfg.buildEndpoint();
     if (uri == null) {
       return const _Synth.fail(_VoiceFailure.notConfigured, '语音接口地址无效');
     }
-    // OpenAI 兼容形态:model / input / voice / speed / response_format
+    // DeepSeek 官方 TTS（POST /v1/tools/tts）：
+    //   {"text": "...", "voice_id": "stella"|"tide", "format": "wav"}
+    // 注意：没有 model / speed 参数（语速靠播放器降速），format 默认就是 wav。
     final body = <String, dynamic>{
-      'model': cfg.model.trim(),
-      'input': text,
-      'voice': voice,
-      'speed': speed,
-      'response_format': 'mp3',
+      'text': text,
+      'voice_id': voice,
+      'format': 'wav',
     };
     try {
       final res = await _ensureHttp().call(
@@ -430,7 +431,6 @@ class VoiceService {
       cfg,
       text: 'Hello, this is a voice test.',
       voice: cfg.voiceFor(a),
-      speed: VoiceConfig.normalSpeed,
     );
     if (synth.ok) {
       final kb = (synth.bytes!.length / 1024).toStringAsFixed(1);
@@ -494,15 +494,23 @@ class VoiceService {
     return dio.post;
   }
 
-  Future<bool> _playFile(String path) async {
+  Future<bool> _playFile(String path, {double speed = 1.0}) async {
     try {
-      await _ensurePlayer().playFile(path);
+      final VoiceAudioPlayer player = _ensurePlayer();
+      // 慢速靠**播放器降速**：DeepSeek TTS 不支持调语速（官方文档明确），
+      // 所以合成一次、慢放/正常放都复用同一份音频。
+      await player.setSpeed(speed);
+      await player.playFile(path);
       return true;
     } catch (e) {
       debugPrint('ReadFlow 语音播放失败: $e');
       return false;
     }
   }
+
+  /// 慢速开关 → 播放器倍速（与服务端无关）
+  static double _playSpeed(bool slow) =>
+      slow ? VoiceConfig.slowSpeed : VoiceConfig.normalSpeed;
 
   // ═══════════════ 生命周期 ═══════════════
 

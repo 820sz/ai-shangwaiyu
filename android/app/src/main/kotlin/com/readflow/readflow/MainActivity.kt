@@ -202,7 +202,10 @@ class MainActivity : FlutterActivity() {
                     }
                     try {
                         val dir = File(cacheDir, "recordings").apply { mkdirs() }
-                        val f = File(dir, "rec_${System.currentTimeMillis()}.m4a")
+                        // DeepSeek ASR 只吃 16 位 PCM WAV 或 Ogg Opus（官方文档），
+                        // 所以这里录 OGG/OPUS；API < 29 没有 OPUS 编码器，会走 catch 分支
+                        // 报"录音启动失败"，Dart 侧提示这台设备暂不支持语音输入。
+                        val f = File(dir, "rec_${System.currentTimeMillis()}.ogg")
                         @Suppress("DEPRECATION")
                         val r = if (android.os.Build.VERSION.SDK_INT >= 31) {
                             android.media.MediaRecorder(this)
@@ -210,8 +213,8 @@ class MainActivity : FlutterActivity() {
                             android.media.MediaRecorder()
                         }
                         r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
-                        r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
-                        r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                        r.setOutputFormat(android.media.MediaRecorder.OutputFormat.OGG)
+                        r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.OPUS)
                         r.setAudioSamplingRate(16000)
                         r.setAudioChannels(1)
                         r.setAudioEncodingBitRate(32000)

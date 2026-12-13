@@ -37,6 +37,12 @@ class _FakeSystem implements SystemTtsBackend {
 /// 假播放器：只记录被播放的文件路径。
 class _FakePlayer implements VoiceAudioPlayer {
   final List<String> played = <String>[];
+  final List<double> speeds = <double>[];
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    speeds.add(speed);
+  }
 
   @override
   Future<void> playFile(String path) async {

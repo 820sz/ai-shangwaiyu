@@ -42,7 +42,7 @@ class AsrResult {
 
   static const AsrResult notConfigured = AsrResult(
     ok: false,
-    note: '还没配置语音识别:在设置里填语音识别模型名(走你已配的 DeepSeek Key)',
+    note: '还没配置 DeepSeek API Key:去「API 设置」填上 Key,语音识别就能用',
   );
 }
 
@@ -75,13 +75,15 @@ class AsrService {
 
   static const String keyAsrModel = 'voice_asr_model';
   static const String keyAsrPath = 'voice_asr_path';
-  static const String defaultAsrPath = '/audio/transcriptions';
+  /// DeepSeek 语音识别端点（官方文档：POST /v1/tools/asr，multipart 的 file 字段）
+  static const String defaultAsrPath = '/v1/tools/asr';
 
   final VoiceConfig Function() _loadConfig;
   final AsrHttpPost? _httpPost;
 
   /// 当前配置能不能转写（设置页/界面据此显示"可用/未配置"）
-  bool get configured => _model().isNotEmpty && _apiKey().isNotEmpty;
+  /// 识别只要 Key（官方接口没有 model 字段）—— 配了 DeepSeek Key 就能用
+  bool get configured => _apiKey().isNotEmpty;
 
   String _model() => _hiveGet(keyAsrModel)?.toString().trim() ?? '';
 
@@ -117,7 +119,7 @@ class AsrService {
   Future<AsrResult> transcribe(File file, {String language = 'en'}) async {
     final String key = _apiKey();
     final String model = _model();
-    if (key.isEmpty || model.isEmpty) return AsrResult.notConfigured;
+    if (key.isEmpty) return AsrResult.notConfigured;
     if (!file.existsSync()) {
       return const AsrResult(ok: false, note: '录音文件不见了,再录一次');
     }
@@ -219,11 +221,10 @@ class AsrService {
         'User-Agent': 'ReadFlow/2.33 (personal study)',
       },
     ));
+    // 官方接口只认 multipart 的 file 字段（16 位 PCM WAV 或 Ogg Opus，≤8MiB/≤120s），
+    // 多塞 model/language 反而是未定义行为，这里只发 file。
     final FormData form = FormData.fromMap(<String, Object?>{
-      'file': await MultipartFile.fromFile(filePath, filename: 'audio.m4a'),
-      'model': model,
-      'language': language,
-      'response_format': 'json',
+      'file': await MultipartFile.fromFile(filePath, filename: 'audio.wav'),
     });
     final Response<dynamic> resp = await dio.postUri<dynamic>(uri, data: form);
     final Object? data = resp.data;

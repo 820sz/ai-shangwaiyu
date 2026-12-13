@@ -88,6 +88,9 @@ class FlutterTtsBackend implements SystemTtsBackend {
 /// 全 App 单例 —— TTS 句子/单词不该抢占听力播放器,也不能被听力播放器打断。
 abstract class VoiceAudioPlayer {
   /// 播放本地文件;失败抛异常(由 VoiceService 捕获并降级)
+  /// 播放前设置倍速（慢速朗读靠它，DeepSeek TTS 本身不支持调语速）
+  Future<void> setSpeed(double speed);
+
   Future<void> playFile(String path);
 
   Future<void> stop();
@@ -111,6 +114,11 @@ class JustAudioVoicePlayer implements VoiceAudioPlayer {
     } catch (e) {
       debugPrint('ReadFlow 语音会话配置失败(忽略): $e');
     }
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    await _p.setSpeed(speed);
   }
 
   @override

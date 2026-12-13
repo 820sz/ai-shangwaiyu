@@ -21,6 +21,7 @@ import '../../../services/listening/listening_exercise.dart';
 import '../../../services/listening/listening_shadowing.dart';
 import '../../../services/listening/listening_store.dart';
 import '../../../widgets/rf/rf.dart';
+import 'listening_dictation_screen.dart';
 import 'listening_exercise_screen.dart';
 import 'listening_shadowing_screen.dart';
 
@@ -289,11 +290,20 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                         expand: true,
                         onPressed: _openShadowing,
                       ),
+                    if (widget.episode.link.trim().isNotEmpty) ...<Widget>[
+                      const SizedBox(height: RfGap.xs),
+                      RfSecondaryButton(
+                        label: '听写几句',
+                        icon: Icons.keyboard_alt_outlined,
+                        expand: true,
+                        onPressed: _openDictation,
+                      ),
+                    ],
                     const SizedBox(height: RfGap.xs),
                     const RfNotice(
                       icon: Icons.info_outline_rounded,
-                      text: '理解题按节目简介出；跟读的示范音是系统/DeepSeek 发音，'
-                          '不是主播原声（没有逐字稿与时间戳）。',
+                      text: '理解题按节目简介出；跟读/听写的示范音是系统/DeepSeek 发音，'
+                          '不是主播原声；听写文字来自节目页，不是逐字稿。',
                     ),
                   ],
                   if ((widget.episode.summary).isNotEmpty) ...<Widget>[
@@ -374,6 +384,18 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   Future<void> _toggleSaved() async {
     final bool now = await ListeningStore.toggleSaved(widget.episode);
     if (mounted) setState(() => _saved = now);
+  }
+
+  void _openDictation() {
+    _audio.pause().catchError((_) {});
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ListeningDictationScreen(
+          episode: widget.episode,
+          sourceLabel: widget.sourceLabel,
+        ),
+      ),
+    );
   }
 
   void _openShadowing() {

@@ -158,19 +158,21 @@ void main() {
       );
     }
 
-    test('未配置识别模型 → 直接说未配置，不发请求', () async {
+    test('没配 API Key → 直接说未配置，不发请求', () async {
       int calls = 0;
       final File f = File('${tmp.path}/a.m4a')..writeAsBytesSync(<int>[1, 2, 3]);
       final AsrService svc = AsrService(
         config: () => const VoiceConfig(
           engine: VoiceEngine.auto,
+          // 语音识别只要 Key（官方接口没有 model 字段）——这里故意把 model/音色留空，
+          // 只缺 Key，就应该"不发请求、直接说未配置"。
           model: '',
           voiceUs: '',
           voiceUk: '',
-          apiPath: '/audio/speech',
+          apiPath: '/v1/tools/asr',
           slow: false,
-          apiKey: 'sk-test-only',
-          baseUrl: 'https://example.invalid/v1',
+          apiKey: null,
+          baseUrl: 'https://example.invalid',
         ),
         http: ({
           required Uri uri,
@@ -185,7 +187,7 @@ void main() {
       );
       final AsrResult r = await svc.transcribe(f);
       expect(r.ok, isFalse);
-      expect(r.note, contains('还没配置'));
+      expect(r.note, contains('Key'));
       expect(calls, 0);
     });
 

@@ -16,6 +16,7 @@ import '../../services/material_prefs.dart';
 import '../../widgets/material_cover.dart';
 import '../../widgets/rf/rf.dart';
 import 'find_material_screen.dart';
+import 'material_center_screen.dart';
 import 'material_reader_screen.dart';
 import 'process_chat.dart';
 import 'ai_article_screen.dart';
@@ -140,6 +141,16 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   }
 
   /// 「找材料」唯一入口:自由搜 / 按我的情况找 / 按频道。
+  void _openMaterialCenter() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MaterialCenterScreen()),
+    ).then((_) {
+      if (!mounted) return;
+      _loadShelf();
+    });
+  }
+
   void _openFindMaterial() {
     Navigator.push(
       context,
@@ -225,6 +236,20 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
                     vertical: 11,
                   ),
                   onTap: _openFindMaterial,
+                ),
+                // 用户 2026-12-14 反馈「材料中心功能没了」：v2.32 把它收进"找材料"里，
+                // 但材料中心是**按频道/分类浏览 + 我的材料管理**的主入口，藏太深。
+                // 这里单独留一行，和"找材料"并列（找 = 主动搜，材料中心 = 逛）。
+                RfListRow(
+                  title: '材料中心',
+                  subtitle: '按频道浏览 / 分类找 / 我保存的材料',
+                  icon: Icons.dashboard_customize_outlined,
+                  tintIndex: 3,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RfGap.md,
+                    vertical: 11,
+                  ),
+                  onTap: _openMaterialCenter,
                   last: _bandAdvice == null,
                 ),
                 if (_bandAdvice == null)

@@ -60,8 +60,8 @@ class VoiceConfig {
   const VoiceConfig({
     this.engine = VoiceEngine.auto,
     this.model = '',
-    this.voiceUs = '',
-    this.voiceUk = '',
+    this.voiceUs = voiceStella,
+    this.voiceUk = voiceTide,
     this.apiPath = defaultPath,
     this.slow = false,
     this.apiKey,
@@ -70,9 +70,16 @@ class VoiceConfig {
     this.cacheMaxBytes = defaultCacheMaxBytes,
   });
 
-  /// OpenAI 兼容语音接口的默认路径(拼在用户已配置的 DeepSeek baseUrl 后面)。
-  /// 端点若与 OpenAI 形态不一致,设置页可改这里(存 Hive,不写死代码)。
-  static const String defaultPath = '/v1/audio/speech';
+  /// DeepSeek 语音合成端点（官方文档：`POST /v1/tools/tts`）。
+  ///
+  /// 拼在用户已配置的 DeepSeek baseUrl（默认 `https://api.deepseek.com`）后面；
+  /// 要换端点改设置页（存 Hive，不写死代码）。
+  static const String defaultPath = '/v1/tools/tts';
+
+  /// DeepSeek TTS 的两个音色（官方只有这两个，**没有"美音/英音"之分**）：
+  /// `stella` = 海星·女声（默认），`tide` = 暗潮·男声。
+  static const String voiceStella = 'stella';
+  static const String voiceTide = 'tide';
 
   /// DeepSeek 请求体里的 `speed`(慢速 0.6× —— 路线图约定的档位)
   static const double slowSpeed = 0.6;
@@ -129,17 +136,17 @@ class VoiceConfig {
 
   bool get hasVoice => voiceFor('us').isNotEmpty;
 
-  /// DeepSeek 语音是否"整体已配置"(引擎状态文案用)
-  bool get deepseekConfigured => hasApiKey && hasModel && hasVoice;
+  /// DeepSeek 语音只要 **Key + 音色**（音色有默认值 stella）⇒ 配了 Key 就能直接出声。
+  /// TTS 接口没有 `model` 参数，所以不再要求填模型名（旧字段保留只为兼容老配置）。
+  bool get deepseekConfigured => hasApiKey && hasVoice;
 
   /// 该口音这次能不能真的走 DeepSeek
   bool deepseekReady(String accent) =>
-      hasApiKey && hasModel && voiceFor(accent).isNotEmpty;
+      hasApiKey && voiceFor(accent).isNotEmpty;
 
   /// 未配置时给界面的"人话"原因(不报错,只说明将用系统发音)
   String missingReason(String accent) {
     if (!hasApiKey) return '未配置 DeepSeek API Key,已用系统发音';
-    if (!hasModel) return '未配置 DeepSeek 语音模型,已用系统发音';
     if (voiceFor(accent).isEmpty) return '未配置 DeepSeek 音色,已用系统发音';
     return 'DeepSeek 语音未配置,已用系统发音';
   }
@@ -187,12 +194,18 @@ class VoiceConfig {
   static VoiceConfig load() {
     try {
       final box = Hive.box(AppConstants.hiveBoxSettings);
-      final endpoint = ApiEndpointConfig.secondary;
+      // 取**确实配了 Key 的那一槽**：很多用户把 DeepSeek Key 填在主槽位，
+      // 只看副槽位会出现"明明配了 Key 却一直用系统发音"。
+      final endpoint = ApiEndpointConfig.secondary.isConfigured
+          ? ApiEndpointConfig.secondary
+          : ApiEndpointConfig.primary;
       return VoiceConfig(
         engine: voiceEngineFromWire(box.get(voiceKeyEngine)),
         model: _str(box.get(voiceKeyModel)),
-        voiceUs: _str(box.get(voiceKeyVoiceUs)),
-        voiceUk: _str(box.get(voiceKeyVoiceUk)),
+        // 老版本可能存过空音色(v2.33.2 的设置页允许留空)——
+        // 空就用官方默认音色，否则"填过设置但音色空"会一直走系统发音。
+        voiceUs: _voiceOr(_str(box.get(voiceKeyVoiceUs))),
+        voiceUk: _voiceOr(_str(box.get(voiceKeyVoiceUk))),
         apiPath: _pathOr(box.get(voiceKeyPath)),
         slow: box.get(voiceKeySlow) == true,
         apiKey: endpoint.apiKey,
@@ -226,6 +239,10 @@ class VoiceConfig {
   }
 
   static String _str(Object? v) => v is String ? v.trim() : '';
+
+  /// 音色空 → 用官方默认（stella）；非空原样保留（含用户自定义写法）
+  static String _voiceOr(String v, {String fallback = voiceStella}) =>
+      v.isEmpty ? fallback : v;
 
   static String _pathOr(Object? v) {
     final s = _str(v);

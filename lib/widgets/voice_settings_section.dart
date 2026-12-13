@@ -152,15 +152,45 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
                 ],
               ),
               const SizedBox(height: RfGap.sm),
-              _field('模型名（留空 = 未配置）', _model, hint: '例如你的 TTS 模型名'),
-              _field('美音音色名', _voiceUs, hint: '例如 alloy / female-1'),
-              _field('英音音色名', _voiceUk, hint: '例如 en-GB 音色名'),
+              const SizedBox(height: RfGap.xs),
+              Text('DeepSeek 音色', style: RfType.rowTitle(s)),
+              const SizedBox(height: 2),
+              Text('官方只有两个音色；慢速是「播放降速」，不额外计费',
+                  style: RfType.meta(s)),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: RfGap.xs,
+                runSpacing: RfGap.xs,
+                children: <Widget>[
+                  for (final (String id, String label) in <(String, String)>[
+                    (VoiceConfig.voiceStella, '海星 · 女声'),
+                    (VoiceConfig.voiceTide, '暗潮 · 男声'),
+                  ])
+                    RfPillButton(
+                      label: label,
+                      selected: _voiceUs.text.trim() == id,
+                      onTap: () => setState(() {
+                        // 两个"口音位"都写同一个音色：DeepSeek 没有美/英音之分，
+                        // 这样无论用户选美音还是英音，走的都是他挑的这个音色。
+                        _voiceUs.text = id;
+                        _voiceUk.text = id;
+                      }),
+                    ),
+                ],
+              ),
               _field('接口路径', _ttsPath, hint: VoiceConfig.defaultPath),
               const SizedBox(height: RfGap.xs),
               Row(
                 children: <Widget>[
                   Expanded(
-                    child: Text('口音', style: RfType.rowTitle(s)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text('系统发音口音', style: RfType.rowTitle(s)),
+                        Text('只影响"回退系统发音"时的读音',
+                            style: RfType.meta(s)),
+                      ],
+                    ),
                   ),
                   for (final String a in <String>['us', 'uk', 'system'])
                     Padding(
@@ -218,10 +248,9 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
                 style: RfType.meta(s),
               ),
               const SizedBox(height: RfGap.xs),
-              _field('识别模型名（留空 = 未配置）', _asrModel,
-                  hint: '以你账号可用的语音识别模型为准'),
-              _field('识别接口路径', _asrPath,
-                  hint: AsrService.defaultAsrPath),
+              _field('识别接口路径', _asrPath, hint: AsrService.defaultAsrPath),
+              Text('识别不需要模型名：用你已配的 DeepSeek Key，录音直接转文字',
+                  style: RfType.meta(s)),
             ],
           ),
         ),

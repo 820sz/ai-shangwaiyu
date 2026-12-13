@@ -22,7 +22,8 @@ class AudioCache {
   static const int defaultMaxBytes = 50 * 1024 * 1024;
 
   /// 缓存扩展名(DeepSeek 语音按 mp3 请求)
-  static const String extension = '.mp3';
+  // DeepSeek TTS 返回 wav（format=wav），缓存后缀跟着改，播放器靠内容识别格式
+  static const String extension = '.wav';
 
   final Directory directory;
 
