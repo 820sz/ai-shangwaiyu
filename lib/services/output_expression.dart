@@ -22,8 +22,6 @@ export 'output_expression_diff.dart';
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-
 /// ① 「意思到没到」:一句判断 + 漏掉/跑偏的点。
 class ExpressionMeaning {
   /// 意思是否传达到(默认 true:没给负面证据时不冤枉用户)

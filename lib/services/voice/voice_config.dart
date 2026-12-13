@@ -194,11 +194,7 @@ class VoiceConfig {
   static VoiceConfig load() {
     try {
       final box = Hive.box(AppConstants.hiveBoxSettings);
-      // 取**确实配了 Key 的那一槽**：很多用户把 DeepSeek Key 填在主槽位，
-      // 只看副槽位会出现"明明配了 Key 却一直用系统发音"。
-      final endpoint = ApiEndpointConfig.secondary.isConfigured
-          ? ApiEndpointConfig.secondary
-          : ApiEndpointConfig.primary;
+      final (ApiEndpointConfig endpoint, String? voiceKey) = _voiceSlot();
       return VoiceConfig(
         engine: voiceEngineFromWire(box.get(voiceKeyEngine)),
         model: _str(box.get(voiceKeyModel)),
@@ -208,7 +204,7 @@ class VoiceConfig {
         voiceUk: _voiceOr(_str(box.get(voiceKeyVoiceUk))),
         apiPath: _pathOr(box.get(voiceKeyPath)),
         slow: box.get(voiceKeySlow) == true,
-        apiKey: endpoint.apiKey,
+        apiKey: voiceKey,
         baseUrl: endpoint.baseUrl,
         cacheMaxEntries: _positiveInt(
             box.get(voiceKeyCacheEntries), defaultCacheMaxEntries),
@@ -238,8 +234,40 @@ class VoiceConfig {
     }
   }
 
-  static String _str(Object? v) => v is String ? v.trim() : '';
+  /// 挑「哪一槽的 Key 能用来念语音」。
+  ///
+  /// 语音(TTS)只能走 **DeepSeek 官方接口**，所以只能用 DeepSeek 的 Key。
+  /// 但 App 的槽位语义是：主槽位=方舟多模态、副槽位=专项文本(DeepSeek)；
+  /// 用户完全可能只填主槽位，而且填的是 `ark-` 开头的方舟 Key。
+  ///
+  /// v2.34.0 的"哪槽有 Key 用哪槽"在这种情况下会把方舟 Key 发到
+  /// `api.deepseek.com/v1/tools/tts` → 401/404 → 静默回退系统发音，
+  /// **用户听到的就是"还是那个机械音"**，且界面上写着"已配置"。
+  ///
+  /// 现在的判定（纯逻辑，可单测）：
+  /// 1. `sk-` 开头的 Key 才可能是 DeepSeek（官方或中转站）→ 优先副槽位，其次主槽位；
+  /// 2. 两槽都没有 `sk-` Key → 当作**未配置**（Key 抹空），
+  ///    界面如实写"未配置 → 用系统发音"，并告诉用户该填哪种 Key。
+  static (ApiEndpointConfig, String?) _voiceSlot() {
+    final ApiEndpointConfig sec = ApiEndpointConfig.secondary;
+    final ApiEndpointConfig pri = ApiEndpointConfig.primary;
+    final String secKey = (sec.apiKey ?? '').trim();
+    final String priKey = (pri.apiKey ?? '').trim();
 
+    bool usable(String key) {
+      if (key.isEmpty) return false;
+      // sk- = DeepSeek（官方 / 中转站）。ark- / 其它 = 方舟族，念不了 DeepSeek 的语音
+      return key.toLowerCase().startsWith('sk-');
+    }
+
+    if (usable(secKey)) return (sec, secKey);
+    if (usable(priKey)) return (pri, priKey);
+    // 没有可用语音 Key：回副槽位（DeepSeek 默认端点），Key 给 null
+    // —— deepseekConfigured 因此为 false，界面如实说"未配置"。
+    return (sec, null);
+  }
+
+  static String _str(Object? v) => v is String ? v.trim() : '';
   /// 音色空 → 用官方默认（stella）；非空原样保留（含用户自定义写法）
   static String _voiceOr(String v, {String fallback = voiceStella}) =>
       v.isEmpty ? fallback : v;

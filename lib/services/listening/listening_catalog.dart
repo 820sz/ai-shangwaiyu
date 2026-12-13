@@ -11,6 +11,8 @@
 /// [ListeningFetchException](人话原因),不抛原始 DioException。
 library;
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../feed_parser.dart';
@@ -86,8 +88,37 @@ class ListeningFetchException implements Exception {
   String toString() => message;
 }
 
+/// 一次拉取的结果(v2.35):除了单集,还告诉界面"是不是被字节上限截断"。
+///
+/// 为什么要暴露 [truncated]:大源(NPR 510338 = 3.48MB / 1208 条)在弱网下
+/// 不可能整体下完;截断后只要前缀还能解析出足够单集就是**正常结果**,
+/// 不该报错,但界面可以据此提示"只读了最近的部分"。
+class ListeningFeedResult {
+  const ListeningFeedResult({
+    required this.episodes,
+    required this.truncated,
+    required this.bytes,
+    required this.xml,
+  });
+
+  final List<ListeningEpisode> episodes;
+
+  /// 是否因为 [ListeningCatalog.defaultMaxFeedBytes] 截断
+  final bool truncated;
+
+  /// 实际下载字节数
+  final int bytes;
+
+  /// 实际参与解析的 XML(截断后的前缀)
+  final String xml;
+}
+
 class ListeningCatalog {
   ListeningCatalog._();
+
+  /// 默认字节上限 1.5MB(v2.35):NPR 510338 实测 3.48MB / 1208 条,
+  /// 弱网整包下载必超时;1.5MB 足够拿到最近几十集(limit 默认 30)。
+  static const int defaultMaxFeedBytes = 1500 * 1024;
 
   static Dio? _dio;
 
@@ -100,15 +131,50 @@ class ListeningCatalog {
     _dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 20),
+        // v2.35:receiveTimeout 20s → 60s。3.48MB 的源在 ~117KB/s 下要 30s+,
+        // 20s 必然被掐断,表现就是"列表都出不来"。
+        receiveTimeout: const Duration(seconds: 60),
         headers: <String, String>{
-          'User-Agent': 'ReadFlow/2.33 (personal study; contact: local)',
+          'User-Agent': 'ReadFlow/2.35 (personal study; contact: local)',
           'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
         },
         responseType: ResponseType.plain,
       ),
     );
     return _dio!;
+  }
+
+  /// **纯函数**:按字节上限截断 XML,只保留最后一个完整 `</item>`。
+  ///
+  /// 为什么按字节而不是按字符:上限是网络/内存口径(字节),而中文标题是多字节,
+  /// 按字符数截会低估流量。截断点可能落在标签中间,所以最后统一回退到
+  /// 最后一个完整 `</item>` 之后 —— 半截 item 解析出来是脏数据。
+  ///
+  /// 一个完整条目都没有时返回空串(调用方按"内容太大读不出"处理,不硬解析)。
+  static String truncateFeedXml(
+    String xml, {
+    int maxBytes = defaultMaxFeedBytes,
+  }) {
+    if (xml.isEmpty) return xml;
+    if (maxBytes <= 0) return '';
+    final List<int> raw = utf8.encode(xml);
+    if (raw.length <= maxBytes) return xml;
+    final String head = utf8.decode(
+      raw.sublist(0, maxBytes),
+      allowMalformed: true,
+    );
+    return completeItemsOnly(head);
+  }
+
+  /// **纯函数**:丢掉尾部不完整的条目(保留最后一个完整 `</item>`)。
+  ///
+  /// 流式下载已按字节截好时用它;也用于兜底(log 里偶尔会出现半个 item)。
+  static String completeItemsOnly(String xml) {
+    if (xml.isEmpty) return '';
+    final String lower = xml.toLowerCase();
+    final int end = lower.lastIndexOf('</item>');
+    if (end < 0) return '';
+    return xml.substring(0, end + '</item>'.length);
   }
 
   /// XML → 单集列表(**纯函数**,不联网)。
@@ -167,37 +233,119 @@ class ListeningCatalog {
   }
 
   /// 拉一集的列表(唯一联网入口)。
-  static Future<List<ListeningEpisode>> fetch(
+  ///
+  /// v2.35:改成**流式下载 + 字节上限**,不再整包读。大源在弱网下的真实行为:
+  /// 下到上限就停 → 截到最后一个完整 `</item>` → 前缀能解析就正常返回。
+  /// [forceRefresh] = 让服务器别用缓存(用户点「刷新」时传 true)。
+  static Future<ListeningFeedResult> fetchResult(
     ListeningSource source, {
     int limit = 30,
+    int maxBytes = defaultMaxFeedBytes,
+    bool forceRefresh = false,
   }) async {
-    final Response<dynamic> resp;
+    final int cap = maxBytes <= 0 ? defaultMaxFeedBytes : maxBytes;
+    String xml = '';
+    int bytes = 0;
+    bool truncated = false;
     try {
-      resp = await _client().get<dynamic>(source.feedUrl);
+      final Response<ResponseBody> resp = await _client().get<ResponseBody>(
+        source.feedUrl,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 60),
+          followRedirects: true,
+          maxRedirects: 5,
+          headers: forceRefresh
+              ? <String, String>{
+                  'Cache-Control': 'no-cache',
+                  'Pragma': 'no-cache',
+                }
+              : null,
+        ),
+      );
+      final int code = resp.statusCode ?? 0;
+      if (code < 200 || code >= 300) {
+        throw ListeningFetchException(
+          code == 404 ? '这个订阅源地址不存在(404)' : '订阅源返回 HTTP $code',
+          statusCode: code,
+        );
+      }
+      final ResponseBody? body = resp.data;
+      if (body == null) {
+        throw const ListeningFetchException('订阅源返回了空内容,稍后再试');
+      }
+      final List<int> buf = <int>[];
+      await for (final List<int> chunk in body.stream) {
+        bytes += chunk.length;
+        final int remain = cap - buf.length;
+        if (remain <= 0) {
+          truncated = true;
+          break;
+        }
+        if (chunk.length <= remain) {
+          buf.addAll(chunk);
+        } else {
+          buf.addAll(chunk.sublist(0, remain));
+          truncated = true;
+          break;
+        }
+      }
+      xml = utf8.decode(buf, allowMalformed: true);
+    } on ListeningFetchException {
+      rethrow;
     } on DioException catch (e) {
-      throw ListeningFetchException(_networkMessage(e), statusCode: e.response?.statusCode);
+      throw ListeningFetchException(
+        _networkMessage(e),
+        statusCode: e.response?.statusCode,
+      );
     } catch (_) {
       throw const ListeningFetchException('这个订阅源打不开,换个源试试');
     }
-    final int code = resp.statusCode ?? 0;
-    if (code < 200 || code >= 300) {
-      throw ListeningFetchException(
-        code == 404 ? '这个订阅源地址不存在(404)' : '订阅源返回 HTTP $code',
-        statusCode: code,
-      );
-    }
-    final String xml = resp.data is String
-        ? resp.data as String
-        : resp.data?.toString() ?? '';
     if (xml.trim().isEmpty) {
       throw const ListeningFetchException('订阅源返回了空内容,稍后再试');
     }
-    final List<ListeningEpisode> eps =
-        episodesFrom(xml, sourceId: source.id, limit: limit);
-    if (eps.isEmpty) {
-      throw const ListeningFetchException('这个源里没有带音频的条目,换个源试试');
+    // 超上限:回退到最后一个完整 </item>;一个完整条目都没有就如实报错,
+    // 不把半个 item 塞给解析器。
+    String usable = xml;
+    if (truncated) {
+      usable = truncateFeedXml(xml, maxBytes: cap);
+      if (usable.trim().isEmpty) {
+        throw const ListeningFetchException(
+          '这个订阅源内容太大,没读到完整条目:稍后再试,或换一个源',
+        );
+      }
     }
-    return eps;
+    final List<ListeningEpisode> eps =
+        episodesFrom(usable, sourceId: source.id, limit: limit);
+    if (eps.isEmpty) {
+      throw ListeningFetchException(
+        truncated
+            ? '这个订阅源内容太大,没读到带音频的条目:换一个源试试'
+            : '这个源里没有带音频的条目,换个源试试',
+      );
+    }
+    return ListeningFeedResult(
+      episodes: eps,
+      truncated: truncated,
+      bytes: bytes,
+      xml: usable,
+    );
+  }
+
+  /// 只要单集的便捷入口(列表页用)
+  static Future<List<ListeningEpisode>> fetch(
+    ListeningSource source, {
+    int limit = 30,
+    int maxBytes = defaultMaxFeedBytes,
+    bool forceRefresh = false,
+  }) async {
+    final ListeningFeedResult r = await fetchResult(
+      source,
+      limit: limit,
+      maxBytes: maxBytes,
+      forceRefresh: forceRefresh,
+    );
+    return r.episodes;
   }
 
   /// 网络失败 → 人话(区分"连不上"和"这个地址不对")

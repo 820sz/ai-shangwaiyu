@@ -4,6 +4,35 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'listening/listening_probe.dart';
+
+/// 音频打不开时抛这个(v2.35):带**人话原因**与探测分类,界面不用再解析异常串。
+///
+/// 为什么不用裸 Exception:用户反馈"大部分音频都没法听"时,界面只有
+/// `音频打不开:xxx`;这里把"防盗链/已下架/返回网页不是音频/连不上"分好类,
+/// 界面就能给「重试」+「用浏览器打开原始音频」两个可行动出口。
+class AudioOpenException implements Exception {
+  const AudioOpenException(
+    this.message, {
+    this.url = '',
+    this.reason = '',
+    this.failure = ListeningProbeFailure.none,
+  });
+
+  /// 给用户看的一句话
+  final String message;
+
+  final String url;
+
+  /// 同 [message](语义化别名:探测原因)
+  final String reason;
+
+  final ListeningProbeFailure failure;
+
+  @override
+  String toString() => message;
+}
+
 /// 音频播放服务(v2.2 听力)。
 ///
 /// 为什么用单例 + 极薄包装:
@@ -31,6 +60,19 @@ class AudioService {
   Stream<Duration?> get durationStream => _p.durationStream;
   Stream<PlayerState> get stateStream => _p.playerStateStream;
 
+  /// v2.35:缓冲中(processingState = loading / buffering)。
+  /// 慢网起播要好几秒,界面必须能说"它在动"。
+  Stream<bool> get bufferingStream => _p.playerStateStream.map(
+        (PlayerState s) =>
+            s.processingState == ProcessingState.loading ||
+            s.processingState == ProcessingState.buffering,
+      );
+
+  /// 已缓冲到的位置(界面上显示"已缓冲 12 秒")
+  Duration get bufferedPosition => _p.bufferedPosition;
+
+  Stream<Duration> get bufferedPositionStream => _p.bufferedPositionStream;
+
   /// 一次性的音频会话配置:按"语音内容"处理(而不是音乐),
   /// 这样接电话/其它 App 播放时会正确让路
   Future<void> _ensureSession() async {
@@ -46,17 +88,41 @@ class AudioService {
   }
 
   /// 载入音频;重复载入同一个地址会直接复用(避免从头下载)
-  Future<void> load(String url) async {
-    if (url.trim().isEmpty) throw Exception('音频地址为空');
-    if (!looksPlayable(url)) throw Exception('这个地址看起来不是音频:${_short(url)}');
-    if (_currentUrl == url) return;
+  ///
+  /// v2.35:**不再用后缀白名单硬拦**。NPR 的音频是 4 跳跳转链,最终地址长这样
+  /// `.../default.mp3/default.mp3_ywr3….mp3`(或干脆没有后缀),旧逻辑直接判
+  /// "不是音频"拒绝 —— 这正是用户"大部分音频没法听"的主因之一。
+  /// 现在先发一次 Range 探测(1KB):正常才交给播放器;失败就把**人话原因**抛出去。
+  Future<void> load(String url, {bool force = false}) async {
+    final String target = url.trim();
+    if (target.isEmpty) {
+      throw const AudioOpenException('音频地址为空');
+    }
+    if (!force && _currentUrl == target) return;
     await _ensureSession();
+
+    final ListeningProbeResult probe = await ListeningProbe.probe(target);
+    if (!probe.ok) {
+      if (probe.shouldRememberHost) {
+        await ListeningBadDomains.remember(target);
+      }
+      throw AudioOpenException(
+        probe.reason,
+        url: target,
+        reason: probe.reason,
+        failure: probe.failure,
+      );
+    }
+    // 探测通过就撤掉这个域名的"可能打不开"标记
+    await ListeningBadDomains.forget(target);
     try {
-      await _p.setUrl(url.trim());
-      _currentUrl = url.trim();
+      await _p.setUrl(target);
+      _currentUrl = target;
     } catch (e) {
       _currentUrl = null;
-      throw Exception('音频打不开:${_friendly(e)}');
+      await ListeningBadDomains.remember(target);
+      final String friend = _friendly(e);
+      throw AudioOpenException(friend, url: target, reason: friend);
     }
   }
 
@@ -130,16 +196,27 @@ class AudioService {
         u.contains('mp3');
   }
 
-  static String _short(String url) =>
-      url.length <= 40 ? url : '${url.substring(0, 40)}…';
-
   static String _friendly(Object e) {
     final s = '$e';
+    // v2.35:补三种最常见的"能探测出来但播放器报错"的人话
+    if (s.contains('403')) {
+      return '音频被拒绝访问(403 防盗链):先点「用浏览器打开原始音频」再试';
+    }
+    if (s.contains('404') || s.contains('410')) {
+      return '音频不存在(可能已下架):换一集,或去源页面看看';
+    }
+    if (s.contains('Content-Type') ||
+        s.contains('content-type') ||
+        s.contains('Unsupported') ||
+        s.contains('MEDIA_ERROR')) {
+      return '这个地址返回的不是可播放的音频(可能是网页):换个源试试';
+    }
     if (s.contains('SocketException') || s.contains('Connection')) {
       return '网络连不上(该音频源可能被墙,换一个源或稍后再试)';
     }
-    if (s.contains('404')) return '音频不存在(可能已下架)';
-    if (s.contains('403')) return '音频被拒绝访问(可能需要登录)';
+    if (s.contains('Source error') || s.contains('Failed to load')) {
+      return '音频加载失败:网络不稳或源站拒绝了请求,稍后重试';
+    }
     return s.length > 120 ? '${s.substring(0, 120)}…' : s;
   }
 }

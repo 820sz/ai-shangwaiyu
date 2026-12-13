@@ -17,6 +17,7 @@ import '../config/v4_theme.dart';
 import '../services/tts_accent.dart';
 import '../services/voice/asr_service.dart';
 import '../services/voice/voice_config.dart';
+import '../services/voice/voice_selfcheck.dart';
 import '../services/voice/voice_service.dart';
 import 'rf/rf.dart';
 
@@ -31,6 +32,7 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
   late VoiceConfig _cfg;
   late String _accent;
   bool _asrConfigured = false;
+  bool _checking = false;
 
   final TextEditingController _model = TextEditingController();
   final TextEditingController _voiceUs = TextEditingController();
@@ -77,7 +79,9 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  /// 把当前编辑落盘（不弹提示）。自检前也要先调它：
+  /// 自检读的是 Hive 里的真实配置，用户刚改还没保存的话，自检必须测"改后的"。
+  Future<void> _persist() async {
     _cfg = _cfg.copyWith(
       model: _model.text.trim(),
       voiceUs: _voiceUs.text.trim(),
@@ -92,10 +96,33 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
       path: _asrPath.text.trim(),
     );
     await saveTtsAccent(_accent);
+  }
+
+  Future<void> _save() async {
+    await _persist();
     if (!mounted) return;
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已保存 —— 之后朗读/跟读都用这套设置')),
+    );
+  }
+
+  /// 链路自检：真发一次 TTS + 真发一次识别，把每一步的真实结果摊开。
+  ///
+  /// 用户反馈过"还是机器音"，光看代码判不出来 —— 这个面板就是给他（和反馈截图）的证据。
+  Future<void> _selfCheck() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    await _persist();
+    final VoiceCheckReport tts = await VoiceService.instance.selfCheck();
+    final VoiceCheckReport asr = await AsrService.instance.selfCheck();
+    if (!mounted) return;
+    setState(() => _checking = false);
+    await showRfSheet<void>(
+      context: context,
+      title: '语音链路自检',
+      subtitle: '朗读：${tts.headline} · 识别：${asr.headline}',
+      body: (BuildContext ctx) => _SelfCheckBody(reports: <VoiceCheckReport>[tts, asr]),
     );
   }
 
@@ -178,6 +205,10 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
                     ),
                 ],
               ),
+              const SizedBox(height: RfGap.xs),
+              // 音色 pills 和下一段「接口路径」之间必须留一口气：
+              // 之前贴太近，字段标签会被 pills 的底盘压住（真实渲染里能看到）
+              const SizedBox(height: RfGap.xxs),
               _field('接口路径', _ttsPath, hint: VoiceConfig.defaultPath),
               const SizedBox(height: RfGap.xs),
               Row(
@@ -275,10 +306,24 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
             ),
           ],
         ),
+        const SizedBox(height: RfGap.sm),
+        // 自检入口用列表行（和 App 里其它"点一行进下一步"一致），
+        // 不用游离的 TertiaryButton：这里点进去是要看一整张结果表的。
+        RfCard(
+          child: RfListRow(
+            icon: Icons.assignment_turned_in_outlined,
+            title: _checking ? '正在自检…' : '链路自检',
+            subtitle: '真发一次请求，看每一步的真实结果',
+            onTap: _checking ? null : _selfCheck,
+            last: true,
+          ),
+        ),
         const SizedBox(height: RfGap.xs),
         RfNotice(
           icon: Icons.info_outline_rounded,
-          text: '模型名与音色名以你账号实际可用为准；没配也能用，只是会回退系统发音/不做识别。',
+          text: '语音只用 sk- 开头的 DeepSeek Key（主/副槽位都认）；'
+              'ark- 开头的方舟 Key 只能识图，念不了语音。'
+              '没配也能用，只是会回退系统发音。',
         ),
       ],
     );
@@ -297,4 +342,77 @@ class _VoiceSettingsSectionState extends State<VoiceSettingsSection> {
           ),
         ),
       );
+}
+
+/// 自检结果面板：一组步骤，每条给「过没过 + 人话说明」。
+///
+/// 单独一个 widget 而不是塞进设置页：它只在弹层里出现，也不碰设置状态。
+class _SelfCheckBody extends StatelessWidget {
+  const _SelfCheckBody({required this.reports});
+
+  final List<VoiceCheckReport> reports;
+
+  @override
+  Widget build(BuildContext context) {
+    final V4Skin s = V4Skin.of(context);
+    final Color bad = rfDanger(context);
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      children: <Widget>[
+        for (final VoiceCheckReport r in reports) ...<Widget>[
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 6),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  r.allOk
+                      ? Icons.check_circle_rounded
+                      : Icons.error_outline_rounded,
+                  size: 18,
+                  color: r.allOk ? s.accent : bad,
+                ),
+                const SizedBox(width: 6),
+                Text(r.title, style: RfType.rowTitle(s)),
+                const SizedBox(width: 8),
+                Text(r.headline, style: RfType.meta(s)),
+              ],
+            ),
+          ),
+          for (final VoiceCheckStep st in r.steps)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 9),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Icon(
+                      st.ok ? Icons.check_rounded : Icons.close_rounded,
+                      size: 15,
+                      color: st.ok ? s.accent : bad,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  SizedBox(
+                    width: 72,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(st.label, style: RfType.meta(s)),
+                    ),
+                  ),
+                  Expanded(child: Text(st.message, style: RfType.body(s))),
+                ],
+              ),
+            ),
+        ],
+        const SizedBox(height: 2),
+        const RfNotice(
+          icon: Icons.lightbulb_outline_rounded,
+          text: '「真发一次请求」收到了 WAV/MP3 音频，就证明手机确实在用 DeepSeek 语音；'
+              '系统合成的机械音不会走到这一步。',
+        ),
+      ],
+    );
+  }
 }

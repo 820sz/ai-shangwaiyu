@@ -23,6 +23,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../config/constants.dart';
 import 'voice_config.dart';
+import 'voice_selfcheck.dart';
 
 /// 一次转写结果
 class AsrResult {
@@ -110,9 +111,13 @@ class AsrService {
   }
 
   /// 当前档位的一句话（界面/日志用）
+  ///
+  /// 官方接口没有 model 字段，模型名可以为空 —— 空的时候不要拼出
+  /// "语音识别 · " 这种尾巴悬着的文案。
   String get engineLabel {
     if (!configured) return '未配置语音识别';
-    return '语音识别 · ${_model()}';
+    final String m = _model();
+    return m.isEmpty ? '语音识别 · DeepSeek 官方接口' : '语音识别 · $m';
   }
 
   /// 转写一个音频文件。[language] 用 BCP-47（'en' / 'zh'）。
@@ -145,6 +150,128 @@ class AsrService {
       debugPrint('ReadFlow 语音识别失败(已降级): $e');
       return const AsrResult(ok: false, note: '语音识别请求失败,检查网络再试');
     }
+  }
+
+  /// 识别链路自检（v2.35）：**真发一次**静音 WAV，看这个 Key / 这个端点认不认。
+  ///
+  /// 为什么值得做：录音格式（OGG/OPUS）与接口要求（16 位 PCM WAV 或 Ogg Opus）
+  /// 对不对，读代码判不出来，只有真发一次才知道是 400 还是 200。
+  /// 只诊断：不写 Hive、不改配置。
+  Future<VoiceCheckReport> selfCheck() async {
+    final List<VoiceCheckStep> steps = <VoiceCheckStep>[];
+    final String key = _apiKey();
+    steps.add(VoiceCheckStep(
+      label: 'API Key',
+      ok: key.isNotEmpty,
+      message: key.isEmpty
+          ? '没读到 DeepSeek Key：去「API 设置」填上（主/副 Key 都认）'
+          : '已读到 ${maskKey(key)}',
+    ));
+    final Uri uri = Uri.parse('${_baseUrl()}${_path()}');
+    steps.add(VoiceCheckStep(label: '接口地址', ok: true, message: '$uri'));
+    if (key.isEmpty) {
+      return VoiceCheckReport(title: '语音识别', steps: steps);
+    }
+
+    // 探针文件：300ms 静音 WAV（只测"接口认不认 Key 与格式"，不需要真说话）
+    Directory? tmpDir;
+    try {
+      tmpDir = Directory.systemTemp.createTempSync('rf_asr_check');
+      final File probe = File('${tmpDir.path}/probe.wav')
+        ..writeAsBytesSync(silentWav());
+      steps.add(const VoiceCheckStep(
+        label: '探针音频',
+        ok: true,
+        message: '300ms 静音 WAV（${'16 位 PCM / 16kHz'}）',
+      ));
+      final AsrHttpResponse resp = await (_httpPost ?? _dioPost)(
+        uri: uri,
+        apiKey: key,
+        filePath: probe.path,
+        model: _model(),
+        language: 'en',
+      );
+      final VoiceCheckStep step = checkStepFromResponse(
+        statusCode: resp.statusCode,
+        body: resp.body,
+      );
+      steps.add(step);
+    } catch (e) {
+      steps.add(VoiceCheckStep(
+        label: '提交识别',
+        ok: false,
+        message: '请求没发出去：${_shortError(e)}（检查网络/代理）',
+      ));
+    } finally {
+      try {
+        tmpDir?.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+    return VoiceCheckReport(title: '语音识别', steps: steps);
+  }
+
+  /// 把探针响应翻成自检结论（纯函数，可单测）
+  ///
+  /// 注意与 [fromResponse] 的区别：这里 2xx + 空文字**算通过** ——
+  /// 静音本来就转不出字，接口收下了就说明链路是通的。
+  static VoiceCheckStep checkStepFromResponse({
+    required int statusCode,
+    required String body,
+  }) {
+    if (statusCode >= 200 && statusCode < 300) {
+      final String text = parseText(body)?.trim() ?? '';
+      return VoiceCheckStep(
+        label: '提交识别',
+        ok: true,
+        message: text.isEmpty
+            ? '接口通了（静音转不出文字是正常的），录音可以直接用'
+            : '接口通了，转出：「$text」',
+      );
+    }
+    if (statusCode == 401 || statusCode == 403) {
+      return VoiceCheckStep(
+        label: '提交识别',
+        ok: false,
+        message: 'Key 被拒绝（$statusCode）：去「API 设置」核对 DeepSeek Key',
+      );
+    }
+    if (statusCode == 404) {
+      return const VoiceCheckStep(
+        label: '提交识别',
+        ok: false,
+        message: '端点不存在（404）：检查设置里的「识别接口路径」',
+      );
+    }
+    if (statusCode == 400) {
+      return const VoiceCheckStep(
+        label: '提交识别',
+        ok: false,
+        message: '接口不认这个音频（400）：官方只收 16 位 PCM WAV 或 Ogg Opus，'
+            '把这一行截图给开发者',
+      );
+    }
+    if (statusCode == 429) {
+      return const VoiceCheckStep(
+        label: '提交识别',
+        ok: false,
+        message: '请求太频繁（429）：等一会儿再试',
+      );
+    }
+    return VoiceCheckStep(
+      label: '提交识别',
+      ok: false,
+      message: '接口返回 HTTP $statusCode，稍后再试',
+    );
+  }
+
+  static String _shortError(Object e) {
+    final String s = '$e';
+    if (s.contains('SocketException') ||
+        s.contains('Connection') ||
+        s.toLowerCase().contains('timeout')) {
+      return '网络不通';
+    }
+    return s.length > 80 ? '${s.substring(0, 80)}…' : s;
   }
 
   /// 把 HTTP 响应翻成结果（纯函数，可单测）
@@ -223,8 +350,10 @@ class AsrService {
     ));
     // 官方接口只认 multipart 的 file 字段（16 位 PCM WAV 或 Ogg Opus，≤8MiB/≤120s），
     // 多塞 model/language 反而是未定义行为，这里只发 file。
+    // 文件名要跟真实编码一致：录音是 OGG/Opus 却叫 audio.wav，服务端按扩展名
+    // 判格式时会误判成 400（服务端也可能按魔数嗅探，但我们不赌这个）。
     final FormData form = FormData.fromMap(<String, Object?>{
-      'file': await MultipartFile.fromFile(filePath, filename: 'audio.wav'),
+      'file': await MultipartFile.fromFile(filePath, filename: uploadNameFor(filePath)),
     });
     final Response<dynamic> resp = await dio.postUri<dynamic>(uri, data: form);
     final Object? data = resp.data;
@@ -232,6 +361,17 @@ class AsrService {
       statusCode: resp.statusCode ?? 0,
       body: data is String ? data : (data == null ? '' : jsonEncode(data)),
     );
+  }
+
+  /// 上传文件名：跟真实编码一致（`.ogg` / `.wav`），认不出就退回 `.wav`。
+  ///
+  /// 纯函数，可单测 —— 这是"录音是 OGG 却被命名成 wav"的防回归点。
+  static String uploadNameFor(String filePath) {
+    final int dot = filePath.lastIndexOf('.');
+    if (dot < 0 || dot == filePath.length - 1) return 'audio.wav';
+    final String ext = filePath.substring(dot + 1).toLowerCase();
+    const Set<String> ok = <String>{'wav', 'ogg', 'opus', 'mp3', 'm4a', 'aac'};
+    return ok.contains(ext) ? 'audio.$ext' : 'audio.wav';
   }
 
   static Object? _hiveGet(String key) {

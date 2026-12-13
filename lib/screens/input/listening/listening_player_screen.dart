@@ -16,6 +16,7 @@ import 'package:just_audio/just_audio.dart' show PlayerState, ProcessingState;
 
 import '../../../config/v4_theme.dart';
 import '../../../services/audio_service.dart';
+import '../../../services/external_link.dart';
 import '../../../services/listening/listening_catalog.dart';
 import '../../../services/listening/listening_exercise.dart';
 import '../../../services/listening/listening_shadowing.dart';
@@ -30,10 +31,24 @@ class ListeningPlayerScreen extends StatefulWidget {
     super.key,
     required this.episode,
     required this.sourceLabel,
+    this.playlist,
+    this.initialIndex = 0,
+    this.debugLoadError,
   });
 
   final ListeningEpisode episode;
   final String sourceLabel;
+
+  /// v2.35:同一个源里的其它集(传了才有「上一集 / 下一集」)。
+  /// 用户反馈"没法切换" —— 以前只能退回列表再点一集。
+  final List<ListeningEpisode>? playlist;
+
+  /// 在 [playlist] 里的起始下标(只有传了 [playlist] 才有效)
+  final int initialIndex;
+
+  /// **仅 widget 测试用**:直接显示这个失败原因,不碰真实播放器/网络。
+  /// 生产永远不传(用户失败态走 [AudioOpenException] 的人话原因)。
+  final String? debugLoadError;
 
   @override
   State<ListeningPlayerScreen> createState() => _ListeningPlayerScreenState();
@@ -45,21 +60,79 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<Duration?>? _durSub;
   StreamSubscription<PlayerState>? _stateSub;
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<Duration>? _bufferedSub;
+
+  late final List<ListeningEpisode> _playlist;
+  late int _index;
 
   bool _loading = true;
   bool _playing = false;
+  bool _buffering = false;
   String? _error;
+  String? _errorReason;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  Duration _buffered = Duration.zero;
   int _lastSavedSec = -100;
   double _speed = 1.0;
   late bool _saved;
 
+  ListeningEpisode get _episode => _playlist[_index];
+
+  bool get _hasPrev => _index > 0;
+
+  bool get _hasNext => _index < _playlist.length - 1;
+
   @override
   void initState() {
     super.initState();
-    _saved = ListeningStore.isSaved(widget.episode.id);
+    final List<ListeningEpisode>? list = widget.playlist;
+    _playlist = (list == null || list.isEmpty)
+        ? <ListeningEpisode>[widget.episode]
+        : List<ListeningEpisode>.of(list);
+    _index = _playlist.length <= 1
+        ? 0
+        : widget.initialIndex.clamp(0, _playlist.length - 1);
+    _saved = ListeningStore.isSaved(_episode.id);
+    final String? debugError = widget.debugLoadError;
+    if (debugError != null) {
+      _loading = false;
+      _error = debugError;
+      _errorReason = debugError;
+      return;
+    }
     _open();
+  }
+
+  /// 订阅播放器流(位置/时长/状态/缓冲)。切集时复用同一批订阅。
+  void _bindStreams() {
+    _posSub ??= _audio.positionStream.listen((Duration d) {
+      if (!mounted) return;
+      setState(() => _position = d);
+      final int sec = d.inSeconds;
+      if ((sec - _lastSavedSec).abs() >= 5) {
+        _lastSavedSec = sec;
+        unawaited(_saveProgress());
+      }
+    });
+    _durSub ??= _audio.durationStream.listen((Duration? d) {
+      if (!mounted || d == null) return;
+      setState(() => _duration = d);
+    });
+    _stateSub ??= _audio.stateStream.listen((PlayerState st) {
+      if (!mounted) return;
+      setState(() => _playing = st.playing);
+      if (st.processingState == ProcessingState.completed) {
+        unawaited(_saveProgress(finished: true));
+      }
+    });
+    _bufferingSub ??= _audio.bufferingStream.listen((bool b) {
+      if (mounted) setState(() => _buffering = b);
+    });
+    _bufferedSub ??= _audio.bufferedPositionStream.listen((Duration d) {
+      if (mounted && d != _buffered) setState(() => _buffered = d);
+    });
   }
 
   @override
@@ -67,59 +140,95 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     _posSub?.cancel();
     _durSub?.cancel();
     _stateSub?.cancel();
+    _bufferingSub?.cancel();
+    _bufferedSub?.cancel();
     // 退出页面就暂停(不 dispose 全局播放器:回列表还能接着播同一集)
-    _audio.pause().catchError((_) {});
-    unawaited(_saveProgress());
+    if (widget.debugLoadError == null) {
+      _audio.pause().catchError((_) {});
+      unawaited(_saveProgress());
+    }
     super.dispose();
   }
 
   Future<void> _open() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      await _audio.load(widget.episode.audioUrl);
-      // 接着上次的位置(进度里存过 audioUrl 才走到这里)
-      final ListeningProgress? p = ListeningStore.progressOf(widget.episode.id);
-      if (p != null && !p.finished && p.position > Duration.zero) {
-        await _audio.seek(p.position);
-      }
-      _posSub ??= _audio.positionStream.listen((Duration d) {
-        if (!mounted) return;
-        setState(() => _position = d);
-        final int sec = d.inSeconds;
-        if ((sec - _lastSavedSec).abs() >= 5) {
-          _lastSavedSec = sec;
-          unawaited(_saveProgress());
-        }
-      });
-      _durSub ??= _audio.durationStream.listen((Duration? d) {
-        if (!mounted || d == null) return;
-        setState(() => _duration = d);
-      });
-      _stateSub ??= _audio.stateStream.listen((PlayerState st) {
-        if (!mounted) return;
-        setState(() => _playing = st.playing);
-        if (st.processingState == ProcessingState.completed) {
-          unawaited(_saveProgress(finished: true));
-        }
-      });
-      await _audio.play();
-      if (mounted) setState(() => _loading = false);
-    } catch (e) {
+    final String? debugError = widget.debugLoadError;
+    if (debugError != null) {
+      // 仅测试:永远停在失败态,用来点「重试 / 浏览器」验证回退路径不崩
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = debugError;
+          _errorReason = debugError;
         });
       }
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _errorReason = null;
+      _buffering = false;
+      _buffered = Duration.zero;
+    });
+    final ListeningEpisode ep = _episode;
+    try {
+      // 先探测再载入:探测给出人话原因(403/404/不是音频/连不上)
+      await _audio.load(ep.audioUrl, force: true);
+      // 接着上次的位置(进度里存过 audioUrl 才走到这里)
+      final ListeningProgress? p = ListeningStore.progressOf(ep.id);
+      if (p != null && !p.finished && p.position > Duration.zero) {
+        await _audio.seek(p.position);
+      }
+      _bindStreams();
+      await _audio.play();
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      final String message = e is AudioOpenException ? e.message : '$e';
+      final String reason = e is AudioOpenException ? e.reason : message;
+      setState(() {
+        _loading = false;
+        _error = message;
+        _errorReason = reason;
+      });
+    }
+  }
+
+  /// 切到列表里的另一集(切之前先把当前进度落盘)
+  Future<void> _switchTo(int next) async {
+    if (next < 0 || next >= _playlist.length || next == _index) return;
+    if (widget.debugLoadError == null) {
+      // 仅在真实播放时落进度/暂停;测试注入失败态时不碰真实 IO/播放器
+      await _saveProgress();
+      await _audio.pause().catchError((_) {});
+    }
+    if (!mounted) return;
+    setState(() {
+      _index = next;
+      _saved = ListeningStore.isSaved(_playlist[next].id);
+      _error = null;
+      _errorReason = null;
+      _position = Duration.zero;
+      _duration = Duration.zero;
+      _buffered = Duration.zero;
+    });
+    await _open();
+  }
+
+  /// 失败态兜底:把原始音频交给系统浏览器(用户自己判断要不要换源)
+  Future<void> _openInBrowser() async {
+    final bool ok = await launchExternalUrl(_episode.audioUrl);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('没有可用的浏览器:可以复制音频地址到浏览器里打开')),
+      );
     }
   }
 
   Future<void> _saveProgress({bool finished = false}) async {
     await ListeningStore.saveProgress(
-      episode: widget.episode,
+      episode: _episode,
       position: _position,
       finished: finished,
     );
@@ -154,10 +263,22 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       title: widget.sourceLabel,
       eyebrow: '听力 · 播放',
       scroll: false,
+      // v2.35:上一集/下一集放在页头 —— 用户反馈"没法切换",而它是听播客的
+      // 高频动作,不该退回列表再点。
+      actions: <Widget>[
+        RfHeaderAction(
+          icon: Icons.skip_previous_rounded,
+          tooltip: '上一集',
+          onTap: _hasPrev ? () => _switchTo(_index - 1) : null,
+        ),
+        RfHeaderAction(
+          icon: Icons.skip_next_rounded,
+          tooltip: '下一集',
+          onTap: _hasNext ? () => _switchTo(_index + 1) : null,
+        ),
+      ],
       body: _error != null
-          ? Center(
-              child: RfErrorState(message: _error!, onRetry: _open),
-            )
+          ? _buildErrorView(s)
           : SingleChildScrollView(
               padding: RfGap.page,
               child: Column(
@@ -166,7 +287,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                   Center(child: _cover(s)),
                   const SizedBox(height: RfGap.md),
                   Text(
-                    widget.episode.title,
+                    _episode.title,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: RfType.cardTitle(s),
@@ -174,10 +295,12 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                   const SizedBox(height: 4),
                   Text(
                     <String>[
-                      if ((widget.episode.author ?? '').isNotEmpty)
-                        widget.episode.author!,
-                      if ((widget.episode.published ?? '').isNotEmpty)
-                        widget.episode.published!,
+                      if (_playlist.length > 1)
+                        '第 ${_index + 1} / ${_playlist.length} 集',
+                      if ((_episode.author ?? '').isNotEmpty)
+                        _episode.author!,
+                      if ((_episode.published ?? '').isNotEmpty)
+                        _episode.published!,
                     ].join(' · '),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -217,6 +340,29 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                             ],
                           ),
                         ),
+                        // v2.35:慢网时"已缓冲多少"就是"它在动"的证据。
+                        if (_buffered > Duration.zero || _buffering)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2, left: 8, right: 8),
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.cloud_download_outlined,
+                                    size: 12, color: s.inkFaint),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '已缓冲 ${AudioService.formatDuration(_buffered)}',
+                                  style: RfType.meta(s).copyWith(color: s.inkFaint),
+                                ),
+                                if (_buffering) ...<Widget>[
+                                  const Spacer(),
+                                  Text(
+                                    '缓冲中…',
+                                    style: RfType.meta(s).copyWith(color: s.inkFaint),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         const SizedBox(height: RfGap.xs),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -267,13 +413,15 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     ),
                   ),
                   const SizedBox(height: RfGap.md),
-                  if (_loading)
-                    const RfNotice(
-                      text: '正在缓冲音频…网络不好时多等几秒,或换一个源。',
+                  if (_loading || _buffering)
+                    RfNotice(
+                      text: _loading
+                          ? '正在连接音频…音频要连几跳跳转链,慢网会等几秒。'
+                          : '缓冲中…已缓冲 ${AudioService.formatDuration(_buffered)},先听到这里。',
                       icon: Icons.info_outline_rounded,
                     )
                   else ...<Widget>[
-                    if (ListeningExercise.canMakeQuiz(widget.episode))
+                    if (ListeningExercise.canMakeQuiz(_episode))
                       Padding(
                         padding: const EdgeInsets.only(bottom: RfGap.xs),
                         child: RfPrimaryButton(
@@ -282,7 +430,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           onPressed: _openExercise,
                         ),
                       ),
-                    if (ReferenceSentences.from(widget.episode.summary)
+                    if (ReferenceSentences.from(_episode.summary)
                         .isNotEmpty)
                       RfSecondaryButton(
                         label: '跟读这几句',
@@ -290,7 +438,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                         expand: true,
                         onPressed: _openShadowing,
                       ),
-                    if (widget.episode.link.trim().isNotEmpty) ...<Widget>[
+                    if (_episode.link.trim().isNotEmpty) ...<Widget>[
                       const SizedBox(height: RfGap.xs),
                       RfSecondaryButton(
                         label: '听写几句',
@@ -306,11 +454,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           '不是主播原声；听写文字来自节目页，不是逐字稿。',
                     ),
                   ],
-                  if ((widget.episode.summary).isNotEmpty) ...<Widget>[
+                  if ((_episode.summary).isNotEmpty) ...<Widget>[
                     const RfSectionTitle(index: '01', title: '这一集讲什么'),
                     RfCard(
                       child: Text(
-                        widget.episode.summary,
+                        _episode.summary,
                         maxLines: 6,
                         overflow: TextOverflow.ellipsis,
                         style: RfType.body(s),
@@ -328,6 +476,68 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   double get _sliderValue =>
       _position.inSeconds.clamp(0, _sliderMax.toInt()).toDouble();
+
+  /// 失败态(v2.35):不显示 raw exception,显示 probe 分类出来的人话原因,
+  /// 并给两个可行动出口:重试 / 用系统浏览器打开原始音频。
+  Widget _buildErrorView(V4Skin s) {
+    final String reason = _errorReason ?? _error ?? '这一集现在打不开';
+    return SingleChildScrollView(
+      padding: RfGap.page,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const SizedBox(height: RfGap.lg),
+          Icon(Icons.headset_off_rounded, size: 44, color: s.inkFaint),
+          const SizedBox(height: RfGap.sm),
+          Text('这一集现在打不开', textAlign: TextAlign.center, style: RfType.cardTitle(s)),
+          const SizedBox(height: 6),
+          Text(
+            reason,
+            textAlign: TextAlign.center,
+            style: RfType.meta(s),
+          ),
+          const SizedBox(height: RfGap.md),
+          RfPrimaryButton(
+            label: '重试',
+            icon: Icons.refresh_rounded,
+            onPressed: _open,
+          ),
+          const SizedBox(height: RfGap.xs),
+          RfSecondaryButton(
+            label: '用浏览器打开原始音频',
+            icon: Icons.open_in_browser_rounded,
+            expand: true,
+            onPressed: _openInBrowser,
+          ),
+          if (_playlist.length > 1) ...<Widget>[
+            const SizedBox(height: RfGap.md),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                RfPillButton(
+                  label: '上一集',
+                  icon: Icons.skip_previous_rounded,
+                  onTap: _hasPrev ? () => _switchTo(_index - 1) : null,
+                ),
+                const SizedBox(width: RfGap.xs),
+                RfPillButton(
+                  label: '下一集',
+                  icon: Icons.skip_next_rounded,
+                  onTap: _hasNext ? () => _switchTo(_index + 1) : null,
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: RfGap.md),
+          RfNotice(
+            icon: Icons.info_outline_rounded,
+            text: '音频由播客源站提供:403 多半是防盗链(可先开浏览器听,再回来点重试);'
+                '404 表示这一集已下架;返回网页说明源站换了地址。',
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _playButton(V4Skin s) => RfTapScale(
         onTap: _loading ? null : _togglePlay,
@@ -362,7 +572,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       alignment: Alignment.center,
       child: Icon(Icons.headphones_rounded, size: 48, color: s.ink),
     );
-    final String url = widget.episode.imageUrl ?? '';
+    final String url = _episode.imageUrl ?? '';
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: SizedBox(
@@ -382,7 +592,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   }
 
   Future<void> _toggleSaved() async {
-    final bool now = await ListeningStore.toggleSaved(widget.episode);
+    final bool now = await ListeningStore.toggleSaved(_episode);
     if (mounted) setState(() => _saved = now);
   }
 
@@ -391,7 +601,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ListeningDictationScreen(
-          episode: widget.episode,
+          episode: _episode,
           sourceLabel: widget.sourceLabel,
         ),
       ),
@@ -403,9 +613,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ListeningShadowingScreen(
-          summary: widget.episode.summary,
+          summary: _episode.summary,
           sourceLabel: widget.sourceLabel,
-          episodeTitle: widget.episode.title,
+          episodeTitle: _episode.title,
         ),
       ),
     );
@@ -417,7 +627,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ListeningExerciseScreen(
-          episode: widget.episode,
+          episode: _episode,
           sourceLabel: widget.sourceLabel,
         ),
       ),

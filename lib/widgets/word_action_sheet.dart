@@ -8,7 +8,6 @@ import '../config/theme.dart';
 import '../models/vocabulary.dart';
 import '../providers/vocab_provider.dart';
 import '../services/doubao_api.dart';
-import '../services/tts_service.dart';
 import '../services/voice/voice_service.dart';
 import '../screens/input/widgets/category_picker.dart';
 import '../screens/input/widgets/sub_category_input.dart';
@@ -178,22 +177,13 @@ class _WordActionSheetState extends State<_WordActionSheet> {
   }
 
   /// 朗读单词(按设置里的音色/慢速)
-  Future<void> _speakWord() => _speakText(widget.word, sentence: false);
-
-  /// 朗读整句(v2.32 整句发音):词所在句 / 例句
-  Future<void> _speakSentence(String text) =>
-      _speakText(text, sentence: true);
-
-  Future<void> _speakText(String text, {required bool sentence}) async {
-    final service = VoiceService.instance;
-    final result = sentence
-        ? await service.speakSentence(text)
-        : await service.speakPreferredWord(text);
+  Future<void> _speakWord() async {
+    final result = await VoiceService.instance.speakPreferredWord(widget.word);
     if (!mounted) return;
     setState(() {
-      _voiceNote = result.ok
-          ? result.note
-          : (result.note ?? '暂时无法朗读,请检查设备语音引擎');
+      _voiceNote = result.usedSystem
+          ? (result.note ?? '已用系统发音')
+          : null; // 走了 DeepSeek 就没必要多一行字
     });
   }
 
@@ -351,11 +341,22 @@ class _WordActionSheetState extends State<_WordActionSheet> {
                 const SizedBox(width: Gap.xs),
                 IconButton.filledTonal(
                   tooltip: '朗读',
-                  onPressed: () => TtsService.instance.speak(widget.word),
+                  // v2.35:走 VoiceService（DeepSeek 语音优先，失败如实回退系统发音），
+                  // 不再直接用旧 TtsService —— 之前这条路径的降级说明被丢掉了。
+                  onPressed: _speakWord,
                   icon: const Icon(Icons.volume_up_outlined),
                 ),
               ],
             ),
+            // 上一次发音的降级说明（如"网络不通，已用系统发音"）：
+            // 只在真的有话说时出现一行小字，不占地方。
+            if (_voiceNote != null) ...[
+              const SizedBox(height: Gap.xxs),
+              Text(
+                _voiceNote!,
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ],
             const SizedBox(height: Gap.sm),
 
             // ② 释义区(按需从 AI 拉)

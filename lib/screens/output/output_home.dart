@@ -15,34 +15,40 @@ import '../writing/write_review_screen.dart';
 import '../writing/writing_logs_screen.dart';
 import 'drill_plan_screen.dart';
 import 'drill_screen.dart' show DrillMode;
+import 'free_write_screen.dart';
 import 'practice_flow_screen.dart';
 import 'practice_history_screen.dart';
 import 'practice_setup_screen.dart';
 import 'widgets/output_tier_card.dart';
 
-/// 输出 tab 的三种"意图"（v2.32 IA v2）。
+/// 输出 tab 的三种"意图"（v2.32 IA v2，v2.35 重排）。
 ///
 /// 用户 2026-12-13：
 /// > "输出界面现在是纯为应试而生了……怎么把功能、分类、交互做好"
 /// 所以首页不再按"题型清单"铺 13 个入口，而是先回答一句**你现在想做什么**：
-/// - [daily] 日常表达（默认）：继续上次练习 + 四阶难度阶梯 + 待办（复习到期词）；
+/// - [daily] 日常表达（默认）：**自由写**（首屏 Hero 直达，v2.35 起是主入口）
+///   + 系统练习（四阶，降级为第二入口）+ 待办（复习到期词）；
 /// - [workshop] 写作工坊：写译批改 / 写译记录 / 题库（自由表达 → 反馈 → 复盘）；
 /// - [exam] 考试冲刺：可选模式，真题 / 考纲词 / rubric 维度分都在这里，
 ///   用户主动切过来才看到，日常首页不让应试占 C 位。
 enum OutputMode { daily, workshop, exam }
 
-/// 输出首页（v2.32 · IA v2 + Rf 统一骨架）。
+/// 输出首页（v2.35 · 自由写主入口 + 系统练习降级 + Rf 统一骨架）。
 ///
 /// 结构（从上到下）：
 /// ```
 /// 输出                       ← RfPage 页头（一级 tab，back:false）
-/// eyebrow：一句当前状态
+/// eyebrow：自由写 · 日常表达
 /// [日常表达][写作工坊][考试冲刺]  ← RfPage.subHeader 三个 RfPillButton
 /// ─────────────────────────────
-/// Hero：继续上次练习（无草稿 → 从四阶开始）
-/// 01 四阶练习：i+0 写词 → i+1 写句 → i+2 写段 → i+3 写篇
+/// Hero：自由写（写完给三段人话反馈，不打分）→ free_write_screen（1 次点击直达）
+/// 01 系统练习：继续上次练习（有草稿才有）+ 四阶 i+0 写词 → i+3 写篇
 /// 02 待办：复习到期词（真实到期数）
 /// ```
+///
+/// v2.35 口径（`docs/05-2026-12_整理/BRIEF-B2-freewrite.md`）：输出的本质是
+/// **写 → 人话反馈 → 改一版**，不是打分。所以自由写占首屏 Hero，
+/// 四阶练习**不删**、降级成「系统练习」里的第二入口；考试冲刺原样不动。
 ///
 /// 纪律：只两种触发形态（卡 / 行）；同一动作只留 1 个入口；数据来源全部沿用
 /// 现有服务（drill_logs / writing_logs / 复习队列 / 输出草稿），本页不新增查询。
@@ -65,14 +71,11 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
   int _dueWords = 0;
   int _writes7d = 0;
 
-  /// 上次没做完的练习（Hero「继续练习」；没有就换成「从四阶开始」）
+  /// 上次没做完的练习（系统练习里的「继续上次练习」；没有就只显示四阶）
   ResumablePractice? _resumable;
 
   /// 当前意图（默认日常表达，考试冲刺不占首页）
   OutputMode _mode = OutputMode.daily;
-
-  /// 四阶区的位置：Hero 的「从第一阶开始」只滚到这里，**不新开练习入口**
-  final GlobalKey _ladderKey = GlobalKey();
 
   @override
   void initState() {
@@ -125,8 +128,8 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
 
   /// 页头 eyebrow：一句当前状态（不是日期眉标——用户要的是"我现在该干什么"）
   String get _eyebrow => switch (_mode) {
-        OutputMode.daily =>
-          _loading ? '正在准备…' : (_resumable == null ? '从四阶开始' : '继续上次练习'),
+        // 首屏 Hero 自己写着「自由写 · 日常表达」，页眉不重复同一句
+        OutputMode.daily => _loading ? '正在准备…' : '日常表达',
         OutputMode.workshop => '自由表达 · 批改与复盘',
         OutputMode.exam => '可选模式 · 默认收起',
       };
@@ -161,16 +164,11 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
 
   // ── 动作 ─────────────────────────────────────────────────────────────
 
-  /// Hero 无草稿时的 CTA：滚到 01 四阶（四阶仍是唯一练习入口）
-  void _scrollToLadder() {
-    final BuildContext? ctx = _ladderKey.currentContext;
-    if (ctx == null) return;
-    Scrollable.ensureVisible(
-      ctx,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      alignment: 0.05,
-    );
+  /// 首屏 Hero 的唯一动作：**1 次点击直达自由写**（验收：首页 ≤2 次点击能写）
+  Future<void> _openFreeWrite() async {
+    await appPush(context, (_) => const FreeWriteScreen());
+    // 返回首页时刷新一次（自由写不影响四阶进度，但"接上上次那篇"要看记录）
+    if (mounted) _load();
   }
 
   /// 继续上次没做完的练习：题组已落库，直接带 set 进练习器（不重新生成）
@@ -271,33 +269,48 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // Hero（每屏唯一）：有草稿就"继续上次练习"，没有就"从四阶开始"
+        // Hero（每屏唯一）：**自由写**——v2.35 起这是输出的默认主入口，
+        // 一次点击直接进写页（不滚、不选档、不先看应试口径）。
         RfHeroCard(
-          eyebrow: r == null ? '从四阶开始' : '继续练习',
-          title: r?.set.title ?? '选一阶开始练',
-          meta: r == null
-              ? '写词 → 写句 → 写段 → 写篇 · 可并行，不必按顺序'
-              : '${r.progressLabel} · ${r.answeredLabel}',
-          actionLabel: r == null ? '从第一阶开始' : '继续练习',
-          actionIcon: r == null
-              ? Icons.keyboard_double_arrow_down_rounded
-              : Icons.play_arrow_rounded,
-          onAction: r == null ? _scrollToLadder : () => _continuePractice(r),
+          eyebrow: '自由写 · 日常表达',
+          title: '随便写点什么，我给你人话反馈',
+          meta: '不用题目 · 不打分 · 写完能改一版',
+          actionLabel: '开始写',
+          actionIcon: Icons.edit_rounded,
+          onAction: _openFreeWrite,
         ),
         const SizedBox(height: RfGap.xs),
 
-        // 01 四阶：难度阶梯（唯一练习入口，4 格 → 练习中心）
+        // 01 系统练习：四阶（保留不删，降级为第二入口）+ 上次没做完的练习
         RfSectionTitle(
-          key: _ladderKey,
           index: '01',
-          title: '四阶练习',
+          title: '系统练习',
           action: const RfTag(label: 'i+0 → i+3'),
         ),
         if (_loading)
           const RfCard(child: RfLoading(label: '正在读取练习进度…'))
-        else
+        else ...<Widget>[
+          if (r != null) ...<Widget>[
+            RfCard(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RfGap.md,
+                vertical: 2,
+              ),
+              child: RfListRow(
+                icon: Icons.play_arrow_rounded,
+                tintIndex: 1,
+                title: '继续上次练习',
+                subtitle: '${draftTitleOf(r.set)} · ${r.progressLabel}',
+                trailingText: r.answeredLabel,
+                onTap: () => _continuePractice(r),
+                last: true,
+              ),
+            ),
+            const SizedBox(height: RfGap.xs),
+          ],
           _ladderGrid(),
-        if (!_loading) _ladderCaption(context),
+          _ladderCaption(context),
+        ],
 
         // 02 待办：复习到期词（次入口，真实到期数）
         const RfSectionTitle(index: '02', title: '待办'),
@@ -309,7 +322,7 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
             title: '复习到期词',
             subtitle: _dueWords > 0
                 ? '今天到期 $_dueWords 个，先过一遍再写'
-                : '今天没有到期的词，去写一阶新的',
+                : '今天没有到期的词，去写一句新的',
             trailingText: '$_dueWords',
             onTap: _openReview,
             last: true,

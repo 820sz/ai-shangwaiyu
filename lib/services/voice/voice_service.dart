@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../api_endpoint.dart';
 import '../tts_accent.dart';
 import 'audio_cache.dart';
 import 'tts_provider.dart';
 import 'voice_config.dart';
+import 'voice_selfcheck.dart';
 
 /// 一次发音实际用了什么、为什么没走 DeepSeek(v2.32)。
 ///
@@ -460,6 +462,120 @@ class VoiceService {
         return '语音接口地址无效:检查 Base URL 与接口路径。';
       case null:
         return '未知原因:暂用系统发音。';
+    }
+  }
+
+  // ═══════════════ 链路自检（v2.35） ═══════════════
+
+  /// TTS 链路自检：把「Key 读到没 / 音色 / 端点 / 引擎档位 / 真发一次请求」
+  /// 五步的真实结果摊开给用户看。
+  ///
+  /// 只诊断：不写 Hive、不写缓存、不出声。目的是让"到底有没有走 DeepSeek"
+  /// 变成**看得见的证据**，而不是靠开发者猜。
+  Future<VoiceCheckReport> selfCheck() async {
+    final cfg = config;
+    final List<VoiceCheckStep> steps = <VoiceCheckStep>[];
+
+    final String key = (cfg.apiKey ?? '').trim();
+    steps.add(VoiceCheckStep(
+      label: 'API Key',
+      ok: key.isNotEmpty,
+      message: key.isEmpty ? _missingKeyHint() : '已读到 ${maskKey(key)}',
+    ));
+
+    final String accent = _accentOf(loadTtsAccent());
+    final String voice = cfg.voiceFor(accent);
+    steps.add(VoiceCheckStep(
+      label: '音色',
+      ok: voice.isNotEmpty,
+      message: voice.isEmpty
+          ? '没选音色：在「DeepSeek 音色」里点一下（海星·女声 / 暗潮·男声）'
+          : '当前音色 $voice（${_voiceLabel(voice)}）',
+    ));
+
+    final Uri? uri = cfg.buildEndpoint();
+    steps.add(VoiceCheckStep(
+      label: '接口地址',
+      ok: uri != null,
+      message: uri?.toString() ??
+          '无效：检查「API 设置」里的 Base URL 与「接口路径」',
+    ));
+
+    final (bool engineOk, String engineMsg) = switch (cfg.engine) {
+      VoiceEngine.system => (
+          false,
+          '现在是「系统发音」档：**不会**请求 DeepSeek。改成「自动」或「DeepSeek 语音」'
+        ),
+      VoiceEngine.deepseek => (true, 'DeepSeek 语音（失败才回退系统发音）'),
+      VoiceEngine.auto => (true, '自动 · 优先 DeepSeek 语音'),
+    };
+    steps.add(
+        VoiceCheckStep(label: '引擎档位', ok: engineOk, message: engineMsg));
+
+    if (uri == null || key.isEmpty || voice.isEmpty) {
+      return VoiceCheckReport(title: '朗读（TTS）', steps: steps);
+    }
+
+    // 真发一次：这是唯一能证明"audio 是从 DeepSeek 下来的"的一步
+    final _Synth synth = await _synthesize(
+      cfg,
+      text: 'ReadFlow voice check, one two three.',
+      voice: voice,
+    );
+    if (synth.ok) {
+      final List<int> bytes = synth.bytes!;
+      final String fmt = describeAudioFormat(bytes);
+      steps.add(VoiceCheckStep(
+        label: '真发一次请求',
+        ok: fmt != '未知',
+        message: fmt == '未知'
+            ? '接口回了 ${describeBytes(bytes.length)}，但不是能认出的音频格式'
+            : '收到 ${describeBytes(bytes.length)} 的 $fmt 音频 —— '
+                '这段是从 DeepSeek 接口下来的，不是系统合成的',
+      ));
+    } else {
+      steps.add(VoiceCheckStep(
+        label: '真发一次请求',
+        ok: false,
+        message: _testMessage(synth),
+      ));
+    }
+    return VoiceCheckReport(title: '朗读（TTS）', steps: steps);
+  }
+
+  /// 没读到语音 Key 时，按用户实际填的东西给"下一步怎么做"。
+  ///
+  /// 高频踩坑：只在**主槽位**填了 `ark-` 开头的方舟 Key（那是识图用的），
+  /// 于是语音一直在用系统发音 —— 用户以为"配了"，听到的却是机械音。
+  static String _missingKeyHint() {
+    String pri = '';
+    String sec = '';
+    // Hive 没打开 / 读盘失败都可能发生（自检只是诊断，不能因为读配置而崩）
+    try {
+      pri = (ApiEndpointConfig.primary.apiKey ?? '').trim().toLowerCase();
+      sec = (ApiEndpointConfig.secondary.apiKey ?? '').trim().toLowerCase();
+    } catch (_) {}
+    final bool priArk = pri.startsWith('ark-');
+    final String detail;
+    if (priArk && sec.isEmpty) {
+      detail = '（主槽位里是方舟 ark- Key，只能识图；语音要 DeepSeek 的 sk- Key）';
+    } else if (pri.isNotEmpty && sec.isEmpty && !priArk) {
+      detail = '（已填的 Key 不是 sk- 开头，DeepSeek 语音用不了）';
+    } else {
+      detail = '';
+    }
+    return '没读到 DeepSeek 语音 Key：去「API 设置」填上 sk- 开头的 DeepSeek Key$detail';
+  }
+
+
+  static String _voiceLabel(String id) {
+    switch (id) {
+      case VoiceConfig.voiceStella:
+        return '海星 · 女声';
+      case VoiceConfig.voiceTide:
+        return '暗潮 · 男声';
+      default:
+        return '未知音色';
     }
   }
 
