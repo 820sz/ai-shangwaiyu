@@ -15,6 +15,7 @@ import '../writing/write_review_screen.dart';
 import '../writing/writing_logs_screen.dart';
 import 'drill_plan_screen.dart';
 import 'drill_screen.dart' show DrillMode;
+import 'backtranslate_screen.dart';
 import 'free_write_screen.dart';
 import 'practice_flow_screen.dart';
 import 'practice_history_screen.dart';
@@ -387,6 +388,12 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
 
   // ── 写作工坊（自由表达 → 反馈 → 复盘）───────────────────────────────
 
+  void _openBackTranslate() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const BackTranslateScreen()),
+    );
+  }
+
   Widget _workshopBody() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -403,6 +410,14 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
                 subtitle: '提交写译，按维度给反馈',
                 trailingText: _writes7d > 0 ? '近 7 天 $_writes7d 篇' : null,
                 onTap: _openWriteReview,
+              ),
+              // v2.37 回译对照：原文 vs 我的，逐句看差在哪（用户明确要的"差异化分析"）
+              RfListRow(
+                icon: Icons.compare_arrows_rounded,
+                title: '回译对照',
+                subtitle: '贴原文 + 自己的译文，逐句看你差在哪',
+                tintIndex: 3,
+                onTap: _openBackTranslate,
               ),
               RfListRow(
                 icon: Icons.history_edu_outlined,

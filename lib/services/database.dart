@@ -4810,6 +4810,32 @@ class DatabaseService {
     }
   }
 
+  /// 写材料封面地址（v2.37）。
+  ///
+  /// 用途：「继续读」/材料库里**老数据**的 `cover_url` 是空的（导入时没抓图），
+  /// 界面按需抓一次 `og:image` 后回写；[coverUrl] 传空 = 清掉（抓图失败时不留坏值）。
+  ///
+  /// 为什么单独一个方法而不是 `upsertMaterial`：upsert 的去重键是
+  /// `(source, source_id)`，而 `getRecentMaterials` 不返回 source_id ——
+  /// 用 url 去猜 source_id 会造重复行。这里只按主键 update，绝不新增行。
+  static Future<bool> setMaterialCover(int materialId, String? coverUrl) async {
+    final String? c =
+        (coverUrl ?? '').trim().isEmpty ? null : coverUrl!.trim();
+    try {
+      final db = await database;
+      await db.update(
+        'materials',
+        <String, Object?>{'cover_url': c},
+        where: 'id = ?',
+        whereArgs: <Object?>[materialId],
+      );
+      return true;
+    } catch (e) {
+      debugPrint('ReadFlow setMaterialCover failed: $e');
+      return false;
+    }
+  }
+
   /// 还没中文名的材料(界面在后台补齐译名用;limit 控制一次翻几条,别一次翻一百篇)
   static Future<List<Map<String, Object?>>> materialsMissingTitleCn({
     int limit = 8,

@@ -30,6 +30,18 @@ class MaterialHubHomeView extends StatefulWidget {
   final ValueChanged<MaterialHubDaily> onOpenDaily;
   final ValueChanged<MaterialHubDaily>? onOpenOriginal;
   final VoidCallback onShuffleDaily;
+
+  /// 点「不感兴趣」:由页面层记账并让这张卡立刻消失(setState)。
+  ///
+  /// 为 null 时**不显示**这个入口 —— 渲染测试/纯展示用法不该出现点不动的按钮。
+  final ValueChanged<MaterialHubDaily>? onHideDaily;
+
+  /// 「不感兴趣」账本里已有多少条(为 0 不显示恢复入口)。
+  final int hiddenCount;
+
+  /// 「恢复已隐藏的材料(N 条)」:页面层清空账本后重排首屏。
+  final VoidCallback? onRestoreHidden;
+
   final VoidCallback onOpenNeed;
   final void Function(MaterialDirectionDef) onOpenDirection;
   final VoidCallback onOpenLibrary;
@@ -48,6 +60,9 @@ class MaterialHubHomeView extends StatefulWidget {
     required this.onOpenDirection,
     required this.onOpenLibrary,
     this.header,
+    this.onHideDaily,
+    this.hiddenCount = 0,
+    this.onRestoreHidden,
     this.onOpenBookshelf,
     this.onOpenOriginal,
     this.onScrollOffset,
@@ -162,10 +177,45 @@ class _MaterialHubHomeViewState extends State<MaterialHubHomeView> {
                     ),
                   ],
                 ),
+                // 「恢复已隐藏」:可逆的出口。只有在真的隐藏过东西时才出现,
+                // 不占常驻高度,也不会让用户以为"删掉的永远回不来"。
+                if (widget.hiddenCount > 0 && widget.onRestoreHidden != null) ...[
+                  const SizedBox(height: Gap.md),
+                  _restoreHiddenRow(skin, widget.hiddenCount),
+                ],
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 底部「恢复已隐藏的材料(N 条)」一行(用户点错/想重看时的唯一出口)。
+  Widget _restoreHiddenRow(V4Skin skin, int count) {
+    return InkWell(
+      onTap: widget.onRestoreHidden,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.visibility_outlined, size: 16, color: skin.inkFaint),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '恢复已隐藏的材料（$count 条）',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.4,
+                  color: skin.inkSoft,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 16, color: skin.inkFaint),
+          ],
+        ),
       ),
     );
   }
@@ -438,6 +488,17 @@ class _MaterialHubHomeViewState extends State<MaterialHubHomeView> {
                             '原文链接',
                             () => widget.onOpenOriginal?.call(d),
                           ),
+                        // 「不感兴趣」:用户点过一次以后,这篇不再出现在推荐里
+                        // (账本跨会话,见 services/material_hide_ledger.dart)
+                        if (widget.onHideDaily != null) ...<Widget>[
+                          const SizedBox(width: 6),
+                          _circleAction(
+                            skin,
+                            Icons.thumb_down_alt_outlined,
+                            '不感兴趣',
+                            () => widget.onHideDaily!(d),
+                          ),
+                        ],
                       ],
                     ),
                   ],

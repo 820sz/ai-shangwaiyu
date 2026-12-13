@@ -7,6 +7,7 @@ import '../../config/v4_theme.dart';
 import '../../services/database.dart';
 import '../../services/external_link.dart';
 import '../../services/learner_model_store.dart';
+import '../../services/material_hide_ledger.dart';
 import '../../services/material_library.dart';
 import '../../services/material_need.dart';
 import '../../services/material_prefs.dart';
@@ -54,6 +55,12 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
   int _shuffle = 0;
   int _bookshelfCount = 0;
 
+  /// 「不感兴趣」账本里的键(URL 归一键 / `id:<材料 id>`)。
+  ///
+  /// 从 Hive 读一次缓存着:卡片过滤、隐藏后立刻消失、底部"恢复已隐藏(N 条)"
+  /// 都要用它,每次 setState 再读一遍 Hive 没必要。
+  Set<String> _hiddenKeys = <String>{};
+
   /// 0 = 大头部完全展开;1 = 已滚到顶、只留紧凑条
   double _collapseT = 0;
 
@@ -68,7 +75,10 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
     MaterialNeed need = const MaterialNeed();
     var shelf = <ShelfItem>[];
     var books = 0;
+    // 用户点过「不感兴趣」的条目(跨会话账本,见 material_hide_ledger.dart)
+    var hidden = <String>{};
     try {
+      hidden = MaterialHideLedger.hiddenKeys();
       need = MaterialNeed.load();
       shelf = await MaterialLibrary.shelf(limit: 300);
       shelf = need.rank(shelf);
@@ -81,6 +91,7 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
       _need = need;
       _shelf = shelf;
       _bookshelfCount = books;
+      _hiddenKeys = hidden;
       _loading = false;
     });
     await _loadDaily();
@@ -174,10 +185,83 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
       }
     }
     if (!mounted) return;
+    // 首屏编排:**剔掉不感兴趣 + 按天稳定洗牌 + 上次给过的排后面**。
+    //
+    // 用户原话「推荐的每天都是那几个」—— 候选池本身是"公开源最新 4 条 + 材料库
+    // 未读完的几篇",不加这一层的话每天进来顺序完全一样。编排是纯函数
+    // ([arrangeMaterialDailyCandidates]),同一天内顺序稳定,跨天才换。
+    final hidden = MaterialHideLedger.hiddenKeys();
+    final lastTop = MaterialHideLedger.lastDailyTopKeys();
+    String keyOf(MaterialHubDaily d) =>
+        materialHideKey(url: d.url, materialId: d.materialId);
+    final arranged = arrangeMaterialDailyCandidates<MaterialHubDaily>(
+      out,
+      day: DateTime.now(),
+      hiddenKeys: hidden,
+      lastTopKeys: lastTop,
+      keyOf: keyOf,
+      // 0 = 保留全部候选(轮播要能左右滑完),首屏 3 条的"优先不同"仍生效
+      take: 0,
+    );
     setState(() {
-      _daily = out;
+      _daily = arranged;
+      _hiddenKeys = hidden;
       _loadingDaily = false;
     });
+    // 记下这次首屏给过哪几条:下次进材料中心优先换掉(不覆盖成空列表)
+    final topKeys = <String>[
+      for (final d in arranged.take(kMaterialDailyTopCount)) keyOf(d),
+    ];
+    if (topKeys.isNotEmpty) {
+      await MaterialHideLedger.saveDailyTop(topKeys);
+    }
+  }
+
+  /// 「不感兴趣」:记账 → 当前列表立刻移除(setState,不用重进页面)。
+  ///
+  /// 为什么要账本而不是"只从内存删掉":否则下次进来同一批又回来,
+  /// 用户会认为按钮没生效(这正是他这次反馈的核心)。
+  Future<void> _hideDaily(MaterialHubDaily d) async {
+    final key = materialHideKey(url: d.url, materialId: d.materialId);
+    if (key.isEmpty) {
+      _snack('这条没有原文链接,记不成「不感兴趣」');
+      return;
+    }
+    final saved = await MaterialHideLedger.hide(key);
+    if (!mounted) return;
+    setState(() {
+      _hiddenKeys = <String>{..._hiddenKeys, key};
+      _daily = filterHiddenMaterialItems<MaterialHubDaily>(
+        _daily,
+        _hiddenKeys,
+        (e) => materialHideKey(url: e.url, materialId: e.materialId),
+      );
+    });
+    if (!saved) {
+      _snack('没能把这条记下来(本地存储写失败),下次它可能还会出现');
+      return;
+    }
+    _snack('已记下:这篇以后不会再推给你');
+  }
+
+  /// 「恢复已隐藏的材料(N 条)」:清空账本并重排首屏。
+  Future<void> _restoreHidden() async {
+    final cleared = await MaterialHideLedger.clearAll();
+    if (!mounted) return;
+    setState(() => _hiddenKeys = <String>{});
+    await _loadDaily();
+    if (!mounted) return;
+    _snack(cleared > 0 ? '已恢复 $cleared 篇材料的推荐' : '没有需要恢复的材料');
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ));
   }
 
   void _shuffleDaily() {
@@ -330,6 +414,9 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
                     }
                   },
                   onShuffleDaily: _shuffleDaily,
+                  onHideDaily: _hideDaily,
+                  hiddenCount: _hiddenKeys.length,
+                  onRestoreHidden: _restoreHidden,
                   onOpenNeed: _openFindMaterial,
                   onOpenDirection: _openDirection,
                   onOpenLibrary: _openLibrary,

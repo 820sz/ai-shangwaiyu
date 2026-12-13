@@ -5,25 +5,31 @@ import '../../../services/output_expression.dart';
 import '../../../services/output_feedback.dart';
 import '../../../services/output_rubric.dart';
 import '../../../widgets/rf/rf.dart';
+import 'expression_feedback_sections.dart';
 
-/// 批改结果视图 v2.32:**三段表达反馈默认,分数退到可选**。
+/// 批改结果视图 v2.37:**内容 / 语言两块人话反馈默认,分数退到可选**。
 ///
 /// 用户 2026-12-13:「输出界面现在是纯为应试而生了」——旧版这一页第一眼是
 /// 分数环 + 折算档位(见 `docs/05-2026-12_整理/OUTPUT-FUNCTION-V2.md` §2 D3),
-/// 用户看完只知道"多少分",不知道"下次怎么改"。现在按产品 v2 §6 排:
+/// 用户看完只知道"多少分",不知道"下次怎么改"。
+///
+/// 用户 2026-12-13 晚又纠正一次(v2.37):
+/// > 「不是现在这种随便给一句啥都不全面，给出的意见是两个方面——
+/// >  1,内容本身、2,语言层面(词、语法、表达)。」
+///
+/// 所以这一页现在按下面的顺序排:
 ///
 /// 1. **改一版的对照**(有第二版时):原句↔新句 + 一句话"好在哪里";
-/// 2. **意思到没到**:一句判断 + 漏点;
-/// 3. **哪里不自然**:具体片段 + 为什么 + 建议;
-/// 4. **更好的说法**:原句 → 更地道的句子;
-/// 5. **回执**:已记入错误档案 N 处 · 生词 M 个(数据来自
+/// 2. **① 内容:说了什么** + **② 语言:怎么说**(两块渲染与自由写、回译共用
+///    [ExpressionFeedbackSections],每条都有原句 + 为什么 + 怎么改);
+/// 3. **回执**:已记入错误档案 N 处 · 生词 M 个(数据来自
 ///    [OutputFeedback.recordScored],界面不再是"写完就没了");
-/// 6. **评分详情(可选)**:维度分/档位/折算全部折叠;用户没设置考试目标时
+/// 4. **评分详情(可选)**:维度分/档位/折算全部折叠;用户没设置考试目标时
 ///    调用方传 `showScoreDetails: false`,这一块**完全不出现**;
-/// 7. 参考答案(折叠)。
+/// 5. 参考答案(折叠)。
 ///
 /// 旧链路(只给了 rubric 维度 + issues 的写译/句子练习)也不会空着:
-/// [synthesizeExpressionFeedback] 会把维度/issues/总评凑成三段。
+/// [synthesizeExpressionFeedback] 会把维度/issues/总评凑成两块。
 class PracticeResultView extends StatelessWidget {
   final ScoredOutput result;
 
@@ -102,13 +108,9 @@ class PracticeResultView extends StatelessWidget {
           _revisionBlock(context, revision!),
           const SizedBox(height: RfGap.lg),
         ],
-        if (feedback.isDegraded)
-          _degradedBlock(context, feedback)
-        else ...<Widget>[
-          _meaningSection(context, feedback.meaning),
-          _naturalSection(context, feedback.natural),
-          _betterSection(context, feedback.better, s),
-        ],
+        // v2.37:**内容 / 语言两块**的渲染与自由写、回译共用同一套组件
+        // （用户原话:意见要分"内容本身"和"语言层面"两方面,不许一份新一份旧）
+        ExpressionFeedbackSections(feedback: feedback),
         if (receipt != null && !receipt!.isEmpty) ...<Widget>[
           const SizedBox(height: RfGap.md),
           _ReceiptCard(
@@ -160,274 +162,6 @@ class PracticeResultView extends StatelessWidget {
         ],
         const SizedBox(height: RfGap.xs),
       ],
-    );
-  }
-
-  // ── ① 意思到没到 ─────────────────────────────────────────────
-
-  Widget _meaningSection(BuildContext context, ExpressionMeaning meaning) {
-    final V4Skin s = V4Skin.of(context);
-    final bool has = meaning.hasContent;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const RfSectionTitle(index: '01', title: '意思到没到'),
-        RfCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Icon(
-                    meaning.passed
-                        ? Icons.check_circle_rounded
-                        : Icons.error_rounded,
-                    size: 18,
-                    color: meaning.passed ? s.accent : s.ink,
-                  ),
-                  const SizedBox(width: RfGap.xs),
-                  Expanded(
-                    child: Text(
-                      has
-                          ? (meaning.passed ? '意思传达到了' : '意思还没有完全到')
-                          : '这一段的意思先按「读得懂」处理',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: RfType.cardTitle(s),
-                    ),
-                  ),
-                ],
-              ),
-              if (meaning.comment.trim().isNotEmpty) ...<Widget>[
-                const SizedBox(height: RfGap.xs),
-                Text(meaning.comment, style: RfType.body(s)),
-              ],
-              if (meaning.omitted.isNotEmpty) ...<Widget>[
-                const SizedBox(height: RfGap.xs),
-                Text('没讲到的点', style: RfType.meta(s)),
-                for (final point in meaning.omitted.take(4))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text('· $point', style: RfType.body(s)),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── ② 哪里不自然 ─────────────────────────────────────────────
-
-  Widget _naturalSection(BuildContext context, List<ExpressionIssue> issues) {
-    final V4Skin s = V4Skin.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        RfSectionTitle(
-          index: '02',
-          title: '哪里不自然',
-          action: issues.isEmpty
-              ? null
-              : Text(
-                  '${issues.length} 处',
-                  style: RfType.meta(s),
-                ),
-        ),
-        if (issues.isEmpty)
-          RfCard(
-            child: Row(
-              children: <Widget>[
-                Icon(Icons.check_rounded, size: 17, color: s.accent),
-                const SizedBox(width: RfGap.xs),
-                Expanded(
-                  child: Text(
-                    '没发现明显不自然的地方。想再进一步，看下面「更好的说法」。',
-                    style: RfType.body(s),
-                  ),
-                ),
-              ],
-            ),
-          )
-        else
-          RfCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                for (var i = 0; i < issues.length; i++)
-                  _naturalRow(context, issues[i], last: i == issues.length - 1),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _naturalRow(
-    BuildContext context,
-    ExpressionIssue issue, {
-    required bool last,
-  }) {
-    final V4Skin s = V4Skin.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: last
-            ? null
-            : Border(bottom: BorderSide(color: RfGlass.hairline(s))),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              RfTag(label: issue.kind.isEmpty ? '表达' : issue.kind),
-              const SizedBox(width: RfGap.xs),
-              Expanded(
-                child: Text(
-                  issue.span.trim().isEmpty ? '（整句）' : issue.span,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: RfType.rowTitle(s),
-                ),
-              ),
-            ],
-          ),
-          if (issue.why.trim().isNotEmpty) ...<Widget>[
-            const SizedBox(height: 4),
-            Text(issue.why, style: RfType.body(s)),
-          ],
-          if (issue.fix.trim().isNotEmpty) ...<Widget>[
-            const SizedBox(height: 4),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Icon(Icons.arrow_forward_rounded, size: 14, color: s.accent),
-                const SizedBox(width: RfGap.xxs),
-                Expanded(
-                  child: Text(
-                    issue.fix,
-                    style: RfType.body(s).copyWith(
-                      color: s.accent,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ── ③ 更好的说法 ─────────────────────────────────────────────
-
-  Widget _betterSection(
-    BuildContext context,
-    List<ExpressionBetter> better,
-    V4Skin s,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        RfSectionTitle(
-          index: '03',
-          title: '更好的说法',
-          action: better.isEmpty
-              ? null
-              : Text('${better.length} 个', style: RfType.meta(s)),
-        ),
-        if (better.isEmpty)
-          RfCard(
-            child: Text(
-              '这一版没有可替换的地道说法;先把上面「哪里不自然」改掉,再改一版看看。',
-              style: RfType.body(s),
-            ),
-          )
-        else
-          RfCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Column(
-              children: <Widget>[
-                for (var i = 0; i < better.length; i++)
-                  _betterRow(context, better[i], last: i == better.length - 1),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _betterRow(
-    BuildContext context,
-    ExpressionBetter item, {
-    required bool last,
-  }) {
-    final V4Skin s = V4Skin.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: last
-            ? null
-            : Border(bottom: BorderSide(color: RfGlass.hairline(s))),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (item.original.trim().isNotEmpty)
-            Text(
-              item.original,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: RfType.meta(s).copyWith(
-                decoration: TextDecoration.lineThrough,
-              ),
-            ),
-          if (item.original.trim().isNotEmpty) const SizedBox(height: 2),
-          Text(
-            item.suggestion,
-            style: RfType.body(s).copyWith(
-              color: s.accent,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          if (item.why.trim().isNotEmpty) ...<Widget>[
-            const SizedBox(height: 2),
-            Text(item.why, style: RfType.meta(s)),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ── ④ 回执 ──────────────────────────────────────────────────
-
-  Widget _degradedBlock(BuildContext context, ExpressionFeedback feedback) {
-    final V4Skin s = V4Skin.of(context);
-    return RfCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(Icons.notes_rounded, size: 17, color: s.inkSoft),
-              const SizedBox(width: RfGap.xs),
-              Expanded(
-                child: Text(
-                  '这次拿到的是原始反馈（没有按结构返回），先当人话看',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: RfType.cardTitle(s),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: RfGap.xs),
-          SelectableText(feedback.rawText, style: RfType.body(s)),
-        ],
-      ),
     );
   }
 
@@ -655,31 +389,37 @@ class PracticeResultView extends StatelessWidget {
   }
 }
 
-/// 旧链路兜底:只有 rubric 维度/`issues`/总评时,也凑出三段人类可读的反馈。
+/// 旧链路兜底:只有 rubric 维度/`issues`/总评时,也凑出**内容 + 语言两块**。
 ///
 /// 为什么不能空着:句子练习、写译批改(别人的链路)没有 `expression` 字段,
-/// 结果页如果只认新字段,这些页面的三段反馈就消失了 —— 而用户面对的界面
+/// 结果页如果只认新字段,这些页面的反馈就消失了 —— 而用户面对的界面
 /// 必须一致(「不许首页是新设计、点进去还是旧设计」)。
+///
+/// v2.37 起兜底也必须是两块(用户原话:意见分"内容本身"和"语言层面"两方面):
+/// - 内容块 ← 内容维度的判断 + 总评(summary)+ 内容维度 evidence;
+/// - 语言块 ← `issues`(旧链路的逐条错误,正好是词/语法/表达层的东西);
+/// - 更好的说法 ← issues 的 suggestion / correction。
 ExpressionFeedback synthesizeExpressionFeedback(ScoredOutput result) {
   final ScoredDimension? contentDim = _contentDimension(result);
   var passed = true;
-  final omitted = <String>[];
+  final omissions = <ExpressionPoint>[];
+  final String evidence = contentDim?.evidence.trim() ?? '';
   if (contentDim != null && contentDim.isScored && contentDim.maxScore > 0) {
     final ratio = contentDim.score! / contentDim.maxScore;
     passed = ratio >= 0.6;
     if (!passed) {
-      omitted.add(
-        '「${contentDim.label}」还没到位'
-        '${contentDim.evidence.trim().isEmpty ? '' : '：${contentDim.evidence}'}',
-      );
+      omissions.add(ExpressionPoint(
+        span: evidence.isEmpty ? '整篇' : evidence,
+        why: '「${contentDim.label}」还没到位',
+        fix: '补上这部分内容后再提交一次，看内容块还会怎么说',
+      ));
     }
   }
   final defaultComment = passed
-      ? '意思基本传达到了；具体哪里可以更自然，看下面两段。'
-      : '有一部分意思没写出来，先看下面指出的位置。';
-  final comment = result.summary.trim().isNotEmpty
-      ? result.summary.trim()
-      : defaultComment;
+      ? '意思基本传达到了；具体哪里可以更自然，看下面语言块。'
+      : '有一部分意思没写出来，先看下面内容块指出的位置。';
+  final comment =
+      result.summary.trim().isNotEmpty ? result.summary.trim() : defaultComment;
 
   final natural = <ExpressionIssue>[
     for (final issue in result.issues)
@@ -693,7 +433,7 @@ ExpressionFeedback synthesizeExpressionFeedback(ScoredOutput result) {
 
   final better = <ExpressionBetter>[
     for (final issue in result.issues)
-      if (issue.suggestion.trim().isNotEmpty)
+      if (issue.suggestion.trim().isNotEmpty && issue.reason.trim().isNotEmpty)
         ExpressionBetter(
           original: issue.span,
           suggestion: issue.suggestion,
@@ -710,12 +450,17 @@ ExpressionFeedback synthesizeExpressionFeedback(ScoredOutput result) {
   }
 
   return ExpressionFeedback(
-    meaning: ExpressionMeaning(
+    content: ExpressionContent(
       passed: passed,
-      comment: comment,
-      omitted: omitted,
+      verdict: comment,
+      evidence: evidence,
+      omissions: omissions,
     ),
-    natural: natural.take(4).toList(growable: false),
+    // 旧链路确实给了"内容判断"(来自维度/总评)和"语言问题"(来自 issues),
+    // 所以两块都标成 provided —— 但界面上"没问题的块"会明确写"没发现明显问题"。
+    contentProvided: true,
+    languageProvided: true,
+    natural: natural.take(6).toList(growable: false),
     better: better.take(3).toList(growable: false),
   );
 }

@@ -5,6 +5,7 @@ import '../../config/constants.dart';
 import '../../config/design_tokens.dart';
 import '../../config/theme.dart';
 import '../../services/database.dart';
+import '../../services/error_evidence.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/dash_kit.dart';
 import '../../widgets/design_kit.dart';
@@ -13,6 +14,8 @@ import '../../widgets/graphics/graphics.dart';
 import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 import '../review/review_screen.dart';
+import '../output/practice_history_screen.dart';
+import '../writing/writing_logs_screen.dart';
 import '../writing/write_review_screen.dart';
 
 /// 错误档案里 source 的中文名(用户不认识 'reading_quiz' 这类内部名)
@@ -567,6 +570,19 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
 
   /// 单条错误详情(v2.31)。
   ///
+  /// v2.37 用户反馈：「UI 修了，但功能没作用，点进去没法跳转对应错误的内容」。
+  /// 现在：先显示那次出错的**上下文原文**，能定位到目标时再给「去原处」按钮
+  /// （词→复习页 / 写译→写译记录 / 练习→练习历史）；旧数据没有上下文就不给按钮。
+  void _openRef(ErrorEvidence ref, VoidCallback close) {
+    close();
+    final Widget target = switch (ref.kind) {
+      'word' => ReviewScreen(scopeTitle: '错误档案 · ${ref.display}'),
+      'practice' => const PracticeHistoryScreen(),
+      _ => const WritingLogsScreen(),
+    };
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => target));
+  }
+  ///
   /// 数据现实:`error_tags` 是**聚合表**(source+tag 唯一,evidence 一列),
   /// 没有单次记录行 —— 所以详情页能给的是:完整样例(不再截 60 字)、
   /// 首次/最近/次数、来源链路解释、以及"去同类场景再练"的两个动作。
@@ -675,6 +691,19 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
                             ),
                           ),
                         ),
+                    // v2.37：能定位到"那次出错的地方"就给一个真按钮；
+                    // 旧数据（只有次数与时间）不给假按钮，上面的说明已经讲了原因。
+                    if (tag.openableRef != null) ...<Widget>[
+                      const SizedBox(height: Gap.xs),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => _openRef(tag.openableRef!, close),
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: Text(tag.openableRef!.openLabel),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: Gap.md),
                     if (!isFixed)
                       SizedBox(
@@ -783,6 +812,24 @@ class _ErrorTag {
   final DateTime? firstAt;
   final DateTime? lastAt;
   final List<String> evidence;
+
+  /// 解析出的第一条"能去原处"的引用（v2.37）。
+  ///
+  /// 旧数据（evidence 是纯人话、或为空）解析不出 kind → 返回 null，
+  /// 详情里就**不给**按钮：用户说过"点进去什么都干不了"，那就别放一个点了也白点的按钮。
+  ErrorEvidence? get openableRef {
+    const Set<String> openable = <String>{
+      'word',
+      'writing',
+      'output',
+      'practice',
+    };
+    for (final String raw in evidence) {
+      final ErrorEvidence ref = ErrorEvidence.decode(raw);
+      if (openable.contains(ref.kind)) return ref;
+    }
+    return null;
+  }
 
   const _ErrorTag({
     required this.id,

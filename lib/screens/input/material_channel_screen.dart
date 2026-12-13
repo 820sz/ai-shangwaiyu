@@ -14,6 +14,7 @@ import '../../services/input_prefs.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/material_channel.dart';
 import '../../services/material_discovery.dart';
+import '../../services/material_hide_ledger.dart';
 import '../../services/material_library.dart';
 import '../../services/material_need.dart';
 import '../../services/material_source.dart';
@@ -79,12 +80,21 @@ class MaterialChannelScreen extends StatefulWidget {
   /// **仅渲染 / 质检测试用**:配合 [debugItems] 显示的说明行(同上,生产不传)。
   final List<String> debugNotes;
 
+  /// **仅测试用**「换一批」的检索实现:入参是本次要排除的 URL 集合,
+  /// 返回这一批候选。生产不传 → 走真实 [MaterialDiscovery.discover]。
+  ///
+  /// 为什么要这个口子:验收要求"换一批确实换了、看过的不回来",而这必须在
+  /// **不联网**的条件下可复现 —— 真实检索依赖公开源/官方搜索,测试里只能碰运气。
+  final Future<List<DiscoveredCandidate>> Function(Set<String> excludeUrls)?
+      debugSwapDiscover;
+
   const MaterialChannelScreen({
     super.key,
     required this.direction,
     this.initialSubtopic,
     this.debugItems = const <Map<String, Object?>>[],
     this.debugNotes = const <String>[],
+    this.debugSwapDiscover,
   });
 
   @override
@@ -311,6 +321,18 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
 
   /// 频道级持久移除表(跨会话;从「我的」移过的不会再出现)
   Set<String> _hiddenIds = <String>{};
+
+  /// 用户点过「不感兴趣」的**推荐条目**账本(跨频道、跨会话;键 = URL 归一)。
+  ///
+  /// 与 [_hiddenIds] 的区别:_hiddenIds 是"这个频道我的材料里不要了"(材料 id),
+  /// 这里是"这条推荐我不想再看到"(链接身份,还没入库)。两者不可混用。
+  Set<String> _hiddenKeys = <String>{};
+
+  /// 本次会话里**已经展示过**的条目 URL(「换一批」要排除它们)。
+  ///
+  /// 为什么要单独记:换一批会把当前列表整体替换掉,新一批不该再把
+  /// "用户刚刚看过的"塞回来 —— 那正是用户反馈的"每天都是那几个"。
+  final Set<String> _sessionSeen = <String>{};
 
   DateTime? _updatedAt;
   int _apiRequests = 0;
@@ -654,10 +676,26 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         if (item != null) items.add(item);
       }
     }
-    _markSavedFromShelf(items, shelf, savedIds);
+    // 快照里可能还留着用户已经点过「不感兴趣」的条目(账本比快照晚写):
+    // 进页面时统一剔掉,用户才能"重进也不再出现"。
+    final hiddenKeys = MaterialHideLedger.hiddenKeys();
+    final visibleItems = filterHiddenMaterialItems<_ChannelItem>(
+      items,
+      hiddenKeys,
+      _itemHideKey,
+    );
+    _markSavedFromShelf(visibleItems, shelf, savedIds);
+    // 本次会话"展示过"的集合从这一批开始累计(「换一批」按它排除已见)
+    _sessionSeen
+      ..clear()
+      ..addAll(<String>[
+        for (final item in visibleItems)
+          if (item.url.trim().isNotEmpty) item.url.trim(),
+      ]);
     setState(() {
       _loading = false;
-      _items = items;
+      _items = visibleItems;
+      _hiddenKeys = hiddenKeys;
       _updatedAt = snapshot?.updatedAt;
       _apiRequests = snapshot?.apiRequests ?? 0;
       _costCny = snapshot?.costCny ?? 0;
@@ -687,10 +725,16 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         final item = _ChannelItem.fromSnapshot(map, seq: injected.length);
         if (item != null) injected.add(item);
       }
-      _markSavedFromShelf(injected, shelf, savedIds);
+      // 与生产同一条口径:测试注入的条目也要过"不感兴趣"账本
+      final visibleInjected = filterHiddenMaterialItems<_ChannelItem>(
+        injected,
+        hiddenKeys,
+        _itemHideKey,
+      );
+      _markSavedFromShelf(visibleInjected, shelf, savedIds);
       if (!mounted) return;
       setState(() {
-        _items = injected;
+        _items = visibleInjected;
         _notes = widget.debugNotes;
         _updatedAt = DateTime.now();
         _ranThisSession = true;
@@ -698,6 +742,9 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
       });
     }
   }
+
+  /// 推荐条目的账本键(URL 归一;没有 URL 的条目返回空串 = 不参与隐藏)。
+  String _itemHideKey(_ChannelItem item) => materialHideKey(url: item.url);
 
   /// 重读「我的」:保存关系 + 材料库(阅读进度会变,读完回来要刷)。
   Future<void> _loadMine({bool showLoading = true}) async {
@@ -916,8 +963,19 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
           ),
         );
       }
+      // 「不感兴趣」账本 + 本次会话已见:即便检索层没排干净,也绝不让它们回到列表
+      final hiddenNow = MaterialHideLedger.hiddenKeys();
+      final visibleFresh = filterHiddenMaterialItems<_ChannelItem>(
+        fresh,
+        hiddenNow,
+        _itemHideKey,
+      );
+      for (final item in visibleFresh) {
+        final url = item.url.trim();
+        if (url.isNotEmpty) _sessionSeen.add(url);
+      }
       final beforeCount = _items.length;
-      final merged = _mergeItems(_items, fresh);
+      final merged = _mergeItems(_items, visibleFresh);
       final added = merged.length - _items.length;
       final runQueries = <String>[...channel.queries, ...extraQueries];
       _event(
@@ -933,6 +991,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         // 跑完自动收起过程卡(用户 11/05 反馈:过程一直铺着,结果被顶远)
         _showProcess = false;
         _items = merged;
+        _hiddenKeys = hiddenNow;
         _updatedAt = DateTime.now();
         // 成本口径:本轮 run 的花费 + 之前累计(与 store 的 append 累加一致)
         _apiRequests = _apiRequests + run.searchApiRequests;
@@ -964,7 +1023,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
       final snapshotSaved = await MaterialChannelStore.saveRun(
         channel.id,
         items: <Map<String, Object?>>[
-          for (final item in fresh) _snapshotMapOf(item),
+          for (final item in visibleFresh) _snapshotMapOf(item),
         ],
         apiRequests: run.searchApiRequests,
         costCny: run.estimatedCostCny,
@@ -981,6 +1040,203 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         _showProcess = false;
         _error = '$e';
       });
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 发现:不感兴趣 / 换一批 / 恢复
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// 「不感兴趣」:记账 → 当前列表立刻移除(不重进页面、不重新检索、不花钱)。
+  ///
+  /// 为什么写账本:只从内存删掉的话,下次进频道快照里还是这条,
+  /// 用户会认为按钮没生效 —— 这正是这次反馈的原话"也没法删去或者点不感兴趣"。
+  Future<void> _hideItem(_ChannelItem item) async {
+    final key = _itemHideKey(item);
+    if (key.isEmpty) {
+      _snack('这条没有可记的链接,换一条试试');
+      return;
+    }
+    final saved = await MaterialHideLedger.hide(key);
+    if (!mounted) return;
+    final url = item.url.trim();
+    if (url.isNotEmpty) _sessionSeen.add(url);
+    setState(() {
+      _hiddenKeys = <String>{..._hiddenKeys, key};
+      _items = filterHiddenMaterialItems<_ChannelItem>(
+        _items,
+        _hiddenKeys,
+        _itemHideKey,
+      );
+      // 删掉条目后总页数可能变少:页码统一夹紧,不渲染空页
+      _page = materialChannelPageClamp(_page, _items.length);
+    });
+    _snack(
+      saved
+          ? '已记下:这条不会再推给你(可在顶部「恢复已隐藏」找回)'
+          : '没能把这条记下来(本地存储写失败),下次它可能还会出现',
+    );
+  }
+
+  /// 「恢复已隐藏的材料」:清空账本,重读一遍(隐藏过的条目重新出现)。
+  Future<void> _restoreHidden() async {
+    final cleared = await MaterialHideLedger.clearAll();
+    if (!mounted) return;
+    setState(() => _hiddenKeys = <String>{});
+    await _reloadAll(showPageLoading: false);
+    if (!mounted) return;
+    _snack(cleared > 0 ? '已恢复 $cleared 条被隐藏的推荐' : '没有需要恢复的推荐');
+  }
+
+  /// 「换一批」:绕开本地快照重新检索,**排除已隐藏 + 本次会话已展示过的**。
+  ///
+  /// 与「继续找更多」不同:这里整体替换当前一批(用户要的是"再给我一批新的",
+  /// 不是"在旧结果后面接着堆")。真没有新东西时**如实说**,不假装刷新过。
+  Future<void> _swapBatch() async {
+    if (_running) return;
+    final vocab = context.read<VocabProvider>().vocabularies;
+    _refreshPrefsAndNeed();
+    final channel = _channel;
+    final neutralHint = _channelPromptHint;
+    // 排除:当前列表 + 本次会话见过的(账本键就是 URL 归一键,discover 内部
+    // 按同一套 url_key 归一,所以原 URL 与归一键都能命中)
+    final exclude = _swapExcludeUrls();
+    setState(() {
+      _running = true;
+      _showProcess = true;
+      _error = null;
+      _events.clear();
+    });
+    try {
+      _event('换一批:避开本次会话已经看过的 ${exclude.length} 条…');
+      // 仅测试注入:不联网也能验收"换一批真的换了、看过的不会回来"
+      final debugSwap = widget.debugSwapDiscover;
+      if (debugSwap != null) {
+        final candidates = await debugSwap(exclude);
+        if (!mounted) return;
+        await _applySwappedBatch(candidates, exclude: exclude);
+        return;
+      }
+      final run = await MaterialDiscovery().discover(
+        queries: channel.queries,
+        excludeUrls: exclude,
+        prefs: _prefs,
+        model: LearnerModelStore.load(),
+        vocab: vocab,
+        maxFetch: 8,
+        userQuery: channel.needText,
+        promptHintOverride: neutralHint,
+        categoryHint: channel.title,
+        onEvent: _event,
+      );
+      if (!mounted) return;
+      if (channel.id != _channel.id) {
+        // 检索期间用户改了子分类:这批属于旧频道,丢弃(与「继续找更多」同口径)
+        setState(() {
+          _running = false;
+          _showProcess = false;
+        });
+        return;
+      }
+      await _applySwappedBatch(
+        run.items,
+        exclude: exclude,
+        apiRequests: run.searchApiRequests,
+        costCny: run.estimatedCostCny,
+        notes: run.notes,
+        queriesUsed: channel.queries,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _showProcess = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  /// 「换一批」的排除集:当前列表所有 URL + 本次会话展示过的。
+  ///
+  /// 抽出来是为了可单测:这条集合一旦漏了当前列表,用户点"换一批"会看到
+  /// 自己刚看过的卡片又回来 —— 那正是这次反馈的"每天都是那几个"。
+  Set<String> _swapExcludeUrls() => <String>{
+        for (final item in _items)
+          if (item.url.trim().isNotEmpty) item.url.trim(),
+        ..._sessionSeen,
+      };
+
+  /// 把"换一批"拿到的一批候选应用到界面(过滤 → 替换 → 存快照)。
+  ///
+  /// 真实检索与测试注入共用这一条路径,所以测试验收的就是生产逻辑。
+  Future<void> _applySwappedBatch(
+    List<DiscoveredCandidate> candidates, {
+    required Set<String> exclude,
+    int apiRequests = 0,
+    double costCny = 0,
+    List<String> notes = const <String>[],
+    List<String> queriesUsed = const <String>[],
+  }) async {
+    final channel = _channel;
+    final hiddenNow = MaterialHideLedger.hiddenKeys();
+    final fresh = <_ChannelItem>[
+      for (var i = 0; i < candidates.length; i++)
+        _ChannelItem.fromCandidate(candidates[i], seq: i),
+    ];
+    for (final item in fresh) {
+      final url = item.url.trim();
+      if (url.isNotEmpty) _sessionSeen.add(url);
+    }
+    final visible = filterHiddenMaterialItems<_ChannelItem>(
+      fresh,
+      hiddenNow,
+      _itemHideKey,
+    );
+    if (visible.isEmpty) {
+      setState(() {
+        _running = false;
+        _showProcess = false;
+        _hiddenKeys = hiddenNow;
+      });
+      _event(
+        '这次没有更多新材料',
+        stage: SearchStage.sourceEmpty,
+      );
+      // 如实报数:不假装"换过了"(用户最讨厌假刷新)
+      _snack(
+        exclude.isEmpty
+            ? '暂时没有更多新推荐,稍后再试或换个子分类'
+            : '暂时没有更多新推荐(已经看完全部 ${exclude.length} 条)',
+      );
+      return;
+    }
+    _markSavedFromShelf(visible, _mine, _savedIds);
+    setState(() {
+      _running = false;
+      _showProcess = false;
+      _items = visible;
+      _hiddenKeys = hiddenNow;
+      _updatedAt = DateTime.now();
+      // 换一批是"新的一批",成本口径按本轮重算(与 store 的替换写入一致)
+      _apiRequests = apiRequests;
+      _costCny = costCny;
+      _notes = List<String>.of(notes);
+      _ranThisSession = true;
+      _page = 0;
+    });
+    _scrollToTop();
+    _event('换了一批:找到 ${visible.length} 篇新的', stage: SearchStage.done);
+    final snapshotSaved = await MaterialChannelStore.saveRun(
+      channel.id,
+      items: <Map<String, Object?>>[
+        for (final item in visible) _snapshotMapOf(item),
+      ],
+      apiRequests: apiRequests,
+      costCny: costCny,
+      queriesUsed: queriesUsed,
+    );
+    if (!snapshotSaved && mounted) {
+      _snack('新一批已显示,但保存频道快照失败(下次进入可能看不到这批)。');
     }
   }
 
@@ -1991,6 +2247,82 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     return children;
   }
 
+  /// 发现 Tab 结果行右侧的两个动作:**换一批**(真的换)+ **恢复已隐藏**(可逆出口)。
+  ///
+  /// 为什么塞进"上次结果 · 时间 · N 篇"这一行而不是新起一行:发现页一屏能放的
+  /// 结果本来就不多,任何新占高度都会把「第 X/Y 页」「继续找更多」推出屏幕;
+  /// 而这一行右侧本来就空着(AppBar 只放刷新图标)。
+  Widget _swapActionsRow(V4Skin skin) {
+    final hiddenCount = _hiddenKeys.length;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        _topActionChip(
+          skin,
+          icon: Icons.shuffle_rounded,
+          label: _running ? '正在换…' : '换一批',
+          onTap: _running ? null : _swapBatch,
+          primary: true,
+        ),
+        if (hiddenCount > 0) ...<Widget>[
+          const SizedBox(width: 4),
+          _topActionChip(
+            skin,
+            icon: Icons.visibility_outlined,
+            label: '恢复已隐藏（$hiddenCount 条）',
+            onTap: _restoreHidden,
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 顶部的胶囊按钮（禁用态半透明，不是整块变灰）
+  Widget _topActionChip(
+    V4Skin skin, {
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+    bool primary = false,
+  }) {
+    final enabled = onTap != null;
+    final fg = primary ? skin.accent : skin.inkSoft;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: primary
+                ? skin.accent.withValues(alpha: 0.12)
+                : skin.surfaceAlt,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: skin.hairline),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 13, color: fg),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppFont.tagStyle.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
   /// 把"分组顺序 + 当前页区间"合成一页要渲染的分组片段(纯逻辑,可单测)。
   ///
   /// 全局页码(每页 10 条)+ 页内分组小标题,实现见
@@ -2092,8 +2424,10 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
                   style: AppFont.metaStyle.copyWith(color: skin.inkSoft),
                 ),
               ),
-              // 刷新统一放 AppBar 右侧,这一行只承载"上次结果/时间/花费",
-              // 不再塞按钮 —— 小屏上会被挤成一行省略号(真机 11/05 反馈过紧)
+              // 换一批 / 恢复已隐藏:放在这一行右侧(AppBar 只留刷新图标)。
+              // 不新起一行——发现页一屏能放的结果本来就不多,多占一行高度就会
+              // 把「第 X/Y 页」「继续找更多」推出屏幕。
+              _swapActionsRow(skin),
             ],
           ),
           if (_notes.isNotEmpty)
@@ -2286,27 +2620,64 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     final isPdf = MaterialDiscovery.looksLikePdfUrl(item.url);
     final busy = _busyUrl == item.url;
     final canRead = !item.contentUnavailable && !busy;
-    return MaterialResultCard(
-      title: item.title,
-      url: item.url,
-      sourceLabel: item.sourceLabel,
-      kind: item.kind,
-      snippet: item.snippet,
-      imageUrl: item.imageUrl,
-      date: item.date,
-      fromSearchApi: item.fromSearchApi,
-      authority: item.authority,
-      coverage: item.analysis?.knownTokenRatio,
-      cefr: item.analysis?.cefr ?? '',
-      saved: item.saved,
-      busy: busy,
-      contentUnavailable: item.contentUnavailable,
-      pdf: isPdf,
-      unavailableHint:
-          item.contentUnavailable ? _unavailableHint(item) : null,
-      onRead: canRead ? () => _startRead(item) : null,
-      onSave: canRead && !item.saved ? () => _saveToMine(item) : null,
-      onOpenOriginal: busy ? null : () => _openOriginal(item),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        MaterialResultCard(
+          title: item.title,
+          url: item.url,
+          sourceLabel: item.sourceLabel,
+          kind: item.kind,
+          snippet: item.snippet,
+          imageUrl: item.imageUrl,
+          date: item.date,
+          fromSearchApi: item.fromSearchApi,
+          authority: item.authority,
+          coverage: item.analysis?.knownTokenRatio,
+          cefr: item.analysis?.cefr ?? '',
+          saved: item.saved,
+          busy: busy,
+          contentUnavailable: item.contentUnavailable,
+          pdf: isPdf,
+          unavailableHint:
+              item.contentUnavailable ? _unavailableHint(item) : null,
+          onRead: canRead ? () => _startRead(item) : null,
+          onSave: canRead && !item.saved ? () => _saveToMine(item) : null,
+          onOpenOriginal: busy ? null : () => _openOriginal(item),
+        ),
+        _hideItemRow(item),
+      ],
+    );
+  }
+
+  /// 卡片下方的「不感兴趣」一行(用户 12-13:"也没法删去或者点不感兴趣")。
+  ///
+  /// 不做成常驻大按钮:它是否决操作,不该和学习主动作抢视线;一行小字足够,
+  /// 点一次立刻从当前列表消失(SnackBar 里说明可以找回)。
+  Widget _hideItemRow(_ChannelItem item) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: InkWell(
+        onTap: () => _hideItem(item),
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 2, 6, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.thumb_down_alt_outlined,
+                  size: 13, color: V4Skin.of(context).inkFaint),
+              const SizedBox(width: 4),
+              Text(
+                '不感兴趣',
+                style: AppFont.tagStyle.copyWith(
+                  color: V4Skin.of(context).inkFaint,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

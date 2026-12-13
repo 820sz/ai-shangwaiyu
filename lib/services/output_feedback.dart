@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/vocabulary.dart';
 import 'database.dart';
+import 'error_evidence.dart';
 import 'output_expression.dart';
 import 'output_rubric.dart';
 
@@ -257,7 +258,14 @@ class OutputFeedback {
       final span = issue.span.trim();
       final text = span.isNotEmpty ? span : issue.reason.trim();
       if (text.isEmpty) continue;
-      return text.length > 80 ? '${text.substring(0, 80)}…' : text;
+      final String shown = text.length > 80 ? '${text.substring(0, 80)}…' : text;
+      // v2.37：带上下文引用。错误档案是聚合表，只存一句话的话，
+      // 详情里就只剩"次数与时间"，用户没法回到那次出错的地方。
+      return ErrorEvidence(
+        kind: 'writing',
+        text: shown,
+        at: DateTime.now(),
+      ).encode();
     }
     return null;
   }

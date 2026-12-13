@@ -9,6 +9,7 @@ import '../../config/v4_theme.dart';
 import '../../models/vocabulary.dart';
 import '../../providers/vocab_provider.dart';
 import '../../services/database.dart';
+import '../../services/error_evidence.dart';
 import '../../services/fsrs.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/output_bank.dart' show WordBankEntry;
@@ -286,7 +287,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         await DatabaseService.bumpErrorTag(
           source: 'review',
           tag: '词汇',
-          evidence: item.vocab.word,
+          // v2.37：不再只塞一个词——带上"能跳回那个词"的引用，
+          // 错误档案详情里才有「去复习这个词」可点（以前点进去什么都干不了）。
+          evidence: ErrorEvidence(
+            kind: 'word',
+            id: item.vocab.word,
+            text: item.vocab.word,
+          ).encode(),
         );
       }
     } catch (e) {

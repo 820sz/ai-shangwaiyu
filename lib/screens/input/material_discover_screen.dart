@@ -10,6 +10,7 @@ import '../../services/external_link.dart';
 import '../../services/input_prefs.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/material_discovery.dart';
+import '../../services/material_hide_ledger.dart';
 import '../../services/material_library.dart';
 import '../../services/original_search.dart';
 import '../../widgets/app_ui.dart';
@@ -62,6 +63,58 @@ class _MaterialDiscoverScreenState extends State<MaterialDiscoverScreen> {
   bool _showProcess = false;
   String? _error;
   DiscoveryRun? _run;
+
+  /// 用户点过「不感兴趣」的链接账本键(跨会话;见 services/material_hide_ledger.dart)。
+  Set<String> _hiddenKeys = <String>{};
+
+  /// 本次结果里**没被隐藏**的那些(渲染、计数、空态都按它算)。
+  List<DiscoveredCandidate> get _visibleItems {
+    final run = _run;
+    if (run == null) return const <DiscoveredCandidate>[];
+    // 账本(Hive)+ 本页内存里的新隐藏取并集:Hive 没打开时(纯 widget test)
+    // 仍然按内存里的算,不会因为读不到箱就把已隐藏的又画出来。
+    final hidden = <String>{
+      ..._hiddenKeys,
+      ...MaterialHideLedger.hiddenKeys(),
+    };
+    return filterHiddenMaterialItems<DiscoveredCandidate>(
+      run.items,
+      hidden,
+      (c) => materialHideKey(url: c.url),
+    );
+  }
+
+  /// 「不感兴趣」:记账 + 当前结果立刻少一张卡(不用重找、不花钱)。
+  Future<void> _hideCandidate(DiscoveredCandidate c) async {
+    final key = materialHideKey(url: c.url);
+    if (key.isEmpty) return;
+    final saved = await MaterialHideLedger.hide(key);
+    if (!mounted) return;
+    setState(() => _hiddenKeys = <String>{..._hiddenKeys, key});
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(saved ? '已记下:这篇不会再推给你' : '没能把这条记下来,下次它可能还会出现'),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
+  /// 账本里已隐藏的条数(「恢复已隐藏（N 条）」的 N)。
+  int get _hiddenCount =>
+      <String>{..._hiddenKeys, ...MaterialHideLedger.hiddenKeys()}.length;
+
+  /// 「恢复已隐藏」:清空账本,这一屏的结果重新全部出现。
+  Future<void> _restoreHidden() async {
+    final cleared = await MaterialHideLedger.clearAll();
+    if (!mounted) return;
+    setState(() => _hiddenKeys = <String>{});
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(cleared > 0 ? '已恢复 $cleared 条被隐藏的推荐' : '没有需要恢复的推荐'),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
 
   @override
   void initState() {
@@ -165,6 +218,9 @@ class _MaterialDiscoverScreenState extends State<MaterialDiscoverScreen> {
       _stage('检索计划:${queries.join(' / ')}');
       final run = await MaterialDiscovery().discover(
         queries: queries,
+        // 用户点过「不感兴趣」的链接不再回来(账本的键就是归一 URL,与
+        // discover 的 dedupeKeyOf 同一套归一,所以可以直接当 excludeUrls 传)
+        excludeUrls: MaterialHideLedger.hiddenKeys(),
         maxFetch: 8,
         prefs: _prefs,
         model: _model,
@@ -222,6 +278,10 @@ class _MaterialDiscoverScreenState extends State<MaterialDiscoverScreen> {
         vocab: vocab,
         kind: c.kind,
         url: c.url,
+        // v2.37:发现流水线已经拿到的真封面(og:image / markdown 首图)一起入库。
+        // 不传的话这篇材料以后在书架/「继续读」里只剩排版封面 ——
+        // 与频道页 `_ingestToLibrary` 同一条口径。
+        coverUrl: c.imageUrl,
       );
       if (!mounted) return;
       await Navigator.push(
@@ -275,24 +335,40 @@ class _MaterialDiscoverScreenState extends State<MaterialDiscoverScreen> {
                 ),
               ),
             const SizedBox(height: Gap.sm),
-            if (_run!.isEmpty)
+            // 空态按**没被隐藏的**那批算:全部点了「不感兴趣」也要如实说
+            if (_visibleItems.isEmpty)
               AppEmptyState(
                 icon: Icons.travel_explore_outlined,
-                title: '这次没找到合适的材料',
-                hint: _run!.notes.isEmpty
-                    ? '换个说法,或把难度档放宽一点再试'
-                    : _run!.notes.join('\n'),
+                title: _run!.items.isEmpty
+                    ? '这次没找到合适的材料'
+                    : '这批都被你标成「不感兴趣」了',
+                hint: _visibleItems.isEmpty && _run!.items.isNotEmpty
+                    ? '换一批再找,或在下方「恢复已隐藏」里找回'
+                    : (_run!.notes.isEmpty
+                        ? '换个说法,或把难度档放宽一点再试'
+                        : _run!.notes.join('\n')),
                 action: FilledButton(
                   onPressed: _running ? null : _find,
                   child: const Text('再找一次'),
                 ),
               )
             else
-              for (var i = 0; i < _run!.items.length; i++)
+              for (var i = 0; i < _visibleItems.length; i++)
                 AppStagger(
                   index: i,
-                  child: _buildResultCard(theme, cs, _run!.items[i]),
+                  child: _buildResultCard(theme, cs, _visibleItems[i]),
                 ),
+            if (_hiddenCount > 0) ...[
+              const SizedBox(height: Gap.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _running ? null : _restoreHidden,
+                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  label: Text('恢复已隐藏（$_hiddenCount 条）'),
+                ),
+              ),
+            ],
           ],
           if (_opening) ...[
             const SizedBox(height: Gap.md),
@@ -612,6 +688,21 @@ class _MaterialDiscoverScreenState extends State<MaterialDiscoverScreen> {
                         style: AppFont.tagStyle.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
+                      ),
+                      // 「不感兴趣」:一次点击就从这一批里消失,并记进账本,
+                      // 下次再找也不会回来(用户 12-13:"也没法删去或者点不感兴趣")
+                      TextButton.icon(
+                        onPressed: () => _hideCandidate(c),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Gap.xs,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.thumb_down_alt_outlined,
+                            size: 15),
+                        label: const Text('不感兴趣'),
                       ),
                     ],
                   ),

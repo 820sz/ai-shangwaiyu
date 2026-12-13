@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,6 +12,7 @@ import '../../config/v4_theme.dart';
 import '../../models/saved_session.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/input_prefs.dart';
+import '../../services/material_cover_backfill.dart';
 import '../../services/material_library.dart';
 import '../../services/material_prefs.dart';
 import '../../widgets/material_cover.dart';
@@ -24,7 +26,6 @@ import 'listening/listening_home_body.dart';
 import 'imported_materials_screen.dart';
 import 'vocab_book_screen.dart';
 import 'material_import_flow.dart';
-import 'material_center_screen.dart' show BandAdviceBanner;
 import 'widgets/analysis_mode_picker.dart';
 
 /// 输入首页(v2.32 · 按设计系统 §3.1 重排信息架构)。
@@ -70,6 +71,13 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
   List<ShelfItem> _shelf = const [];
   bool _shelfLoading = true;
 
+  /// 老数据补抓到的封面(materialId → 真实图片地址)。
+  ///
+  /// 为什么单独存一份而不是改 `_shelf` 里的 ShelfItem:`ShelfItem` 是 const 模型、
+  /// 也没有 copyWith;补抓是"后台抓到就原地换图",用一张覆盖表最省事,
+  /// 抓不到/没抓过就回落排版封面(MaterialCover 本来就这样)。
+  final Map<int, String> _coverOverrides = <int, String>{};
+
   /// 输入偏好(难度档等)。难度要能自选,并且全 App 同步。
   MaterialPrefs _prefs = MaterialPrefs.load();
 
@@ -113,10 +121,56 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
         _shelf = items;
         _shelfLoading = false;
       });
+      // 老材料可能没有封面(cover_url 是后加的列,历史数据为空)——
+      // 后台补抓一次,抓到就原地换图(用户 12-13:"首页的'继续读'没有了爬图功能")
+      unawaited(_backfillCovers(items));
     } catch (_) {
       if (!mounted) return;
       setState(() => _shelfLoading = false);
     }
+  }
+
+  /// 给"缺封面"的材料补抓 og:image(后台,失败静默、同一篇只试一次)。
+  ///
+  /// 只补**首屏真的会显示的那几条**(在读那份 + 前几篇),不整库扫:
+  /// 每次进首页都扫 30 篇会白耗流量,也拖慢首屏。
+  Future<void> _backfillCovers(List<ShelfItem> items) async {
+    final targets = <ShelfItem>[...items];
+    // 在读那份排最前(用户第一眼看到的就是它),其余保持材料库顺序
+    final current = _continueItem;
+    if (current != null) {
+      targets.removeWhere((e) => e.id == current.id);
+      targets.insert(0, current);
+    }
+    var started = 0;
+    for (final item in targets) {
+      if (started >= 3) break;
+      final hasOverride = _coverOverrides.containsKey(item.id);
+      if (hasOverride) continue;
+      if (!MaterialCoverBackfill.shouldBackfill(
+        materialId: item.id,
+        storedCoverUrl: item.coverUrl,
+        url: item.url,
+      )) {
+        continue;
+      }
+      started++;
+      final cover = await MaterialCoverBackfill.ensureCover(
+        materialId: item.id,
+        storedCoverUrl: item.coverUrl,
+        url: item.url,
+      );
+      if (!mounted) return;
+      if (cover == null || cover.trim().isEmpty) continue;
+      setState(() => _coverOverrides[item.id] = cover.trim());
+    }
+  }
+
+  /// 这条材料最终用哪张封面:补抓到的优先,否则数据库里的(可能为空 → 排版封面)。
+  String? _coverFor(ShelfItem item) {
+    final fetched = _coverOverrides[item.id];
+    if (fetched != null && fetched.trim().isNotEmpty) return fetched.trim();
+    return item.coverUrl;
   }
 
   /// 正在读的那一份:读过一点、还没读完;没有就返回 null(空态)。
@@ -396,7 +450,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       cover: MaterialCover(
         seed: title,
         kind: item.kind,
-        imageUrl: item.coverUrl,
+        imageUrl: _coverFor(item),
         width: 76,
         height: 76,
         radius: RfRadius.control,
