@@ -7,7 +7,7 @@
 
 Flutter Android App「AI上外语 / ReadFlow」：拍照取词、生词归档与复习、AI 文章/写译批改、材料中心 + 阅读器。
 **不含任何内置 API Key**，全靠用户自备（火山方舟 `ark-` 做视觉，DeepSeek `sk-` 做文本）。
-技术栈 Flutter · Provider · SQLite(sqflite) · Hive · Dio；版本号在 `pubspec.yaml`（当前 2.30.0+101）。
+技术栈 Flutter · Provider · SQLite(sqflite) · Hive · Dio；版本号在 `pubspec.yaml`（当前 2.39.0+117）。
 功能清单、安装、权限、发布 checklist 看 `README.md`。
 
 ## 目录与架构地图
@@ -40,7 +40,7 @@ bash tool/check_file_size.sh --all                                     # 全库 
 - **fake-async 陷阱**：测试默认假时钟，`await` 真实 I/O（Hive 写盘、`image.toByteData`、`SplashSettings` 写入）会永久挂住 —— 放进 `tester.runAsync`，`pumpAndSettle` 换成有界 `pump`。
 - **已知假失败**：`test/profile_card_test.dart` 的 Hive 假时钟失败是历史问题，文档标注「别修」，不算回归。
 - **已知偶发（渲染类）**：全量串行跑时，**每次挂的那个渲染用例不一样**（先后见过
-  `v231_input_test` 浅色、`reader_c_render_test` 墨夜纸控制台），**单独跑必过**。
+  `v231_input_test` 浅色、`reader_v239_render_test` 工具箱深色），**单独跑必过**。
   根因是渲染用例里的真实异步（图片解码 / `runAsync` drain）在全量负载下的时序抖动，
   不是功能回归。处理方式：**先单独跑一遍确认**；功能回归以定向批次为准（那些批次稳定全绿）。
 - **导航枚举**：`lib/widgets/bottom_nav.dart` 的 `ReadFlowTab` 顺序必须与 `app.dart` 的 `IndexedStack.children` 一一对应，改一处要同时改另一处。

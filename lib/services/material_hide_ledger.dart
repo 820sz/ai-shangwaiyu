@@ -168,10 +168,14 @@ List<T> arrangeMaterialDailyCandidates<T>(
 }) {
   final visible = filterHiddenMaterialItems<T>(items, hiddenKeys, keyOf);
   final rotated = rotateMaterialByDay<T>(visible, day: day, keyOf: keyOf);
+  // v2.39 修：`take: 0`（保留全部候选供轮播左右滑）时，preferFresh 的"首屏预算"
+  // 不能跟着变成 0 —— 否则"上次首屏给过的排后面"在轮播模式下静默失效（旧首页
+  // 每天回来还是同一张）。take <= 0 时按 [kMaterialDailyTopCount] 算首屏预算。
+  final int topBudget = take <= 0 ? kMaterialDailyTopCount : take;
   final preferred = preferFreshMaterialTop<T>(
     rotated,
     lastTopKeys: lastTopKeys,
-    top: take,
+    top: topBudget,
     keyOf: keyOf,
   );
   if (take <= 0 || preferred.length <= take) return preferred;

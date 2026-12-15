@@ -138,6 +138,8 @@ class DiscoveredCandidate {
         'snippet': snippet,
         'image_url': imageUrl,
         'authority': authority,
+        // v2.39：发布时间进 map（之前 toMap 漏了它，从 map 造卡片会丢日期）
+        'date': date?.toIso8601String(),
         'rerank_score': rerankScore,
         'from_search_api': fromSearchApi,
       };
@@ -338,18 +340,7 @@ class MaterialDiscovery {
             final result = await OriginalSearch.search(q, category: '其他');
             if (result.notes.isNotEmpty) notes.addAll(result.notes.take(2));
             addAll([
-              for (final hit in result.hits)
-                DiscoveredCandidate(
-                  title: hit.title.trim().isEmpty ? hit.url : hit.title,
-                  url: hit.url,
-                  sourceLabel:
-                      MaterialSourceService.sourceOf(hit.sourceId)?.label ??
-                          hit.sourceId,
-                  kind: MaterialSourceService.sourceOf(hit.sourceId)?.kind ??
-                      'article',
-                  snippet: hit.note.trim(),
-                  imageUrl: hit.imageUrl,
-                ),
+              for (final hit in result.hits) candidateFromOriginalHit(hit),
             ]);
           } catch (e) {
             notes.add('公开源检索失败:$e');
@@ -725,6 +716,25 @@ List<String> mergeDiscoveryQueries({
 /// 可能给出不同 key。现在两处都调用 `url_key.dart` 的唯一实现,本函数只保留
 /// 名字给既有调用方/测试用。
 String dedupeKeyOf(String url) => normalizedUrlKey(url);
+
+/// 公开源命中 → 发现候选（纯函数，可单测）。
+///
+/// v2.39：**发布时间 `hit.date` 必须原样带过去** —— 以前公开源候选构造时
+/// `date` 恒为 null（只有 DeepSeek 官方搜索填），卡片上公开源结果永远没有
+/// 发布时间。来源标签/类型从源清单取（与旧内联逻辑一致）；解析不到日期保持
+/// null，不编造。
+DiscoveredCandidate candidateFromOriginalHit(OriginalHit hit) {
+  return DiscoveredCandidate(
+    title: hit.title.trim().isEmpty ? hit.url : hit.title,
+    url: hit.url,
+    sourceLabel:
+        MaterialSourceService.sourceOf(hit.sourceId)?.label ?? hit.sourceId,
+    kind: MaterialSourceService.sourceOf(hit.sourceId)?.kind ?? 'article',
+    snippet: hit.note.trim(),
+    imageUrl: hit.imageUrl,
+    date: hit.date,
+  );
+}
 
 /// 抓取前排序:官方搜索按"权威度 + 相关性",公开源按可达性优先级。
 ///

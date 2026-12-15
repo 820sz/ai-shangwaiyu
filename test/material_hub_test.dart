@@ -61,6 +61,18 @@ ThemeData _theme() {
         ),
       ),
     ),
+    // v2.39：首页「原文链接 / 不感兴趣」用 RfTertiaryButton(TextButton 内核)；
+    // flutter_tester 没有系统 CJK 字体，按钮文字样式不挂 fontFamily 会渲染成方框。
+    textButtonTheme: TextButtonThemeData(
+      style: base.textButtonTheme.style?.copyWith(
+        textStyle: WidgetStatePropertyAll<TextStyle?>(
+          const TextStyle(
+              fontFamily: _fontFamily,
+              fontSize: 13,
+              fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
   );
 }
 
@@ -144,13 +156,14 @@ void main() {
     });
   });
 
-  testWidgets('材料中心首页(生产组件)真实渲染', (tester) async {
+  testWidgets('材料中心首页(生产组件)真实渲染：发布时间 / 更新于 / 长按预览', (tester) async {
     await _loadFont();
     await _loadIcons();
     addTearDown(tester.view.reset);
 
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
+    final DateTime now = DateTime(2026, 12, 16, 10, 0);
     final key = GlobalKey();
     await tester.pumpWidget(
       RepaintBoundary(
@@ -169,11 +182,15 @@ void main() {
                   kinds: <String>{'news'},
                 ),
                 libraryCount: 128,
-                daily: const <MaterialHubDaily>[
+                // 固定"现在"与上次拉取时间：日期/更新于文案可断言
+                now: now,
+                updatedAt: DateTime(2026, 12, 16, 9, 30),
+                daily: <MaterialHubDaily>[
                   MaterialHubDaily(
                     title: 'For Ukraine\'s Kherson region, a short ceasefire',
                     titleCn: '对乌克兰赫尔松地区而言,短暂停火',
-                    sourceLabel: 'NPR',
+                    sourceLabel: 'NPR News',
+                    sourceId: 'npr',
                     kind: 'news',
                     levelLabel: 'Lv8',
                     knownPercent: 74,
@@ -181,43 +198,53 @@ void main() {
                     estMinutes: 6,
                     summarySentences: 2,
                     accentLabel: '美音',
-                    adviceLine: 'C1 · 先攒点基础 · 建议只精读前几段',
-                    adviceWarning: true,
+                    adviceLine: '预计 B1~B2 · 中等',
                     estimateNote:
                         '预计难度按来源/类型估算,不是实测认知率 · 开始阅读后按你的词频算真实认知率',
-                    reason: '认知率 74%,正好落在你选的 i+10 档;符合你的目标:四六级',
+                    reason: '公开源最新发布的一篇；符合你的目标:四六级',
+                    url: 'https://www.npr.org/story/1',
+                    publishedAt: DateTime(2026, 12, 16, 8, 0),
                   ),
                   MaterialHubDaily(
                     title: 'A drag queen brings out the best in a small town',
                     titleCn: '变装皇后让小城看见更好的自己',
-                    sourceLabel: '外刊',
+                    sourceLabel: 'NASA 新闻',
+                    sourceId: 'nasa',
                     kind: 'news',
-                    levelLabel: 'Lv5',
+                    levelLabel: 'Lv7',
                     knownPercent: 88,
                     wordCount: 382,
                     estMinutes: 2,
                     summarySentences: 3,
-                    accentLabel: '英音',
-                    adviceLine: 'B2 · 挑战区,读起来略吃力',
-                    reason: '认知率 88%,不在你选的 i+10 档,今天候选有限先给你看',
+                    accentLabel: '美音',
+                    adviceLine: '预计 B1~B2 · 中等',
+                    reason: '公开源最新发布的一篇；符合你的目标:四六级',
+                    url: 'https://www.nasa.gov/story/2',
+                    publishedAt: DateTime(2026, 12, 15, 15, 0),
                   ),
                   MaterialHubDaily(
-                    title: 'More middle-income families are falling behind',
-                    titleCn: '更多中等收入家庭正在掉队',
-                    sourceLabel: '外刊',
+                    materialId: 42,
+                    title: 'The Quiet Hour',
+                    titleCn: '安静的一小时',
+                    sourceLabel: 'NPR News',
                     kind: 'news',
                     levelLabel: 'Lv7',
-                    knownPercent: 68,
-                    wordCount: 941,
-                    estMinutes: 5,
-                    summarySentences: 2,
+                    knownPercent: 86,
+                    wordCount: 930,
+                    estMinutes: 6,
                     accentLabel: '美音',
-                    adviceLine: 'B1 · 舒适区,适合长期积累',
-                    reason: '符合你的目标:四六级',
+                    adviceLine: 'C1 · 舒适区,适合长期积累',
+                    reason: '认知率 86%,正好落在你选的 i+10 档',
+                    url: 'https://www.npr.org/story/3',
+                    fromShelf: true,
+                    started: true,
+                    activityAt: DateTime(2026, 12, 13, 21, 0),
                   ),
                 ],
                 onOpenDaily: (_) {},
+                onOpenOriginal: (_) {},
                 onShuffleDaily: () {},
+                onHideDaily: (_) {},
                 onOpenNeed: () {},
                 onOpenDirection: (_) {},
                 onOpenLibrary: () {},
@@ -228,6 +255,8 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));
+
+    // 新设计的层级都在：今日精读 / 找材料 / 三个方向 / 两个资源入口
     expect(find.text('今日精读'), findsWidgets);
     expect(find.text('找材料'), findsOneWidget);
     expect(find.text('按题材'), findsOneWidget);
@@ -235,6 +264,15 @@ void main() {
     expect(find.text('按场景'), findsOneWidget);
     expect(find.text('我的材料库'), findsOneWidget);
     expect(find.text('我的书架'), findsOneWidget);
+
+    // 发布时间与"更新于"必须看得见（用户 12-16：材料中心没有发布时间）
+    expect(find.text('今天发布'), findsOneWidget);
+    expect(find.textContaining('12 月 16 日 · 更新于 09:30'), findsOneWidget);
+    // 卡片上的操作都在
+    expect(find.text('开始阅读'), findsOneWidget);
+    expect(find.text('换一篇'), findsOneWidget);
+    expect(find.text('原文链接'), findsOneWidget);
+    expect(find.byTooltip('不感兴趣'), findsOneWidget);
 
     // 先截"干净首页"(长按会把预览弹层也截进去)
     final boundary =
@@ -254,6 +292,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('为什么推这篇'), findsOneWidget);
+    // 预览里也能看到来源与发布时间
+    expect(find.textContaining('今天发布'), findsWidgets);
   });
 
   group('材料库分组(浏览/导入分开管理)', () {

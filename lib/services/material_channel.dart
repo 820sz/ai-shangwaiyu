@@ -85,6 +85,56 @@ class ChannelRunSnapshot {
       };
 }
 
+/// 频道发现快照的**保鲜期**（v2.39 · "材料中心死数据"）。
+///
+/// 为什么是 12 小时：太短 = 每次进频道都要重新调公开源/官方搜索（要花钱、要等）；
+/// 太长 = 用户看到的是昨天的旧数据（本次投诉的根因：进页面只读本地快照，永不更新）。
+/// 12h 是折中：同一天里反复进同一个频道不重复付费；隔半天/隔夜再进，先显示
+/// 旧结果，同时在后台自动真重找一批。
+const Duration materialChannelSnapshotTtl = Duration(hours: 12);
+
+/// 快照是否**已过期**（纯函数，可单测）。
+///
+/// 口径：
+/// - 没有快照（null）→ true（没东西可显示，交给"首次找"流程）；
+/// - `updatedAt` 在未来（时钟回拨/脏数据）→ true：不能拿它当"永久新鲜"，
+///   宁可自动重找一次把时间修回正常；
+/// - 距现在 ≥ TTL → true（边界取"满 12 小时就更新"）；
+/// - 脏快照（`updated_at` 解析不出）在 [channelSnapshotFromJson] 已是 null → true。
+bool channelSnapshotIsStale(ChannelRunSnapshot? snapshot, {DateTime? now}) {
+  if (snapshot == null) return true;
+  final DateTime at = snapshot.updatedAt;
+  final DateTime n = (now ?? DateTime.now());
+  if (at.isAfter(n)) return true;
+  return n.difference(at) >= materialChannelSnapshotTtl;
+}
+
+/// 快照年龄的人话文案（纯函数，可单测）：
+/// `刚刚` / `12 分钟前` / `3 小时前`（< 24h）/ `昨天 22:03`（≥24h 且日历上
+/// 是昨天）/ `12-14 09:20`（更早）。
+///
+/// 只用于频道页状态行（如 `已过期（3 小时前）· 正在更新…`）；正式"上次结果 ·
+/// 时间"仍用 `MM-DD HH:mm`，两者分工：一个是"多久没更新了"，一个是"哪一刻"。
+/// 半夜看昨晚 22:03 的快照说"3 小时前"比"昨天 22:03"更准，所以 <24h 优先小时。
+String channelSnapshotAgeLabel(DateTime updatedAt, {DateTime? now}) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  final DateTime at = updatedAt.isUtc ? updatedAt.toLocal() : updatedAt;
+  final DateTime rawNow = (now ?? DateTime.now());
+  final DateTime n = rawNow.isUtc ? rawNow.toLocal() : rawNow;
+  final Duration diff = n.difference(at);
+  // 未来时间（时钟回拨）不显示"-3 小时前"，按"刚刚"处理；是否过期由
+  // channelSnapshotIsStale 决定（它会判 true）。
+  if (diff.isNegative) return '刚刚';
+  if (diff.inMinutes < 1) return '刚刚';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
+  if (diff.inHours < 24) return '${diff.inHours} 小时前';
+  final DateTime today = DateTime(n.year, n.month, n.day);
+  final DateTime atDay = DateTime(at.year, at.month, at.day);
+  final int days = today.difference(atDay).inDays;
+  if (days == 1) return '昨天 ${two(at.hour)}:${two(at.minute)}';
+  return '${two(at.month)}-${two(at.day)} ${two(at.hour)}:${two(at.minute)}';
+}
+
 // URL 归一见 `url_key.dart`（P2-9 把两套实现合并成唯一一份；本文件顶部 re-export，
 // 老调用方/测试无需改 import）。
 

@@ -2,23 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../config/design_tokens.dart';
 import '../../config/v4_theme.dart';
 import '../../services/database.dart';
 import '../../services/external_link.dart';
 import '../../services/learner_model_store.dart';
+import '../../services/material_daily.dart';
+import '../../services/material_daily_cache.dart';
+import '../../services/material_daily_pool.dart';
 import '../../services/material_hide_ledger.dart';
 import '../../services/material_library.dart';
 import '../../services/material_need.dart';
-import '../../services/material_prefs.dart';
-import '../../services/material_source.dart';
 import '../../services/material_taxonomy.dart';
-import '../../services/original_search.dart';
-
-import '../../widgets/material_cover.dart';
+import '../../widgets/rf/rf.dart';
 
 import 'find_material_screen.dart';
 import 'material_channel_screen.dart';
+import 'material_hub/material_hub_header.dart';
 import 'material_hub/material_hub_home_view.dart';
 import 'material_import_flow.dart';
 import 'bookshelf_screen.dart';
@@ -31,16 +30,24 @@ import 'material_reader_screen.dart';
 export 'legacy_material_center_screen.dart'
     show BandAdviceBanner, warmUpWordFrequency;
 
-/// 材料中心 v5(2026-11-04 用户拍板架构后重写)。
+/// 材料中心 v6（v2.39 · 2026-12-16 用户反馈后重设计）。
 ///
-/// 首页只保留:**今日精读(左右切)** + **按需求** + **按题材/按形式/按场景** +
-/// **我的材料库** 五个入口;原来塞在首页的 我的需求/分类网格/今日推荐/书架/材料库/
-/// 更多找法 全部拆走(需求合并进"按需求",分类进二级页,书架回书架页,库进管理页)。
+/// 首页只保留：**今日精读(左右切)** + **找材料** + **按题材/按形式/按场景** +
+/// **我的书架 / 我的材料库**（+ 隐藏过才出现的「恢复已隐藏」）。
 ///
-/// 数据与排序:所有列表统一走 [MaterialNeed.rank] —— "按需求"是**全局推送机制**,
-/// 不只是某个页面(用户 11/04 明确要求)。
+/// 数据与排序：所有列表统一走 [MaterialNeed.rank]；今日精读候选池由
+/// `services/material_daily.dart` 从 5 个实测可达公开源并发拉取（带发布时间），
+/// 书库未读完条目作兜底；当天结果落 Hive 缓存（`material_daily_cache.dart`），
+/// 进页面先显示缓存 → 过期/跨天才后台真拉；下拉刷新强制拉；「换一篇」先在池里
+/// 轮换，池里没有没看过的条目就强制刷新（同一批时如实提示，不假装换到了新内容）。
 class MaterialCenterScreen extends StatefulWidget {
-  const MaterialCenterScreen({super.key});
+  const MaterialCenterScreen({super.key, this.debugListItems, this.debugNow});
+
+  /// 测试注入：假的公开源列表（不连真网）；null = 真实 `MaterialSourceService`。
+  final MaterialDailyListItems? debugListItems;
+
+  /// 测试注入：固定"现在"（TTL / 日期文案确定性）；null = `DateTime.now()`。
+  final DateTime Function()? debugNow;
 
   @override
   State<MaterialCenterScreen> createState() => _MaterialCenterScreenState();
@@ -49,20 +56,42 @@ class MaterialCenterScreen extends StatefulWidget {
 class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
   MaterialNeed _need = const MaterialNeed();
   List<ShelfItem> _shelf = const <ShelfItem>[];
+
+  /// 公开源候选（来自缓存或本次拉取；不含书库兜底）。
+  List<MaterialHubDaily> _publicItems = const <MaterialHubDaily>[];
+
+  /// 当前展示的今日精读列表（公开源在前 + 书库兜底在后；已剔隐藏/已编排）。
   List<MaterialHubDaily> _daily = const <MaterialHubDaily>[];
+
   bool _loading = true;
   bool _loadingDaily = false;
-  int _shuffle = 0;
+  bool _dailyStale = false;
+  DateTime? _dailyUpdatedAt;
   int _bookshelfCount = 0;
 
   /// 「不感兴趣」账本里的键(URL 归一键 / `id:<材料 id>`)。
-  ///
-  /// 从 Hive 读一次缓存着:卡片过滤、隐藏后立刻消失、底部"恢复已隐藏(N 条)"
-  /// 都要用它,每次 setState 再读一遍 Hive 没必要。
   Set<String> _hiddenKeys = <String>{};
+
+  /// 本次会话开始时 Hive 里记的"上次首屏"（编排时把上次给过的排后面）。
+  Set<String> _lastTopKeys = <String>{};
+  bool _lastTopLoaded = false;
+  bool _cacheLoaded = false;
+
+  /// 本次会话里已经当过首屏的条目（「换一篇」优先换到没看过的）。
+  Set<String> _revealedKeys = <String>{};
+
+  bool _fetching = false;
 
   /// 0 = 大头部完全展开;1 = 已滚到顶、只留紧凑条
   double _collapseT = 0;
+
+  DateTime _now() => widget.debugNow?.call() ?? DateTime.now();
+
+  MaterialDailyListItems get _listItems =>
+      widget.debugListItems ?? defaultMaterialDailyListItems;
+
+  static String _keyOf(MaterialHubDaily d) =>
+      materialHideKey(url: d.url, materialId: d.materialId);
 
   @override
   void initState() {
@@ -70,13 +99,27 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
     unawaited(_load());
   }
 
+  /// 进页面 / 从下级页面返回：重读本地状态（需求 / 书架 / 账本），再走今日精读。
   Future<void> _load() async {
     setState(() => _loading = true);
-    MaterialNeed need = const MaterialNeed();
-    var shelf = <ShelfItem>[];
-    var books = 0;
-    // 用户点过「不感兴趣」的条目(跨会话账本,见 material_hide_ledger.dart)
-    var hidden = <String>{};
+    await _reloadLocalState();
+    if (!mounted) return;
+    setState(() => _loading = false);
+    await _loadDaily();
+  }
+
+  /// 从下级页面返回时用：不闪"正在打开材料中心…"，只静默刷新。
+  Future<void> _refreshAfterReturn() async {
+    await _reloadLocalState();
+    if (!mounted) return;
+    await _loadDaily();
+  }
+
+  Future<void> _reloadLocalState() async {
+    MaterialNeed need = _need;
+    List<ShelfItem> shelf = _shelf;
+    int books = _bookshelfCount;
+    Set<String> hidden = _hiddenKeys;
     try {
       hidden = MaterialHideLedger.hiddenKeys();
       need = MaterialNeed.load();
@@ -92,165 +135,217 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
       _shelf = shelf;
       _bookshelfCount = books;
       _hiddenKeys = hidden;
-      _loading = false;
     });
-    await _loadDaily();
   }
 
-  /// 今日精读候选:优先公开源最新条目(可用时),否则从材料库按需求排前几篇。
-  Future<void> _loadDaily() async {
-    setState(() => _loadingDaily = true);
-    final need = _need;
-    // 推荐理由(长按预览里显示):只用真实依据,不编
-    String reasonFor({double? coverage}) {
-      final parts = <String>[];
-      if (coverage != null && !need.band.isAny) {
-        final inBand = need.band.contains(coverage);
-        parts.add(
-            '认知率 ${(coverage * 100).toStringAsFixed(0)}%,${inBand ? '正好落在你选的 ${need.band.label} 档' : '不在你选的 ${need.band.label} 档,今天候选有限先给你看'}');
-      }
-      if (need.goals.isNotEmpty) {
-        parts.add('符合你的目标:${need.goals.join("、")}');
-      }
-      if (need.kinds.isNotEmpty) {
-        parts.add(
-            '你偏好的形式:${need.kinds.map((k) => MaterialPrefs.kindLabels[k] ?? k).join("、")}');
-      }
-      if (parts.isEmpty) {
-        parts.add('按当前可用内容源挑的最新一篇,先保持每天的输入节奏');
-      }
-      return parts.join(';');
-    }
-
-    final out = <MaterialHubDaily>[];
-    // ① 材料库里未读完的(按需求排序)先兜底 —— 保证离线也有东西可读
-    for (final s in _shelf.where((s) => !s.finished).take(5)) {
-      final level = MaterialLevel.of(s.cefr, kind: s.kind);
-      final coverage = s.coverage;
-      out.add(MaterialHubDaily(
-        materialId: s.id,
-        title: s.titleCn.isNotEmpty ? s.titleCn : s.title,
-        titleCn: s.titleCn.isNotEmpty ? s.title : '',
-        sourceLabel: s.origin == 'import' ? '导入' : s.source,
-        kind: s.kind,
-        levelLabel: 'Lv$level',
-        knownPercent: coverage != null ? coverage * 100 : null,
-        wordCount: s.wordCount,
-        estMinutes: s.estMinutes,
-        accentLabel: MaterialLevel.accentOf(s.source),
-        adviceLine: coverage == null
-            ? ''
-            : '${s.cefr.isNotEmpty ? s.cefr : "CEFR"} · ${MaterialLevel.matchHint(coverage)}',
-        // 「过载」= 落在 i+100 档(阈值见 MaterialBand,与难度提示同一口径)
-        adviceWarning: coverage != null &&
-            MaterialBand.of(coverage) == MaterialBand.i100,
-        reason: reasonFor(coverage: coverage),
-        coverUrl: MaterialSourceService.coverFor(
-          storedCoverUrl: s.coverUrl,
-          sourceUrl: s.url,
-        ),
-        url: s.url,
-      ));
-    }
-    // ② 公开源最新条目(网络不可用就跳过,不报错)
-    for (final sourceId in const <String>['npr', 'gutenberg']) {
-      try {
-        final items = await MaterialSourceService.instance
-            .listItems(sourceId, limit: 4)
-            .timeout(const Duration(seconds: 6));
-        final src = MaterialSourceService.sourceOf(sourceId);
-        final kind = src?.kind ?? 'article';
-        final estimate = MaterialLibrary.estimateDifficulty(
-          sourceId: sourceId,
-          kind: kind,
-        );
-        final level = MaterialLevel.fallbackForKind(kind);
-        for (final it in items) {
-          out.add(MaterialHubDaily(
-            title: it.title,
-            sourceLabel: src?.label ?? sourceId,
-            kind: kind,
-            levelLabel: 'Lv$level',
-            coverUrl: it.imageUrl,
-            url: it.link,
-            accentLabel: MaterialLevel.accentOf(sourceId),
-            adviceLine: estimate.label,
-            estimateNote:
-                '${estimate.basis} · 开始阅读后按你的词频算真实认知率',
-            reason: reasonFor(),
-          ));
-        }
-      } catch (_) {
-        // 单源不可用:跳过(国内网络下 BBC/VOA 常不可达)
-      }
-    }
-    if (!mounted) return;
-    // 首屏编排:**剔掉不感兴趣 + 按天稳定洗牌 + 上次给过的排后面**。
-    //
-    // 用户原话「推荐的每天都是那几个」—— 候选池本身是"公开源最新 4 条 + 材料库
-    // 未读完的几篇",不加这一层的话每天进来顺序完全一样。编排是纯函数
-    // ([arrangeMaterialDailyCandidates]),同一天内顺序稳定,跨天才换。
-    final hidden = MaterialHideLedger.hiddenKeys();
-    final lastTop = MaterialHideLedger.lastDailyTopKeys();
-    String keyOf(MaterialHubDaily d) =>
-        materialHideKey(url: d.url, materialId: d.materialId);
-    final arranged = arrangeMaterialDailyCandidates<MaterialHubDaily>(
-      out,
-      day: DateTime.now(),
-      hiddenKeys: hidden,
-      lastTopKeys: lastTop,
-      keyOf: keyOf,
-      // 0 = 保留全部候选(轮播要能左右滑完),首屏 3 条的"优先不同"仍生效
-      take: 0,
+  /// 用当前公开源候选 + 书库兜底重排今日精读（剔除隐藏、按天稳定、上次首屏后移）。
+  ///
+  /// 公开源有结果时书库排后（作"书库"候选）；公开源全失败时书库自然上前。
+  /// [preserveTop] = 会话内返回/恢复时保持当前首屏不跳。
+  void _applyArrangement({required DateTime now, bool preserveTop = false}) {
+    final String? currentTop =
+        preserveTop && _daily.isNotEmpty ? _keyOf(_daily.first) : null;
+    List<MaterialHubDaily> next = arrangeMaterialDailyPool(
+      publicItems: _publicItems,
+      shelfItems: buildMaterialDailyShelfCandidates(shelf: _shelf, need: _need),
+      day: now,
+      hiddenKeys: _hiddenKeys,
+      lastTopKeys: _lastTopKeys,
+      keyOf: _keyOf,
     );
-    setState(() {
-      _daily = arranged;
-      _hiddenKeys = hidden;
-      _loadingDaily = false;
-    });
-    // 记下这次首屏给过哪几条:下次进材料中心优先换掉(不覆盖成空列表)
-    final topKeys = <String>[
-      for (final d in arranged.take(kMaterialDailyTopCount)) keyOf(d),
-    ];
-    if (topKeys.isNotEmpty) {
-      await MaterialHideLedger.saveDailyTop(topKeys);
+    if (currentTop != null && currentTop.isNotEmpty) {
+      final int i = next.indexWhere((d) => _keyOf(d) == currentTop);
+      if (i > 0) {
+        final MaterialHubDaily top = next.removeAt(i);
+        next.insert(0, top);
+      }
     }
+    _daily = next;
+    if (_daily.isNotEmpty) _revealedKeys.add(_keyOf(_daily.first));
+  }
+
+  /// 今日精读主流程：先读当日缓存 → 新鲜就直接显示（不联网）→ 过期/跨天/无缓存
+  /// 则先显示旧内容或书架兜底，再后台真拉。`force` = 下拉刷新（必须重新拉）。
+  Future<void> _loadDaily({bool force = false}) async {
+    if (!_lastTopLoaded) {
+      _lastTopLoaded = true;
+      _lastTopKeys = MaterialHideLedger.lastDailyTopKeys();
+    }
+    final DateTime now = _now();
+    if (!_cacheLoaded) {
+      _cacheLoaded = true;
+      final MaterialDailyCache? cache = MaterialDailyStore.read(now: now);
+      if (cache != null) {
+        _publicItems = cache.items;
+        _dailyUpdatedAt = cache.fetchedAt;
+        _dailyStale = materialDailyCacheIsStale(cache, now: now);
+      }
+    }
+    final bool hadDaily = _daily.isNotEmpty;
+    _applyArrangement(now: now, preserveTop: hadDaily);
+    final bool willFetch = force || _publicItems.isEmpty || _dailyStale;
+    if (mounted) {
+      setState(() {
+        _loadingDaily = willFetch;
+        _daily = List<MaterialHubDaily>.of(_daily);
+      });
+    }
+    if (!willFetch) {
+      await _saveTop();
+      return;
+    }
+    await _fetchDaily(force: force);
+  }
+
+  /// 真的去拉公开源：成功后替换公开源候选 + 写缓存 + 更新"更新于"；失败/无结果
+  /// **保留旧缓存/旧候选**并标记 stale（不假装成功、不清空）。
+  Future<_DailyFetchOutcome> _fetchDaily({required bool force}) async {
+    if (_fetching) return const _DailyFetchOutcome(ok: false, newBatch: false);
+    _fetching = true;
+    if (mounted) setState(() => _loadingDaily = true);
+    final DateTime startedAt = _now();
+    MaterialDailyFetchResult result;
+    try {
+      result = await fetchMaterialDailyPool(listItems: _listItems, need: _need);
+    } catch (_) {
+      result = const MaterialDailyFetchResult.empty();
+    }
+    _fetching = false;
+    if (!mounted) return const _DailyFetchOutcome(ok: false, newBatch: false);
+    final List<MaterialHubDaily> beforePublic = _publicItems;
+    if (result.hasPublic) {
+      final DateTime fetchedAt = _now();
+      _publicItems = result.publicItems;
+      _dailyUpdatedAt = fetchedAt;
+      _dailyStale = false;
+      // 写缓存失败不影响展示：下次进页面会重新拉（不假装缓存写成功）
+      await MaterialDailyStore.write(
+        publicItems: _publicItems,
+        fetchedAt: fetchedAt,
+        now: startedAt,
+      );
+      if (!mounted) return const _DailyFetchOutcome(ok: false, newBatch: false);
+    } else {
+      _dailyStale = true;
+    }
+    _applyArrangement(now: _now());
+    if (mounted) setState(() => _loadingDaily = false);
+    if (_daily.isNotEmpty) await _saveTop();
+    return _DailyFetchOutcome(
+      ok: result.hasPublic,
+      newBatch: !materialDailySameBatch(beforePublic, _publicItems),
+    );
+  }
+
+  Future<void> _saveTop() async {
+    if (_daily.isEmpty) return;
+    final List<String> keys = <String>[
+      for (final MaterialHubDaily d in _daily.take(kMaterialDailyTopCount))
+        if (_keyOf(d).isNotEmpty) _keyOf(d),
+    ];
+    if (keys.isEmpty) return;
+    await MaterialHideLedger.saveDailyTop(keys);
+  }
+
+  /// 下拉刷新：重读本地状态 + **强制**重新拉公开源（不再只重读本地快照）。
+  Future<void> _refresh() async {
+    await _reloadLocalState();
+    if (!mounted) return;
+    final _DailyFetchOutcome outcome = await _fetchDaily(force: true);
+    if (!mounted) return;
+    if (!outcome.ok) {
+      _snack(_daily.isEmpty ? '公开源暂时连不上，书架里也还没有材料' : '更新失败，先看上次结果');
+    } else if (outcome.newBatch) {
+      _snack('已更新，换上新的一批');
+    } else if (_daily.isNotEmpty) {
+      _snack('已更新 · 公开源还是这一批，有新文章会换上来');
+    }
+  }
+
+  /// 「换一篇」：先在池里轮换到本次没用过首屏的条目；池里没有没看过的（或只剩 1 篇）
+  /// → 触发强制刷新；拉回来还是同一批 → 换到下一张并如实提示（不能点了没反应）。
+  Future<void> _shuffleDaily() async {
+    if (_daily.isEmpty) {
+      final _DailyFetchOutcome outcome = await _fetchDaily(force: true);
+      if (mounted && _daily.isEmpty) {
+        _snack(outcome.ok ? '今天公开源还没出新文章，稍后再试' : '公开源暂时连不上，稍后再试');
+      }
+      return;
+    }
+    // ① 池里还有本次会话没当过头条的 → 轮换（真换人）
+    final int unseen =
+        _daily.indexWhere((d) => !_revealedKeys.contains(_keyOf(d)));
+    if (unseen > 0) {
+      final MaterialHubDaily next = _daily[unseen];
+      setState(() {
+        _daily = <MaterialHubDaily>[
+          next,
+          ..._daily.where((d) => !identical(d, next)),
+        ];
+        _revealedKeys = <String>{..._revealedKeys, _keyOf(next)};
+      });
+      unawaited(_saveTop());
+      if (_dailyStale) unawaited(_fetchDaily(force: true));
+      return;
+    }
+    // ② 池里没有没看过的 → 强制重新拉
+    final String beforeTop = _keyOf(_daily.first);
+    final _DailyFetchOutcome outcome = await _fetchDaily(force: true);
+    if (!mounted) return;
+    final String? afterTop = _daily.isEmpty ? null : _keyOf(_daily.first);
+    if (outcome.ok && afterTop != null && afterTop != beforeTop) {
+      if (!outcome.newBatch) _snack('今天公开源还没出新文章，先看另一篇');
+      return;
+    }
+    // ③ 同一批且首屏没变 → 在当前池里换到下一张（可见变化）+ 如实说明
+    if (_daily.length > 1) {
+      setState(() {
+        _daily = <MaterialHubDaily>[..._daily.sublist(1), _daily.first];
+        _revealedKeys = <String>{..._revealedKeys, _keyOf(_daily.first)};
+      });
+      unawaited(_saveTop());
+      _snack(outcome.ok ? '今天公开源还没出新文章，先换一篇别的' : '公开源暂时连不上，先换一篇别的');
+      return;
+    }
+    _snack(outcome.ok ? '今天公开源还没出新文章，稍后再试' : '公开源暂时连不上，稍后再试');
   }
 
   /// 「不感兴趣」:记账 → 当前列表立刻移除(setState,不用重进页面)。
-  ///
-  /// 为什么要账本而不是"只从内存删掉":否则下次进来同一批又回来,
-  /// 用户会认为按钮没生效(这正是他这次反馈的核心)。
   Future<void> _hideDaily(MaterialHubDaily d) async {
-    final key = materialHideKey(url: d.url, materialId: d.materialId);
+    final String key = _keyOf(d);
     if (key.isEmpty) {
       _snack('这条没有原文链接,记不成「不感兴趣」');
       return;
     }
-    final saved = await MaterialHideLedger.hide(key);
+    final bool saved = await MaterialHideLedger.hide(key);
     if (!mounted) return;
     setState(() {
       _hiddenKeys = <String>{..._hiddenKeys, key};
       _daily = filterHiddenMaterialItems<MaterialHubDaily>(
         _daily,
         _hiddenKeys,
-        (e) => materialHideKey(url: e.url, materialId: e.materialId),
+        _keyOf,
       );
+      if (_daily.isNotEmpty) {
+        _revealedKeys = <String>{..._revealedKeys, _keyOf(_daily.first)};
+      }
     });
     if (!saved) {
       _snack('没能把这条记下来(本地存储写失败),下次它可能还会出现');
       return;
     }
     _snack('已记下:这篇以后不会再推给你');
+    unawaited(_saveTop());
   }
 
-  /// 「恢复已隐藏的材料(N 条)」:清空账本并重排首屏。
+  /// 「恢复已隐藏的材料(N 条)」:清空账本并从当前候选池重排首屏（不联网）。
   Future<void> _restoreHidden() async {
-    final cleared = await MaterialHideLedger.clearAll();
+    final int cleared = await MaterialHideLedger.clearAll();
     if (!mounted) return;
     setState(() => _hiddenKeys = <String>{});
-    await _loadDaily();
-    if (!mounted) return;
+    _applyArrangement(now: _now(), preserveTop: true);
+    if (mounted) setState(() => _daily = List<MaterialHubDaily>.of(_daily));
+    if (_daily.isEmpty && !_loadingDaily) unawaited(_loadDaily());
     _snack(cleared > 0 ? '已恢复 $cleared 篇材料的推荐' : '没有需要恢复的材料');
   }
 
@@ -264,20 +359,8 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
       ));
   }
 
-  void _shuffleDaily() {
-    if (_daily.length <= 1) {
-      unawaited(_loadDaily());
-      return;
-    }
-    setState(() {
-      _shuffle = (_shuffle + 1) % _daily.length;
-      _daily = <MaterialHubDaily>[
-        ..._daily.sublist(_shuffle),
-        ..._daily.sublist(0, _shuffle),
-      ];
-    });
-  }
-
+  /// 打开今日精读：书库条目走 `materialId` 进阅读器；公开源用 `d.sourceId`
+  /// 构造 `OriginalHit`（不再写死 npr，gutenberg/arxiv 才走对抓取器）。
   Future<void> _openDaily(MaterialHubDaily d) async {
     if (d.materialId != null) {
       await Navigator.push(
@@ -287,15 +370,12 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
         ),
       );
     } else if (d.url.isNotEmpty) {
+      final hit = materialDailyOpenHit(d);
+      if (hit == null) return;
       try {
         await MaterialImportFlow.openHitWithProgress(
           context,
-          hit: OriginalHit(
-            sourceId: 'npr',
-            sourceId2: d.url,
-            title: d.title,
-            url: d.url,
-          ),
+          hit: hit,
           model: LearnerModelStore.load(),
         );
       } catch (_) {
@@ -309,33 +389,29 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
         }
       }
     }
-    if (mounted) await _load();
+    if (mounted) await _refreshAfterReturn();
   }
 
   void _openDirection(MaterialDirectionDef def) {
     // 方案 2「频道化」(用户 11/05 拍板):四个大分类统一进频道页,
     // 每个频道 = 「发现(真实检索结果) / 我的(可管理材料)」两个 Tab。
-    // 旧的 MaterialBrowseScreen 保留,仅作为频道页「去设置需求」的入口。
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => MaterialChannelScreen(direction: def.id),
       ),
     ).then((_) {
-      if (mounted) unawaited(_load());
+      if (mounted) unawaited(_refreshAfterReturn());
     });
   }
 
   /// 「找材料」(2026-11-06 用户选型 A):并列大卡入口,两条路各自独立页面。
-  ///
-  /// 旧「按需求找材料」入口下线:需求设置并入「按我的情况找」页的「改需求」,
-  /// 不再从材料中心直接进需求编辑页。
   void _openFindMaterial() {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const FindMaterialScreen()),
     ).then((_) {
-      if (mounted) unawaited(_load());
+      if (mounted) unawaited(_refreshAfterReturn());
     });
   }
 
@@ -344,7 +420,7 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
       context,
       MaterialPageRoute(builder: (_) => const MaterialLibraryScreen()),
     ).then((_) {
-      if (mounted) unawaited(_load());
+      if (mounted) unawaited(_refreshAfterReturn());
     });
   }
 
@@ -353,12 +429,17 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
       context,
       MaterialPageRoute(builder: (_) => const BookshelfScreen()),
     ).then((_) {
-      if (mounted) unawaited(_load());
+      if (mounted) unawaited(_refreshAfterReturn());
     });
   }
 
+  Future<void> _openImport() async {
+    await MaterialImportFlow.run(context, model: LearnerModelStore.load());
+    if (mounted) await _refreshAfterReturn();
+  }
+
   void _onScrollOffset(double px) {
-    final t = (px / 120).clamp(0.0, 1.0);
+    final double t = (px / 120).clamp(0.0, 1.0);
     if ((t - _collapseT).abs() > 0.02 && mounted) {
       setState(() => _collapseT = t);
     }
@@ -366,251 +447,96 @@ class _MaterialCenterScreenState extends State<MaterialCenterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
+    final V4Skin skin = V4Skin.of(context);
+    final DateTime now = _now();
+    final Widget header = MaterialHubHeader(
+      need: _need,
+      now: now,
+      onBack: () => Navigator.maybePop(context),
+      onOpenNeed: _openFindMaterial,
+      onImport: _openImport,
+    );
     return Scaffold(
-      backgroundColor: skin.pageBg,
-      body: SafeArea(
-        bottom: false,
-        child: Stack(
-          children: <Widget>[
-            // 大头部放进滚动内容里:下滑会跟着滚走,不再永久悬在顶部
-            if (_loading)
-              ListView(
-                padding: EdgeInsets.zero,
-                children: <Widget>[
-                  _hubHeader(skin),
-                  const Padding(
-                    padding: EdgeInsets.all(Gap.xl),
-                    child: Center(
-                      child: Text('正在打开材料中心…',
-                          style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                ],
-              )
-            else
-              RefreshIndicator(
-                onRefresh: _load,
-                child: MaterialHubHomeView(
-                  header: _hubHeader(skin),
-                  daily: _daily,
-                  need: _need,
-                  libraryCount: _shelf.length,
-                  bookshelfCount: _bookshelfCount,
-                  loadingDaily: _loadingDaily,
-                  onScrollOffset: _onScrollOffset,
-                  onOpenDaily: _openDaily,
-                  onOpenOriginal: (d) async {
-                    if (d.url.isEmpty) return;
-                    final ok = await launchExternalUrl(d.url);
-                    if (!ok) {
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(this.context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(const SnackBar(
-                          content: Text('打不开这篇的原文链接,可以点卡片进软件内阅读'),
-                          behavior: SnackBarBehavior.floating,
-                        ));
-                    }
-                  },
-                  onShuffleDaily: _shuffleDaily,
-                  onHideDaily: _hideDaily,
-                  hiddenCount: _hiddenKeys.length,
-                  onRestoreHidden: _restoreHidden,
-                  onOpenNeed: _openFindMaterial,
-                  onOpenDirection: _openDirection,
-                  onOpenLibrary: _openLibrary,
-                  onOpenBookshelf: _openBookshelf,
-                ),
-              ),
-            // 下滑后的紧凑顶栏
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                ignoring: _collapseT < 0.6,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 160),
-                  opacity: _collapseT >= 0.6 ? 1 : 0,
-                  child: _compactBar(context, skin),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 材料中心的果冻大头部:标题、需求摘要、编辑需求/导入两个动作
-  Widget _hubHeader(V4Skin skin) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(Gap.xs, Gap.xs, Gap.xs, Gap.xs),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color.alphaBlend(
-                skin.pastelAt(1).first.withValues(alpha: 0.75), skin.pageBg),
-            Color.alphaBlend(
-                skin.pastelAt(0).first.withValues(alpha: 0.55), skin.pageBg),
-            Color.alphaBlend(
-                skin.pastelAt(2).first.withValues(alpha: 0.45), skin.pageBg),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: Stack(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        fit: StackFit.expand,
         children: <Widget>[
-          Positioned(
-            right: -28,
-            top: -34,
-            child: Container(
-              width: 150,
-              height: 150,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.22),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, Gap.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    _hubCircle(
-                      skin,
-                      icon: Icons.arrow_back_rounded,
-                      onTap: () => Navigator.maybePop(context),
-                    ),
-                    const Spacer(),
-                    _hubCircle(
-                      skin,
-                      icon: Icons.tune_rounded,
-                      onTap: _openFindMaterial,
-                    ),
-                    const SizedBox(width: Gap.xs),
-                    _hubCircle(
-                      skin,
-                      icon: Icons.add_rounded,
-                      onTap: () async {
-                        await MaterialImportFlow.run(
-                          context,
-                          model: LearnerModelStore.load(),
-                        );
-                        if (mounted) await _load();
+          const RfBackdrop(),
+          SafeArea(
+            bottom: false,
+            child: _loading
+                ? ListView(
+                    padding: EdgeInsets.zero,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: <Widget>[
+                      header,
+                      const RfLoading(label: '正在打开材料中心…'),
+                    ],
+                  )
+                : RefreshIndicator(
+                    color: skin.accent,
+                    backgroundColor: skin.surface,
+                    onRefresh: _refresh,
+                    child: MaterialHubHomeView(
+                      header: header,
+                      daily: _daily,
+                      need: _need,
+                      libraryCount: _shelf.length,
+                      bookshelfCount: _bookshelfCount,
+                      loadingDaily: _loadingDaily,
+                      updatedAt: _dailyUpdatedAt,
+                      dailyStale: _dailyStale,
+                      now: now,
+                      onScrollOffset: _onScrollOffset,
+                      onOpenDaily: _openDaily,
+                      onOpenOriginal: (d) async {
+                        if (d.url.isEmpty) return;
+                        final bool ok = await launchExternalUrl(d.url);
+                        if (!ok) {
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(this.context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(const SnackBar(
+                              content: Text('打不开这篇的原文链接,可以点卡片进软件内阅读'),
+                              behavior: SnackBarBehavior.floating,
+                            ));
+                        }
                       },
+                      onShuffleDaily: () {
+                        unawaited(_shuffleDaily());
+                      },
+                      onHideDaily: _hideDaily,
+                      hiddenCount: _hiddenKeys.length,
+                      onRestoreHidden: _restoreHidden,
+                      onOpenNeed: _openFindMaterial,
+                      onOpenDirection: _openDirection,
+                      onOpenLibrary: _openLibrary,
+                      onOpenBookshelf: _openBookshelf,
                     ),
-                  ],
-                ),
-                const SizedBox(height: Gap.md),
-                Text(
-                  '材料中心',
-                  style: TextStyle(
-                    fontSize: 34,
-                    height: 1.05,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.8,
-                    color: skin.ink,
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _need.isEmpty
-                      ? '选一篇,今天就读它 · 设一下需求,全 App 按它推'
-                      : '按你的需求推:${_need.summary}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.5,
-                    color: skin.inkSoft,
-                  ),
-                ),
-                const SizedBox(height: Gap.sm),
-              ],
+          ),
+          // 下滑后的迷你玻璃条：接住「材料中心」标题 + 两个动作
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: MaterialHubCompactBar(
+              visible: _collapseT >= 0.6,
+              onBack: () => Navigator.maybePop(context),
+              onOpenNeed: _openFindMaterial,
+              onImport: _openImport,
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _hubCircle(V4Skin skin,
-      {required IconData icon, required VoidCallback onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: skin.surface.withValues(alpha: 0.9),
-          shape: BoxShape.circle,
-          boxShadow: skin.shadow,
-        ),
-        child: Icon(icon, size: 19, color: skin.ink),
-      ),
-    );
-  }
+/// `_fetchDaily` 的结果：`ok` = 拿到公开源结果；`newBatch` = 公开源候选换了新一批。
+class _DailyFetchOutcome {
+  final bool ok;
+  final bool newBatch;
 
-  /// 下滑后出现的紧凑顶栏:返回 + 标题 + 两个动作
-  Widget _compactBar(BuildContext context, V4Skin skin) {
-    return Container(
-      decoration: BoxDecoration(
-        color: skin.pageBg.withValues(alpha: 0.94),
-        border: Border(bottom: BorderSide(color: skin.hairline)),
-      ),
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top,
-        left: Gap.sm,
-        right: Gap.sm,
-        bottom: 6,
-      ),
-      child: Row(
-        children: <Widget>[
-          _hubCircle(
-            skin,
-            icon: Icons.arrow_back_rounded,
-            onTap: () => Navigator.maybePop(context),
-          ),
-          const SizedBox(width: Gap.xs),
-          Expanded(
-            child: Text(
-              '材料中心',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.3,
-                color: skin.ink,
-              ),
-            ),
-          ),
-          _hubCircle(
-            skin,
-            icon: Icons.tune_rounded,
-            onTap: _openFindMaterial,
-          ),
-          const SizedBox(width: Gap.xs),
-          _hubCircle(
-            skin,
-            icon: Icons.add_rounded,
-            onTap: () async {
-              await MaterialImportFlow.run(
-                context,
-                model: LearnerModelStore.load(),
-              );
-              if (mounted) await _load();
-            },
-          ),
-        ],
-      ),
-    );
-  }
+  const _DailyFetchOutcome({required this.ok, required this.newBatch});
 }

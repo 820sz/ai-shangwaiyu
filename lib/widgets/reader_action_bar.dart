@@ -1,57 +1,65 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'reader_paper.dart';
+import '../config/v4_theme.dart';
 import 'reader_progress.dart';
+import 'rf/rf.dart';
 
-/// 阅读器 C 方案(2026-11-06 用户拍板)的底部:贴底 2px 进度线 + 42px 把手区。
+/// 阅读器 v2.39 的**悬浮玻璃工具坞**（方案稿 `reader-style-A/B-*.png`）。
 ///
-/// **零常驻按钮**是 C 方案的核心承诺之一:旧 `ReaderActionBar` 是一条单行
-/// Row 里塞 6 个控件(模型 / 翻译 / 丰富形式 / 收词 / 追问 / 更多,见
-/// `docs/04-2026-11下_四主题整改与真机修复/前端/阅读器/READER-REDESIGN-OPTIONS-2026-11-06.md` §1.1),把屏高 22% 吃掉了还
-/// 三套控件语言混用。现在底部只剩三样东西:
+/// 用户 2026-12-15：「工具箱是必须要保留的，只是说优化每个阅读器工具的定位、
+/// 使用方式、交互」→ 高频工具从二级控制台提到常驻工具坞，低频工具留在工具箱：
 ///
 /// ```
-/// ──────────── 2px 进度线(砖红)────────────
-///  37% 已读          ── 36×4 抓手 ──          上滑工具
+/// ─────────── 3px 进度线(靛青) ───────────
+///  翻译   追问   收词   目录 │ 工具箱
 /// ```
 ///
-/// 所有动作都收进「上滑阅读控制台」(见 `reader_console.dart`):
-/// 上滑把手区 / 点任意处 / 点右侧 % 胶囊都能打开。
-class ReaderBottomDock extends StatefulWidget {
-  const ReaderBottomDock({
+/// - 5 格全部 1 次点击可达；选中态（翻译开着）= 靛青淡底 + 靛青字；
+/// - 上滑工具坞仍是打开工具箱的快捷方式（隐式手势保留，但不再是唯一入口）；
+/// - 高度约 68px + 底部安全区，正文可视高度 ≥ 屏高 65%；
+/// - 全部颜色/圆角/玻璃来自 `V4Skin` / `RfGlass`，换主题不改布局。
+class ReaderToolDock extends StatefulWidget {
+  const ReaderToolDock({
     super.key,
     required this.progress,
-    required this.palette,
-    required this.onOpenConsole,
+    required this.showTranslation,
+    required this.onToggleTranslation,
+    required this.onFollowUp,
+    required this.onPicked,
+    required this.onOpenToc,
+    required this.onOpenToolbox,
+    this.onSwipeUp,
     this.bottomInset = 0,
   });
 
-  /// 阅读进度(0~1),只重建把手区里的数字与那条 2px 线
+  /// 阅读进度(0~1)，只重建工具坞顶边的 3px 线
   final ValueListenable<double> progress;
 
-  final ReaderPalette palette;
+  /// 译文是否显示中（翻译格高亮）
+  final bool showTranslation;
 
-  /// 打开阅读控制台
-  final VoidCallback onOpenConsole;
+  final VoidCallback onToggleTranslation;
+  final VoidCallback onFollowUp;
+  final VoidCallback onPicked;
+  final VoidCallback onOpenToc;
+  final VoidCallback onOpenToolbox;
 
-  /// 设备底部安全区(手势条/导航栏),由页面用 MediaQuery.viewPadding 传进来
+  /// 上滑快捷打开工具箱（默认同 [onOpenToolbox]）
+  final VoidCallback? onSwipeUp;
+
+  /// 设备底部安全区（手势条/导航栏），由页面用 `MediaQuery.viewPadding` 传进来
   final double bottomInset;
 
-  /// 把手区高度(C 规范 42px)
-  static const double handleHeight = 42;
-
-  /// 打开控制台所需的向上拖动距离
+  /// 上滑打开工具箱所需的拖动距离
   static const double swipeThreshold = 16;
 
   @override
-  State<ReaderBottomDock> createState() => _ReaderBottomDockState();
+  State<ReaderToolDock> createState() => _ReaderToolDockState();
 }
 
-class _ReaderBottomDockState extends State<ReaderBottomDock> {
+class _ReaderToolDockState extends State<ReaderToolDock> {
   double _dragDy = 0;
-
-  void _open() => widget.onOpenConsole();
 
   void _onDragUpdate(DragUpdateDetails d) {
     _dragDy += d.delta.dy;
@@ -59,86 +67,135 @@ class _ReaderBottomDockState extends State<ReaderBottomDock> {
 
   void _onDragEnd(DragEndDetails d) {
     final velocity = d.primaryVelocity ?? 0;
-    // 慢拖过阈值、或者快速上滑(fling)都算"要上滑工具"
-    if (_dragDy <= -ReaderBottomDock.swipeThreshold || velocity < -220) {
-      _open();
+    // 慢拖过阈值、或者快速上滑(fling)都算"要开工具箱"
+    if (_dragDy <= -ReaderToolDock.swipeThreshold || velocity < -220) {
+      (widget.onSwipeUp ?? widget.onOpenToolbox)();
     }
     _dragDy = 0;
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.palette;
-    return Column(
-      key: const ValueKey<String>('reader-bottom-dock'),
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        // 贴底 2px 进度线:常驻、不占布局、永远在视野里
-        ReaderProgressLine(progress: widget.progress, palette: p),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _open,
-          onVerticalDragUpdate: _onDragUpdate,
-          onVerticalDragEnd: _onDragEnd,
-          child: SizedBox(
-            height: ReaderBottomDock.handleHeight,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
+    final V4Skin s = V4Skin.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + widget.bottomInset),
+      child: GestureDetector(
+        key: const ValueKey<String>('reader-tool-dock'),
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: _onDragUpdate,
+        onVerticalDragEnd: _onDragEnd,
+        child: Container(
+          decoration: RfGlass.decoration(s, radius: 28),
+          padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
+                child: ReaderProgressLine(
+                  progress: widget.progress,
+                  height: 3,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
                 children: <Widget>[
-                  ValueListenableBuilder<double>(
-                    valueListenable: widget.progress,
-                    builder: (_, raw, _) => Text(
-                      '${(raw.clamp(0.0, 1.0) * 100).round()}%',
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.2,
-                        letterSpacing: 0.2,
-                        fontWeight: FontWeight.w800,
-                        color: p.ink,
-                      ),
-                    ),
+                  _item(
+                    s,
+                    key: const ValueKey<String>('reader-dock-translate'),
+                    icon: Icons.translate_rounded,
+                    label: '翻译',
+                    active: widget.showTranslation,
+                    onTap: widget.onToggleTranslation,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '已读',
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      height: 1.2,
-                      color: p.inkFaint,
-                    ),
+                  _item(
+                    s,
+                    key: const ValueKey<String>('reader-dock-followup'),
+                    icon: Icons.chat_bubble_outline_rounded,
+                    label: '追问',
+                    onTap: widget.onFollowUp,
                   ),
-                  const Spacer(),
-                  // 36×4 抓手:既是"能上滑"的暗示,也是真正的上滑热区
-                  Container(
-                    key: const ValueKey<String>('reader-bottom-handle'),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: p.inkFaint.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                  _item(
+                    s,
+                    key: const ValueKey<String>('reader-dock-picked'),
+                    icon: Icons.bookmark_add_outlined,
+                    label: '收词',
+                    onTap: widget.onPicked,
                   ),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: _open,
-                    behavior: HitTestBehavior.opaque,
-                    child: Text(
-                      '上滑工具',
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        height: 1.2,
-                        color: p.inkFaint,
-                      ),
-                    ),
+                  _item(
+                    s,
+                    key: const ValueKey<String>('reader-dock-toc'),
+                    icon: Icons.list_alt_rounded,
+                    label: '目录',
+                    onTap: widget.onOpenToc,
+                  ),
+                  Container(width: 1, height: 30, color: s.hairline),
+                  const SizedBox(width: 4),
+                  _item(
+                    s,
+                    key: const ValueKey<String>('reader-dock-toolbox'),
+                    icon: Icons.apps_rounded,
+                    label: '工具箱',
+                    onTap: widget.onOpenToolbox,
                   ),
                 ],
               ),
-            ),
+            ],
           ),
         ),
-        SizedBox(height: 4 + widget.bottomInset),
-      ],
+      ),
+    );
+  }
+
+  Widget _item(
+    V4Skin s, {
+    required Key key,
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool active = false,
+  }) {
+    return Expanded(
+      child: RfTapScale(
+        key: key,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 34,
+                height: 30,
+                decoration: active
+                    ? BoxDecoration(
+                        color: s.accent.withValues(alpha: s.dark ? 0.22 : 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      )
+                    : null,
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: active ? s.accent : s.inkSoft,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.2,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  color: active ? s.accent : s.inkSoft,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

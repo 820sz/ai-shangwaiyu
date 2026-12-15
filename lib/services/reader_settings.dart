@@ -122,8 +122,11 @@ class ReaderSettings {
   // 完全保留(旧键、旧值都还能读),只是落到 C 的号数上。
   // ═══════════════════════════════════════════════════════════════════
 
-  /// C 方案正文号数表:用户 5 档字号依次落在这 5 个号上(默认第 0 档 = 18 号)
-  static const List<double> cFontSizes = [18, 19.5, 21, 22.5, 24];
+  /// 正文号数表:用户 5 档字号依次落在这 5 个号上（v2.39 对齐方案稿默认 17 号）。
+  ///
+  /// 历史：C 方案默认 18 号；2026-12-15 用户否掉那套观感，方案稿 A/B 的正文
+  /// 是 17/1.8 → 默认档改到 17，整组号数顺延（18.5 / 20 / 21.5 / 23）。
+  static const List<double> cFontSizes = [17, 18.5, 20, 21.5, 23];
 
   /// C 方案行距:紧凑 / 标准 / 宽松(默认标准 = 1.8 —— C 规范正文 18/1.8)
   static const List<double> cLineHeights = [1.6, 1.8, 2.0];
@@ -181,6 +184,58 @@ class ReaderSettings {
 
   /// 纸张显示名(设置面板用)
   static String paperLabel(ReaderPaper value) => value.label;
+
+  /// 阅读器皮肤(v2.39):`reader_skin`,默认 A 全玻璃。
+  static const String keyReaderSkin = 'reader_skin';
+
+  /// 当前皮肤(读不到/脏值 → 默认 A 全玻璃;不抛)。
+  static ReaderSkin skin() {
+    try {
+      final raw = Hive.box(AppConstants.hiveBoxSettings).get(keyReaderSkin);
+      if (raw is String) {
+        for (final s in ReaderSkin.values) {
+          if (s.name == raw) return s;
+        }
+      }
+      if (raw is int && raw >= 0 && raw < ReaderSkin.values.length) {
+        return ReaderSkin.values[raw];
+      }
+    } catch (e) {
+      debugPrint('ReadFlow 读取阅读皮肤失败(用默认): $e');
+    }
+    return ReaderSkin.glass;
+  }
+
+  static Future<void> setSkin(ReaderSkin value) async {
+    try {
+      await Hive.box(AppConstants.hiveBoxSettings).put(keyReaderSkin, value.name);
+    } catch (e) {
+      debugPrint('ReadFlow 保存阅读皮肤失败: $e');
+    }
+  }
+}
+
+/// 阅读器皮肤(v2.39,用户 2026-12-16 拍板):
+///
+/// - [glass] **A 全玻璃阅读**(默认):淡紫琉璃底 + 一张玻璃"纸"卡 + 玻璃顶栏/工具坞/工具箱;
+/// - [paper] **B 纸面正文 + 玻璃外壳**:安静纸面正文(纸白/米黄/墨夜),外壳仍是全局玻璃;
+///   同时记入 `THEME-ROADMAP-2026-12-16.md`。
+///
+/// 两套皮肤共用同一套顶栏/工具坞/工具箱/弹层;只切「正文容器 + 纸色」。
+enum ReaderSkin {
+  /// A 全玻璃阅读(默认)
+  glass('全玻璃阅读', '淡紫琉璃底 · 玻璃纸正文'),
+
+  /// B 纸面正文 + 玻璃外壳
+  paper('纸面正文', '安静纸面 · 玻璃外壳');
+
+  const ReaderSkin(this.label, this.hint);
+
+  /// 显示名(全玻璃阅读 / 纸面正文)
+  final String label;
+
+  /// 一句说明(设置里皮肤卡下面那行小字)
+  final String hint;
 }
 
 /// 纸张三色(持久化在 `reader_settings` 的 settings Hive box 里)

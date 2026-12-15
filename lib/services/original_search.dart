@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart' show IconData, Icons;
 
+import 'feed_date.dart';
+import 'feed_parser.dart' show FeedItem;
 import 'html_text.dart';
 import 'material_source.dart';
 import 'material_source_status.dart';
@@ -31,6 +33,14 @@ class OriginalHit {
   /// 为空时界面用程序化封面兜底 —— 卡片永远不会是空白块。
   final String? imageUrl;
 
+  /// 发布时间（v2.39）：RSS `pubDate` / Atom `published` 解析后的本地时间。
+  ///
+  /// 没有发布时间的条目（Gutenberg 检索页、部分 RSS）保持 null —— **不编造**；
+  /// 卡片只在非 null 时显示日期（`materialResultFormatDay` 口径）。
+  /// 全链路统一成 `DateTime?`（`OriginalHit` → `DiscoveredCandidate` →
+  /// `MaterialResultItem` → 快照字符串 → 卡片）。
+  final DateTime? date;
+
   const OriginalHit({
     required this.sourceId,
     required this.sourceId2,
@@ -39,6 +49,7 @@ class OriginalHit {
     required this.url,
     this.note = '',
     this.imageUrl,
+    this.date,
   });
 
   /// Gutenberg 公版书封面(已实测可达:200 / 31KB;没有封面的书返回 404 →
@@ -359,12 +370,16 @@ class OriginalSearch {
       final shortId = id.split('/abs/').last;
       final summary =
           _tag(block, 'summary').replaceAll(RegExp(r'\s+'), ' ').trim();
+      // arXiv Atom 的 `<published>` 是 ISO8601（如 2026-12-15T18:30:00Z）；
+      // 缺失/脏值保持 null，不编造日期。
+      final published = _tag(block, 'published').trim();
       out.add(OriginalHit(
         sourceId: 'arxiv',
         sourceId2: shortId,
         title: title,
         url: id,
         note: summary.length > 90 ? '${summary.substring(0, 90)}…' : summary,
+        date: parseFeedPublished(published),
       ));
       if (out.length >= maxPerSource) break;
     }
@@ -394,30 +409,45 @@ class OriginalSearch {
             words.any((w) =>
                 it.title.toLowerCase().contains(w) ||
                 it.summary.toLowerCase().contains(w)))
-          OriginalHit(
-            sourceId: sourceId,
-            sourceId2: it.link,
-            title: it.title,
-            url: it.link,
-            note: '${source.label} · ${it.published ?? '最新'}',
-            imageUrl: it.imageUrl,
-          ),
+          hitFromFeedItem(it, sourceId: sourceId, sourceLabel: source.label),
     ];
     // 一条都没匹配上时给最新的几条(总比空页面有用;仍然是真实原文)
     final list = matched.isNotEmpty
         ? matched
         : [
             for (final it in items.take(5))
-              OriginalHit(
+              hitFromFeedItem(
+                it,
                 sourceId: sourceId,
-                sourceId2: it.link,
-                title: it.title,
-                url: it.link,
-                note: '${source.label} · ${it.published ?? '最新'}(最新条目)',
-                imageUrl: it.imageUrl,
+                sourceLabel: source.label,
+                noteSuffix: '(最新条目)',
               ),
           ];
     return list.take(maxPerSource).toList();
+  }
+
+  /// RSS / Atom 条目 → 原文命中（纯函数，便于单测发布时间映射）。
+  ///
+  /// `FeedItem.published` 是**原始字符串**（RSS 2.0 的 RFC 822 与 Atom 的
+  /// ISO8601 混在同一个字段），这里统一走 [parseFeedPublished]；解析不了保持
+  /// null（界面不显示日期），不编造。`note` 只留来源标签（发布时间已经有
+  /// 独立字段、卡片元信息行会显眼显示，不再把原始 RFC822 串塞进摘要）。
+  static OriginalHit hitFromFeedItem(
+    FeedItem it, {
+    required String sourceId,
+    required String sourceLabel,
+    String noteSuffix = '',
+  }) {
+    final date = parseFeedPublished(it.published);
+    return OriginalHit(
+      sourceId: sourceId,
+      sourceId2: it.link,
+      title: it.title,
+      url: it.link,
+      note: '$sourceLabel${date == null ? ' · 最新' : ''}$noteSuffix',
+      imageUrl: it.imageUrl,
+      date: date,
+    );
   }
 
   /// 这个源最近（6 小时内）失败过吗？失败过就先跳过，别让用户干等超时。

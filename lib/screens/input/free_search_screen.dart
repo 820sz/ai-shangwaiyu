@@ -7,6 +7,7 @@ import '../../config/design_tokens.dart';
 import '../../config/v4_theme.dart';
 import '../../models/vocabulary.dart';
 import '../../providers/vocab_provider.dart';
+import '../../services/feed_date.dart';
 import '../../services/find_need_context.dart';
 import '../../services/input_prefs.dart';
 import '../../services/material_ai_rewrite.dart';
@@ -446,6 +447,8 @@ class _FreeSearchScreenState extends State<FreeSearchScreen> {
             sourceId: hit.sourceId,
             estimateLabel: estimate.label,
             estimateBasis: estimate.basis,
+            // v2.39：原文命中带出的发布时间（RSS/Atom；解析不到为 null）
+            date: hit.date,
             seq: seq++,
           ),
         );
@@ -646,6 +649,8 @@ class _FreeSearchScreenState extends State<FreeSearchScreen> {
           sourceId: 'wikipedia',
           estimateLabel: estimate.label,
           estimateBasis: estimate.basis,
+          // 维基随机条目一般没有发布时间；有就带上、没有保持 null
+          date: parseFeedPublished(item.published),
           seq: seq++,
         ),
       );

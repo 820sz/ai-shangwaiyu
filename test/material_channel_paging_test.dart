@@ -143,11 +143,17 @@ void main() {
           home: const MaterialChannelScreen(direction: MaterialDirection.topic),
         ),
       );
-      await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      // 等本地快照/材料库读完(纯 widget test 里要走真实的 FFI SQLite + Hive)
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 600)),
-      );
+      // 等本地快照/材料库读完（纯 widget test 里要走真实的 FFI SQLite + Hive）：
+      // 以"子分类胶囊出现"为加载完成信号，抗多文件并行时的负载抖动。
+      for (var r = 0; r < 24; r++) {
+        for (var i = 0; i < 3; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+        if (find.text('全部').evaluate().isNotEmpty) break;
+      }
       await tester.pumpAndSettle();
     }
 
@@ -203,9 +209,15 @@ void main() {
       // 翻到第 2 页:内容换成最后 2 条,且滚回列表顶(能看到顶部 chips)
       await tester.tap(find.text('下一页'));
       await tester.pumpAndSettle();
-      expect(find.text('第 2 / 2 页'), findsOneWidget);
       expect(find.text('测试材料 11'), findsOneWidget);
       expect(find.text('测试材料 01'), findsNothing);
+      // v2.39 新 UI：页头在滚动区、卡片更高，页码控件在页底 —— 滚到底再断言
+      await tester.scrollUntilVisible(
+        find.text('下一页'),
+        400,
+        scrollable: _listScrollable(),
+      );
+      expect(find.text('第 2 / 2 页'), findsOneWidget);
 
       // 末页点「下一页」不翻页(禁用态)
       await tester.scrollUntilVisible(

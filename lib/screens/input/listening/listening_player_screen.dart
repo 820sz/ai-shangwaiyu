@@ -16,6 +16,10 @@
 /// 2. **退出页面必须打断 AI 朗读**：`VoiceService` 是全局单例，
 ///    播放页自己发起的声音要自己停(dispose / 暂停 / 切集)。
 ///
+/// v2.39 加封面：RSS 的 `imageUrl` 可用就直接用；没有就后台调
+/// `ListeningCoverService.resolve`（按 `ep.link` 抓 og:image + Hive 缓存/冷却），
+/// 拿到后原地换图 —— **不 await、不阻塞播放链路**，抓不到/加载失败仍回落耳机占位。
+///
 /// 播放器通过 [ListeningAudioPort] 注入:真实环境是全局单例 `AudioService`,
 /// 测试注入假播放器才能守住上面这些**行为**(不是"代码里有这个字符串")。
 library;
@@ -29,15 +33,26 @@ import '../../../services/audio_service.dart';
 import '../../../services/external_link.dart';
 import '../../../services/listening/listening_audio_port.dart';
 import '../../../services/listening/listening_catalog.dart';
+import '../../../services/listening/listening_cover.dart';
 import '../../../services/listening/listening_exercise.dart';
 import '../../../services/listening/listening_shadowing.dart';
 import '../../../services/listening/listening_store.dart';
+import '../../../services/material_cover_backfill.dart'
+    show usableMaterialCoverUrl;
 import '../../../services/voice/voice_service.dart';
 import '../../../widgets/rf/rf.dart';
 import 'listening_dictation_screen.dart';
 import 'listening_exercise_screen.dart';
 import 'listening_player_notes.dart';
 import 'listening_shadowing_screen.dart';
+
+/// 封面位「真实封面」的 key(widget 测试用它断言封面出现了)。
+const ValueKey<String> kListeningCoverImageKey =
+    ValueKey<String>('listening-cover-image');
+
+/// 封面位「耳机图标占位」的 key(没有可用封面 / 图片加载失败)。
+const ValueKey<String> kListeningCoverFallbackKey =
+    ValueKey<String>('listening-cover-fallback');
 
 class ListeningPlayerScreen extends StatefulWidget {
   const ListeningPlayerScreen({
@@ -49,6 +64,8 @@ class ListeningPlayerScreen extends StatefulWidget {
     this.debugLoadError,
     this.debugAudio,
     this.debugVoice,
+    this.debugResolveCover,
+    this.debugCoverImage,
   });
 
   final ListeningEpisode episode;
@@ -68,6 +85,12 @@ class ListeningPlayerScreen extends StatefulWidget {
 
   /// **仅 widget 测试用**:注入假语音门面(AI 朗读)
   final VoiceService? debugVoice;
+
+  /// **仅 widget 测试用**:注入封面解析器(真实环境走 [ListeningCoverService.resolve])
+  final ListeningCoverResolver? debugResolveCover;
+
+  /// **仅 widget 测试用**:把封面地址换成可渲染的本地图(真实环境走 `Image.network`)
+  final ImageProvider Function(String url)? debugCoverImage;
 
   @override
   State<ListeningPlayerScreen> createState() => _ListeningPlayerScreenState();
@@ -102,6 +125,14 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   /// 订阅代次:切集时 +1，旧订阅的事件一律丢弃(防上一集覆盖这一集)
   int _epoch = 0;
+
+  /// 当前这一集的封面(v2.39:优先 RSS 的 `imageUrl`,没有就等抓取/缓存结果)。
+  /// 切集时清空 —— 上一集迟到的抓取结果不能盖到新集。
+  String? _coverUrl;
+
+  /// 封面解析代次:每次进页/切集 +1,迟到的结果一律丢弃(与 [_epoch] 分开,
+  /// 封面是"加载完成"事件而不是流事件)。
+  int _coverEpoch = 0;
 
   /// AI 朗读正在出声(从开始一直到这里被停/被切集/退出页面)
   bool _aiReading = false;
@@ -180,6 +211,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   @override
   void dispose() {
+    // 退出页面后迟到的封面结果直接作废(再加 `mounted` 判断双保险)
+    _coverEpoch++;
     _cancelStreams();
     // 退出页面就暂停(不 dispose 全局播放器:回列表还能接着播同一集)
     if (widget.debugLoadError == null) {
@@ -226,6 +259,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     // `_playing` 一直是 false（旧实现在这里把按钮画成了转圈）。
     _bindStreams();
     final ListeningEpisode ep = _episode;
+    // v2.39:封面单独解析,**不 await** —— 不阻塞探测/载入/播放这条链路;
+    // 结果回来后在 [_loadCover] 里 setState 原地换图。
+    _startCoverResolve(ep);
     try {
       // 先探测再载入:探测给出人话原因(403/404/不是音频/连不上)
       await _audio.load(ep.audioUrl, force: true);
@@ -262,6 +298,38 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     }
   }
 
+  /// 解析当前这一集的封面(v2.39):只发起、不 await,结果回来再 setState。
+  ///
+  /// 顺序:RSS 已有可用 `imageUrl` → 直接用(不联网);否则走服务
+  /// ([ListeningCoverService.resolve],内部先查缓存再抓 `ep.link`)。
+  void _startCoverResolve(ListeningEpisode ep) {
+    final int epoch = ++_coverEpoch;
+    _coverUrl = null;
+    final String direct = (ep.imageUrl ?? '').trim();
+    if (usableMaterialCoverUrl(direct)) {
+      _coverUrl = direct;
+      return;
+    }
+    unawaited(_loadCover(ep, epoch));
+  }
+
+  Future<void> _loadCover(ListeningEpisode ep, int epoch) async {
+    String? url;
+    try {
+      final ListeningCoverResolver resolver =
+          widget.debugResolveCover ?? ListeningCoverService.resolve;
+      url = await resolver(ep);
+    } catch (_) {
+      // 服务本身承诺不抛;这里再兜一层,解析失败绝不能影响播放页
+      url = null;
+    }
+    // 页面已退出 / 已经切到另一集:迟到的结果直接丢,不能盖住新集
+    if (!mounted || epoch != _coverEpoch) return;
+    final String cover = (url ?? '').trim();
+    if (!usableMaterialCoverUrl(cover)) return;
+    setState(() => _coverUrl = cover);
+  }
+
   /// 切到列表里的另一集(切之前先把当前进度落盘 + 停掉 AI 朗读)
   Future<void> _switchTo(int next) async {
     if (next < 0 || next >= _playlist.length || next == _index) return;
@@ -283,6 +351,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       _buffered = Duration.zero;
       _playing = false;
       _buffering = false;
+      // 切集立刻清掉上一集的封面;[_open] 里的 [_startCoverResolve] 会让
+      // 上一集还在路上的抓取结果作废(epoch),不会串到新集上。
+      _coverUrl = null;
     });
     await _open();
   }
@@ -708,8 +779,13 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         ),
       );
 
+  /// 封面位(148×148 / r20):RSS 的 `imageUrl` → 抓取/缓存结果 → 耳机图标。
+  ///
+  /// v2.39 只换图源,尺寸/圆角/渐变占位都不动;抓取中显示 fallback(不转圈),
+  /// 加载失败由 `errorBuilder` 回落 fallback。
   Widget _cover(V4Skin s) {
     final Widget fallback = Container(
+      key: kListeningCoverFallbackKey,
       decoration: BoxDecoration(
         gradient: RfGlass.tileGradient(s, 1),
         borderRadius: BorderRadius.circular(20),
@@ -717,21 +793,37 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       alignment: Alignment.center,
       child: Icon(Icons.headphones_rounded, size: 48, color: s.ink),
     );
-    final String url = _episode.imageUrl ?? '';
+    final String direct = (_episode.imageUrl ?? '').trim();
+    final String url = usableMaterialCoverUrl(direct)
+        ? direct
+        : (_coverUrl ?? '').trim();
+    final Widget content;
+    if (!usableMaterialCoverUrl(url)) {
+      content = fallback;
+    } else if (widget.debugCoverImage != null) {
+      // 仅渲染测试:用本地真实图片代替网络图(测试环境连不上图床)
+      content = Image(
+        key: kListeningCoverImageKey,
+        image: widget.debugCoverImage!(url),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    } else {
+      content = Image.network(
+        url,
+        key: kListeningCoverImageKey,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+        loadingBuilder: (BuildContext c, Widget w, ImageChunkEvent? p) =>
+            p == null ? w : fallback,
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: SizedBox(
         width: 148,
         height: 148,
-        child: url.startsWith('http')
-            ? Image.network(
-                url,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => fallback,
-                loadingBuilder: (BuildContext c, Widget w, ImageChunkEvent? p) =>
-                    p == null ? w : fallback,
-              )
-            : fallback,
+        child: content,
       ),
     );
   }

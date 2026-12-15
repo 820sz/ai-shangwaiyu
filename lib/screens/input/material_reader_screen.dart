@@ -8,7 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../config/constants.dart';
 import '../../config/design_tokens.dart';
-
+import '../../config/v4_theme.dart';
 
 import '../../models/bookmark.dart';
 import '../../models/vocabulary.dart';
@@ -35,6 +35,7 @@ import '../../widgets/reader_paper.dart';
 import '../../widgets/reader_progress.dart';
 import '../../widgets/reader_sheets.dart';
 import '../../widgets/reader_text.dart';
+import '../../widgets/rf/rf.dart';
 import '../../widgets/waiting.dart';
 import '../../widgets/word_action_sheet.dart';
 import 'dictation_screen.dart';
@@ -114,19 +115,24 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   double _fontScale = ReaderSettings.defaultFontScale;
   double _lineHeight = ReaderSettings.defaultLineHeight;
 
-  // ═══════════ v2.27 · 阅读器 C 方案(2026-11-06 用户拍板)═══════════
+  // ═══════════ v2.39 · 阅读器两套皮肤(用户 2026-12-16 拍板)═══════════
   //
-  // 用户三条抱怨:底部拥挤 / 字体色调差 / 滑动没有进度百分比。C 的解法是
-  // "零常驻按钮 + 一张纸 + 常驻进度",全部落在本文件与 `widgets/reader_*`。
+  // A 全玻璃阅读(默认):淡紫琉璃底 + 一张玻璃"纸"卡;顶栏/工具坞/工具箱/弹层
+  // 全部走 V4Skin + Rf 令牌。B 纸面正文 + 玻璃外壳:正文换成安静纸面(纸白/米黄/
+  // 墨夜),外壳仍是同一套玻璃。两套皮肤**只差正文容器与纸色**,强调色一律取
+  // V4Skin.accent(不再有第二套砖红)。持久化在 ReaderSettings(settings Hive box)。
 
-  /// 纸张三色:纸白(冷灰纸,默认)/ 米黄(暖纸)/ 墨夜(深色纸)。
-  /// 持久化在 `ReaderSettings`(settings Hive box),切换立即生效、重启保留。
+  /// 当前皮肤(A 全玻璃默认 / B 纸面正文)
+  ReaderSkin _skin = ReaderSkin.glass;
+
+  /// 纸张三色(仅 B 纸面皮肤生效):纸白 / 米黄 / 墨夜。
   ReaderPaper _paper = ReaderPaper.white;
 
-  /// 当前纸张的调色板(色值见 `lib/widgets/reader_paper.dart`)
-  ReaderPalette _palette = paletteOf(ReaderPaper.white);
+  /// 当前正文面的调色板(由 `_skin` + `_paper` + 当前 `V4Skin` 算出;见 reader_paper.dart)
+  ReaderPalette get _palette =>
+      readerPaletteFor(_skin, _paper, V4Skin.of(context));
 
-  /// 阅读进度 0~1,**只**通知进度组件(右侧胶囊/竖轨、贴底 2px 线、控制台数字)。
+  /// 阅读进度 0~1,**只**通知进度组件(顶部胶囊、工具坞顶边 3px 线、工具箱数字)。
   ///
   /// 为什么用 ValueNotifier 而不是 setState:滚动每帧都变,整屏重建会让
   /// [#_buildUnit] 里上千个 TapGestureRecognizer 与译文卡片跟着重建,低端机
@@ -301,7 +307,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     _fontScale = ReaderSettings.fontScale();
     _lineHeight = ReaderSettings.lineHeight();
     _paper = ReaderSettings.paper();
-    _palette = paletteOf(_paper);
+    _skin = ReaderSettings.skin();
     _stopwatch.start();
     _load();
     _scrollCtrl.addListener(_onScroll);
@@ -703,7 +709,6 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => ReaderTranslationSheet(
-        palette: _palette,
         editing: _showTranslation,
         done: done,
         total: unitCount,
@@ -729,7 +734,6 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => ReaderModelSheet(
-        palette: _palette,
         model: ReaderModelSheet.currentModel(),
         thinking: ReaderModelSheet.currentThinking(),
         onPick: (model, thinking) async {
@@ -748,8 +752,8 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (_) => ReaderActionSheet(
-        palette: _palette,
         title: '材料',
         note: '导出/听写/读完都会记进学习数据;原文链接用系统浏览器打开。',
         actions: <ReaderActionItem>[
@@ -784,7 +788,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     );
   }
 
-  /// 上滑「阅读控制台」:底部零常驻按钮的唯一动作入口。
+  /// 打开「工具箱」（工具坞最右一格；上滑工具坞是快捷方式）。
   Future<void> _openConsole() async {
     if (_chunks.isEmpty) return;
     await showModalBottomSheet<void>(
@@ -796,13 +800,12 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     );
   }
 
-  /// 控制台的数据快照(控制台是纯展示组件,不碰业务状态)
+  /// 工具箱的数据快照(工具箱是纯展示组件,不碰业务状态)
   ReaderConsoleData _consoleData() {
     final t = _type;
     final model = ReaderModelSheet.currentModel();
     final thinking = ReaderModelSheet.currentThinking();
     return ReaderConsoleData(
-      palette: _palette,
       progress: _readingPercent,
       currentUnit: _currentUnitIndex(),
       totalUnits: _units.length,
@@ -824,13 +827,10 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
           '${ReaderSettings.cFontLabel(t.body)} · ${ReaderSettings.lineHeightLabel(_lineHeight)}',
       modelLabel:
           '$model · ${AppConstants.thinkingOptionsFor(model)[thinking] ?? thinking}',
-      saveTargetLabel: _saveTarget.label,
       hasRichForms: _chunks.isNotEmpty,
-      onContinue: _continueReading,
       onToggleTranslation: _showTranslationSheet,
       onFollowUp: _openFollowUp,
       onSavePicked: _showPickedSummary,
-      onChangeSaveTarget: _changeSaveTarget,
       onToggleShelf: _toggleShelf,
       onJumpChunk: _scrollToChunk,
       onOpenFullToc: _showToc,
@@ -894,22 +894,16 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     return out;
   }
 
-  /// 「继续阅读」= 收起控制台继续读(进度已经在那儿,不跳)
-  void _continueReading() {
-    if (mounted) Navigator.of(context).maybePop();
-  }
-
   /// 点右上角 % 胶囊弹「回到顶部 / 跳到底部」小菜单（2026-11-08 用户反馈 C）。
   ///
-  /// 保持 C 的**零常驻按钮**:不新增任何常驻控件,只复用已有的 % 胶囊做
-  /// 轻量入口(控制台/底部把手区都不变);平滑滚动后 `_onScroll` 照常更新
-  /// 进度并落库,不破坏续读位置。
+  /// v2.39:入口仍是顶部进度胶囊;工具坞顶边的 3px 线只给"位置感",不拦截点击。
+  /// 平滑滚动后 `_onScroll` 照常更新进度并落库,不破坏续读位置。
   void _showProgressJumpMenu() {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (_) => ReaderActionSheet(
-        palette: _palette,
         title: '跳到',
         note: '进度照常记录;回顶/回底只是移动视图,不会改动已读比例。',
         actions: <ReaderActionItem>[
@@ -1216,7 +1210,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
               fontSize: t.title,
               height: ReaderType.titleHeight,
               letterSpacing: ReaderType.titleSpacing,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: p.ink,
             ),
           ),
@@ -1230,38 +1224,38 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
               color: p.inkSoft,
             ),
           ),
-          const SizedBox(height: 10),
-          // 刊头双线:2px 墨线 + 2px 空 + 1px 细线
-          Container(height: 2, color: p.ink),
-          const SizedBox(height: 2),
-          Container(height: 1, color: p.hairline),
           const SizedBox(height: 14),
+          // v2.39:一根 1px 细线(对齐方案稿 A/B;不再用旧 C 的"刊头双线")
+          Container(height: 1, color: p.hairline),
+          const SizedBox(height: 16),
         ],
       ),
     );
   }
 
-  /// 阅读设置(C 版):字号 / 行距 / 纸张三色 + 实时预览卡。
+  /// 阅读设置(v2.39):皮肤 A/B + 字号 / 行距 / 纸张三色(B 皮肤时) + 实时预览卡。
   ///
   /// 三件事:① 改完立刻生效(不用"确定"按钮);② 落 Hive(重启保留);
-  /// ③ 纸张是整个阅读器换肤,所以连弹层自己也会跟着换纸(见 readerTheme)。
+  /// ③ 外壳/弹层始终是全局玻璃;只有正文面与预览卡随皮肤 / 纸色变。
   Future<void> _showReaderSettings() async {
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => ReaderSettingsSheet(
+        initialSkin: _skin,
         initialPaper: _paper,
         initialFontScale: _fontScale,
         initialLineHeight: _lineHeight,
-        onChanged: (paper, scale, height) {
+        onChanged: (skin, paper, scale, height) {
+          ReaderSettings.setSkin(skin);
           ReaderSettings.setPaper(paper);
           ReaderSettings.setFontScale(scale);
           ReaderSettings.setLineHeight(height);
           if (!mounted) return;
           setState(() {
+            _skin = skin;
             _paper = paper;
-            _palette = paletteOf(paper);
             _fontScale = scale;
             _lineHeight = height;
           });
@@ -1420,7 +1414,6 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => ReaderTocSheet(
-        palette: _palette,
         titles: titles,
         wordCounts: words,
         percents: _chunkPercents(),
@@ -1470,7 +1463,6 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       isDismissible: false,
       enableDrag: false,
       builder: (ctx) => ReaderResumeSheet(
-        palette: _palette,
         finished: finished,
         percent: percent,
         position: position,
@@ -1947,8 +1939,8 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (_) => ReaderPickedSheet(
-        palette: _palette,
         words: _pickedWords,
         saveTargetLabel: _saveTarget.label,
         onChangeTarget: _changeSaveTarget,
@@ -2162,143 +2154,95 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   @override
   Widget build(BuildContext context) {
     final p = _palette;
-    // C 方案:阅读器**局部**换肤(不改全局 v4_theme)。所有从这个页面弹出的
-    // 共享弹层(查词 word_action_sheet / 追问抽屉 / 分类选择器)包进这层 Theme
-    // 后也会跟着纸色走,不需要去改别人的文件。
-    final theme = readerTheme(context, p);
+    final bool glass = _skin == ReaderSkin.glass;
     final title = '${_material?['title'] ?? '阅读'}';
     final a = _analysis;
-    return Theme(
-      data: theme,
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        // 墨夜纸上要浅色状态栏图标
-        value: p.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        child: PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, _) async {
-            if (didPop) return;
-            final nav = Navigator.of(context);
-            await _askShelfOnExit();
-            if (!mounted) return;
-            // 让最后一笔进度先落盘,再退出
-            await _persist(finished: _finished, force: true);
-            nav.pop();
-          },
-          child: Scaffold(
-            backgroundColor: p.page,
-            // C 方案:没有 AppBar、没有 FAB、没有底部动作栏 ——
-            // 只有正文 + 左上返回圆钮 + 右侧进度胶囊/竖轨 + 贴底 2px 线与 42px 把手区。
-            body: _loading
-                ? _buildLoadingBody(p)
-                : _error != null
-                    ? _buildErrorBody(p)
-                    : _buildReaderBody(theme, p, title, a),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 打开中的骨架(C 版:纸面上直接摆出正文将占的位置,不用转圈)
-  Widget _buildLoadingBody(ReaderPalette p) {
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 20, 20),
-        children: <Widget>[
-          Text(
-            '正在打开材料…',
-            style: TextStyle(fontSize: 10.5, color: p.inkFaint),
-          ),
-          const SizedBox(height: 14),
-          const SkeletonLines(lines: 6, seed: 0),
-          const SizedBox(height: 20),
-          const SkeletonLines(lines: 4, withTitle: false, seed: 1),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildErrorBody(ReaderPalette p) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 20, 20),
-        child: AppErrorCard(
-          message: '打不开这份材料:$_error',
-          onRetry: () {
-            setState(() {
-              _loading = true;
-              _error = null;
-            });
-            _load();
-          },
-        ),
-      ),
-    );
-  }
-
-  /// C 方案正文区
-  Widget _buildReaderBody(
-    ThemeData theme,
-    ReaderPalette p,
-    String title,
-    MaterialAnalysis? a,
-  ) {
-    final playable =
-        AudioService.looksPlayable(_material?['audio_url'] as String?);
-    return SafeArea(
-      bottom: false,
-      child: Stack(
-        children: <Widget>[
-          Column(
+    // v2.39:阅读器不再包一层"纸色 Theme"——顶栏/工具坞/工具箱/弹层全部走
+    // 全局 Rf 玻璃语言(V4Skin 来自 AppTheme);B 皮肤只在正文容器上铺纸面。
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // 墨夜纸 / 深色主题要浅色状态栏图标
+      value: p.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          final nav = Navigator.of(context);
+          await _askShelfOnExit();
+          if (!mounted) return;
+          // 让最后一笔进度先落盘,再退出
+          await _persist(finished: _finished, force: true);
+          nav.pop();
+        },
+        child: Scaffold(
+          // A 全玻璃:透明底 + RfBackdrop 淡紫琉璃; B 纸面:整页纸色底
+          backgroundColor: glass ? Colors.transparent : p.page,
+          body: Stack(
             children: <Widget>[
-              // 顶部安全条:返回圆钮独占一条纸色顶条,正文从它下面开始滚
-              // —— 悬浮圆钮在任何滚动位置都会压住第一行字(用户截图里
-              // "What multitasking..." 被圆钮盖住),这里用让位彻底解决。
-              _readerTopBar(p),
-              if (playable)
-                AudioPlayerBar(
-                  url: '${_material!['audio_url']}',
-                  title: '${_material!['title'] ?? ''}',
-                ),
-              // 翻译进度:一条 2px 细线,不占正文、不压正文
-              // (旧实现是 93px 的实底灰带,见 _buildTranslationTray 的历史)
-              if (_showTranslation) _translationHintLine(p),
-              Expanded(
-                child: ListView.builder(
-                  // 用列表视口的真实矩形判断"哪几段可见"(见 _visibleUnitIndices)
-                  key: _listKey,
-                  controller: _scrollCtrl,
-                  // 第三轮整改(用户真机第 2 条):竖轨改成**悬浮 overlay**,
-                  // 不再用 46px 挤压正文。左右 16/20、上下 4/18 —— 390 宽下
-                  // 正文宽度 318 → 354px;右侧 20 里有 10px 是竖轨安全区。
-                  padding: const EdgeInsets.fromLTRB(16, 4, 20, 18),
-                  itemCount: _units.length + 1,
-                  itemBuilder: (_, index) => index == 0
-                      ? _readingLead(context, theme, a, title)
-                      : _buildUnit(theme, index - 1),
-                ),
-              ),
-              // 贴底 2px 进度线 + 42px 把手区:零常驻按钮
-              ReaderBottomDock(
-                progress: _readingPercent,
-                palette: p,
-                onOpenConsole: _openConsole,
-                bottomInset: MediaQuery.viewPaddingOf(context).bottom,
-              ),
+              if (glass) const Positioned.fill(child: RfBackdrop()),
+              _loading
+                  ? _buildLoadingBody()
+                  : _error != null
+                      ? _buildErrorBody()
+                      : _buildReaderBody(title, a),
             ],
           ),
-          // 96px 竖轨悬浮在正文右侧安全区之上(3px,不挤压正文、不遮字);
-          // 右 4 + 12px 透明热区,点轨道也能打开控制台。
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: 4,
-            child: Align(
-              alignment: const Alignment(0, -0.18),
-              child: ReaderProgressRail(
-                progress: _readingPercent,
-                palette: p,
-                onTap: _openConsole,
+        ),
+      ),
+    );
+  }
+
+  /// 正文容器:A = 一张玻璃"纸"卡(圆角 26);B = 纸面(直接铺在页面上)。
+  ///
+  /// 两个分支各带稳定 key（`reader-surface-glass` / `reader-surface-paper`），
+  /// 行为测试据此断言"当前是 A 还是 B"，不靠颜色常量。
+  Widget _surface(V4Skin s, Widget child) {
+    if (_skin == ReaderSkin.paper) {
+      return KeyedSubtree(
+        key: const ValueKey<String>('reader-surface-paper'),
+        child: child,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
+      child: DecoratedBox(
+        key: const ValueKey<String>('reader-surface-glass'),
+        decoration: RfGlass.decoration(s, radius: 26),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  /// 打开中的骨架(直接摆出正文将占的位置,不用转圈)
+  Widget _buildLoadingBody() {
+    final V4Skin s = V4Skin.of(context);
+    final p = _palette;
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: <Widget>[
+          _readerTopBar(),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 84 + bottomInset),
+              child: _surface(
+                s,
+                ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+                  children: <Widget>[
+                    Text(
+                      '正在打开材料…',
+                      style: TextStyle(fontSize: 12, color: p.inkFaint),
+                    ),
+                    const SizedBox(height: 14),
+                    const SkeletonLines(lines: 6, seed: 0),
+                    const SizedBox(height: 20),
+                    const SkeletonLines(lines: 4, withTitle: false, seed: 1),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2307,27 +2251,164 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     );
   }
 
-  /// 顶部安全条(C 方案):返回圆钮 + 右侧 % 胶囊,纸色底给正文让位。
+  Widget _buildErrorBody() {
+    final V4Skin s = V4Skin.of(context);
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: <Widget>[
+          _readerTopBar(),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 84 + bottomInset),
+              child: _surface(
+                s,
+                ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: <Widget>[
+                    AppErrorCard(
+                      message: '打不开这份材料:$_error',
+                      onRetry: () {
+                        setState(() {
+                          _loading = true;
+                          _error = null;
+                        });
+                        _load();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 正文区(v2.39):玻璃顶栏 + 正文(玻璃纸卡 / 纸面) + 悬浮玻璃工具坞。
   ///
-  /// 「零常驻按钮」说的是**底部**(动作全部收进控制台);返回是导航必需,
-  /// 但它不能浮在正文上面 —— 这里固定一条 40px 纸色顶条,正文从顶条下沿
-  /// 开始滚,任何滚动位置都不会有按钮压字。
+  /// 工具坞浮在底部(约 66px + 10 外边距 + 安全区),正文/卡片给它让位;
+  /// 正文可视高度 = 屏高 − 顶栏 48 − 工具坞 ~80 → 约 84%(≥ 验收线 65%)。
+  Widget _buildReaderBody(String title, MaterialAnalysis? a) {
+    final V4Skin s = V4Skin.of(context);
+    final p = _palette;
+    final theme = Theme.of(context);
+    final playable =
+        AudioService.looksPlayable(_material?['audio_url'] as String?);
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final bool glass = _skin == ReaderSkin.glass;
+    // 工具坞高度:3px 线 + 6 + 项(30+2+~13+4) + 8 内边距 ≈ 66;外加 10 外边距与安全区
+    final double dockClear = 84 + bottomInset;
+    final Widget list = ListView.builder(
+      // 用列表视口的真实矩形判断"哪几段可见"(见 _visibleUnitIndices)
+      key: _listKey,
+      controller: _scrollCtrl,
+      padding: glass
+          ? const EdgeInsets.fromLTRB(18, 18, 18, 12)
+          : EdgeInsets.fromLTRB(20, 8, 20, dockClear + 12),
+      itemCount: _units.length + 1,
+      itemBuilder: (_, index) => index == 0
+          ? _readingLead(context, theme, a, title)
+          : _buildUnit(theme, index - 1),
+    );
+    return SafeArea(
+      bottom: false,
+      child: Stack(
+        children: <Widget>[
+          Column(
+            children: <Widget>[
+              _readerTopBar(),
+              if (playable)
+                AudioPlayerBar(
+                  url: '${_material!['audio_url']}',
+                  title: '${_material!['title'] ?? ''}',
+                ),
+              // 翻译进度:一条 3px 细线,不占正文、不压正文
+              if (_showTranslation) _translationHintLine(p),
+              Expanded(
+                child: glass
+                    ? Padding(
+                        padding: EdgeInsets.fromLTRB(16, 2, 16, dockClear),
+                        child: DecoratedBox(
+                          key: const ValueKey<String>('reader-surface-glass'),
+                          decoration: RfGlass.decoration(s, radius: 26),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(26),
+                            child: list,
+                          ),
+                        ),
+                      )
+                    : KeyedSubtree(
+                        key: const ValueKey<String>('reader-surface-paper'),
+                        child: list,
+                      ),
+              ),
+            ],
+          ),
+          // B 纸面皮肤:正文滚到屏幕底部会从玻璃工具坞底下透出来 →
+          // 先铺一层"纸色渐隐"把它收干净(工具坞只透出干净的纸面/光斑)。
+          if (!glass)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Container(
+                  height: 104 + bottomInset,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[
+                        p.page.withValues(alpha: 0.0),
+                        p.page.withValues(alpha: 0.94),
+                        p.page,
+                      ],
+                      stops: const <double>[0.0, 0.55, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: ReaderToolDock(
+              progress: _readingPercent,
+              showTranslation: _showTranslation,
+              onToggleTranslation: _toggleTranslation,
+              onFollowUp: _openFollowUp,
+              onPicked: _showPickedSummary,
+              onOpenToc: _showToc,
+              onOpenToolbox: _openConsole,
+              onSwipeUp: _openConsole,
+              bottomInset: bottomInset,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 顶部玻璃条:返回圆钮 + 进度胶囊 + Aa(阅读设置)。
   ///
-  /// 第三轮整改(用户真机第 2 条):原来的右侧「% 胶囊 + 竖轨」为让位把正文
-  /// 挤窄了 46px。现在**胶囊进顶条右侧**(悬浮在纸上、不压任何字),竖轨只剩
-  /// 3px 悬浮在正文右侧安全区(见 reader_progress.dart)。
-  Widget _readerTopBar(ReaderPalette p) {
-    return Container(
-      height: 40,
-      width: double.infinity,
-      color: p.page,
-      padding: const EdgeInsets.only(left: 12, right: 10),
+  /// 不再有整条不透明"纸色顶条":顶栏就是几枚玻璃圆钮浮在页面底上,
+  /// 正文从它下面开始滚(任何滚动位置都不会有按钮压字)。
+  Widget _readerTopBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Row(
         children: <Widget>[
-          ReaderCircleButton(
-            icon: Icons.arrow_back_ios_new,
-            size: 14,
-            palette: p,
+          RfHeaderAction(
+            key: const ValueKey<String>('reader-top-back'),
+            icon: Icons.arrow_back_ios_new_rounded,
+            tooltip: '返回',
+            glass: true,
+            size: 15,
+            dimension: 30,
             onTap: () async {
               final nav = Navigator.of(context);
               await _askShelfOnExit();
@@ -2339,8 +2420,17 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
           const Spacer(),
           ReaderProgressBadge(
             progress: _readingPercent,
-            palette: p,
             onTap: _showProgressJumpMenu,
+          ),
+          const SizedBox(width: RfGap.xs),
+          RfHeaderAction(
+            key: const ValueKey<String>('reader-top-aa'),
+            icon: Icons.text_fields_rounded,
+            tooltip: '阅读设置',
+            glass: true,
+            size: 17,
+            dimension: 30,
+            onTap: _showReaderSettings,
           ),
         ],
       ),
@@ -2631,9 +2721,9 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
             Text(
               chunkTitle.trim(),
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 12,
                 height: 1.2,
-                letterSpacing: 1.4,
+                letterSpacing: 1.2,
                 fontWeight: FontWeight.w800,
                 color: p.inkFaint,
               ),

@@ -144,6 +144,9 @@ void main() {
             episode: _episode(),
             sourceLabel: 'NPR · Life Kit',
             debugAudio: FakeAudioPort(playing: true),
+            // v2.39:这张预览只验证"无封面 → 耳机占位"的旧布局;封面抓取
+            // 另有 v239 渲染测试,这里注入 null 保证不联网。
+            debugResolveCover: (_) async => null,
           ),
         ),
       ),

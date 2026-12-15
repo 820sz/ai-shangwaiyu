@@ -14,18 +14,31 @@
 | 主题枚举 | `V4Flavor { jelly, mono }` | `mono` 是用户早先要求保留的备用方向，**目前未实现**（只有枚举与注释） |
 | 阅读器局部皮肤 | `lib/widgets/reader_paper.dart` → `ReaderPalette`（纸白/米黄/墨夜 + 砖红） | 它是独立于 `V4Skin` 的一套"阅读纸"调色板；**v2.39 起要接入全局 Rf 皮肤** |
 
-## 2 已定：阅读器两套皮肤（v2.39 做）
+## 2 已落地：阅读器两套皮肤（v2.39 做，2026-12-16 已实现）
 
 | 皮肤 | 名称 | 正文容器 | 顶栏/工具坞/工具箱 | 默认 |
 |---|---|---|---|---|
-| **A 全玻璃** | 全玻璃阅读 | 淡紫玻璃底 + 一张玻璃"纸"卡（RfCard 26） | Rf 玻璃（`V4Skin` 令牌、靛青强调色） | **默认** |
-| **B 纸面** | 纸面正文 + 玻璃外壳 | 安静纸面（浅 `#F4F4F1` / 墨夜 `#16181C`），可选纸白/米黄/墨夜 | 同一套 Rf 玻璃 | 可选（同时记入本规划） |
+| **A 全玻璃** | 全玻璃阅读 | 淡紫琉璃底（`RfBackdrop`）+ 一张玻璃"纸"卡（圆角 26） | Rf 玻璃（`V4Skin` 令牌、靛青强调色） | **默认** |
+| **B 纸面** | 纸面正文 + 玻璃外壳 | 安静纸面：纸白 `#F4F4F1` / 米黄 `#F4EFE3` / 墨夜 `#16181C` | 同一套 Rf 玻璃 | 可选（同时记入本规划） |
 
-要点：
-- 两套皮肤**共用**顶栏、工具坞、工具箱、弹层与手势；只切「正文容器 + 纸色 + 强调色」；
-- 皮肤选择进阅读设置（`ReaderSettingsSheet`），落 Hive（`reader_skin`），默认 A；
-- 实现按 `PLAN-READER-v2.40.md`；效果图在 `docs/ui-preview/plan/reader-style-*.png`；
-- **换皮肤不许改布局**：所有颜色/圆角/字号从 `V4Skin`/`RfType` 取。
+落点（v2.39 实际实现，和原方案有两处收口）：
+- 皮肤枚举 `ReaderSkin { glass, paper }` 在 `lib/services/reader_settings.dart`，Hive key `reader_skin`，默认 `glass`；
+  阅读设置（`ReaderSettingsSheet`）里「皮肤」两张卡可切，切 B 时才出现「纸张」三色卡。
+- 正文面调色板在 `lib/widgets/reader_paper.dart`：`glassPalette(V4Skin)` / `paperPalette(ReaderPaper, V4Skin)`；
+  **两套皮肤的强调色都取 `V4Skin.accent`**（原规划里"B 切强调色"没有做——用户验收要求"不出现第二种强调色"，
+  旧 C 的砖红已下线；B 的差异只有纸面 / 墨色 / 选中底色）。
+- 顶栏（返回 / 进度胶囊 / Aa）、底部工具坞（翻译 / 追问 / 收词 / 目录 + 工具箱，顶边 3px 进度线）、
+  工具箱（四组）、所有弹层都读 `V4Skin` + `Rf`，`readerTheme()` 整页换肤已删除；
+  B 纸面底部有一层"纸色渐隐"把正文收在工具坞之前（否则文字会从玻璃工具坞下透出来）。
+- 默认字号档从 18 改成 **17**（对齐方案稿 A/B 的 17/1.8）；字阶全部相对 17 等比（标题 26 / 首段 20 / 译文 13.5 / 标签 11 / 署名 12）。
+- 效果图：方案稿 `docs/ui-preview/plan/reader-style-*.png`；真实生产页
+  `docs/ui-preview/real/v239-reader-{A,B}-{light,dark}.png`、`v239-reader-toolbox-{light,dark}.png`、
+  `v239-reader-settings-{light,paper}-light.png`（渲染源码 `test/reader_v239_render_test.dart`）。
+
+要点（继续守）：
+- 两套皮肤**共用**顶栏、工具坞、工具箱、弹层与手势；只切「正文容器 + 纸色」；
+- 换皮肤不许改布局：所有颜色/圆角/字号从 `V4Skin`/`RfType`/`ReaderType` 取；
+- 以后新增主题/皮肤：在 `V4Skin` 或 `reader_paper.dart` 的调色板函数里加数值，不改 `material_reader_screen.dart` 的布局。
 
 ## 3 后期（未排期，按顺序记）
 

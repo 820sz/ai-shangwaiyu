@@ -1,19 +1,23 @@
 import 'package:flutter/material.dart';
 
+import '../config/v4_theme.dart';
 import '../services/reader_settings.dart';
 
-/// 阅读器 C 方案(2026-11-06 用户拍板)的纸张调色板与排印令牌。
+/// 阅读器的「阅读面」调色板与排印令牌（v2.39 起接入全局 Rf 皮肤）。
 ///
-/// 为什么单独一组令牌而不是用 `V4Skin`:
-/// 1. 用户否掉的正是"彩色 App 里的一个页面"——阅读器要像一张纸,不能用
-///    果冻蓝/粉这一套;**只活在阅读器内部**,不进全局主题、不影响其它页面;
-/// 2. 用户要把 B 方案的**纸张三色**搬过来(纸白 / 米黄 / 墨夜),一套令牌
-///    必须能整体换纸,而不是散落在 3000 行里改颜色常量;
-/// 3. C 的排印(标题 28/1.1/w900、首段 20/1.82、正文 18/1.8、译文 13.5/1.8)
-///    是"阅读排印",与界面字阶不是一回事,不能写进 `AppFont`。
+/// 历史：C 方案（2026-11-06）曾给阅读器一套独立的纸色 + 砖红强调色；用户
+/// 2026-12-15 反馈「阅读器咋这么腻和 ai 味呢，重新渲染几个符合软件全局 ui
+/// 走向的风格」→ 现在**阅读器不再另起一套强调色**：
+/// - 顶栏 / 工具坞 / 工具箱 / 弹层全部走 `V4Skin` + `Rf` 令牌（见 `reader_*` 组件）；
+/// - 正文面有两种皮肤（[ReaderSkin]）：
+///   - A 全玻璃（默认）：淡紫琉璃底 + 一张玻璃"纸"卡 → [glassPalette]；
+///   - B 纸面正文 + 玻璃外壳：安静纸面（纸白 / 米黄 / 墨夜）→ [paperPalette]。
+/// 两套皮肤**只差正文容器与纸色**，强调色一律取 `V4Skin.accent`（靛青），
+/// 不再出现第二种强调色。
 ///
-/// 对比度(正文/译文/选中态/进度条)由 [contrastRatio] 守住,见
-/// `test/reader_c_paper_test.dart` —— 三张纸都必须过 WCAG AA(≥4.5 正文/译文)。
+/// 对比度（正文 / 译文 / 强调 / 选中态）由 `contrastRatio` 守住，见
+/// `test/reader_c_paper_test.dart` —— 三种纸 + 全玻璃皮肤（浅/深）都必须过
+/// WCAG AA（≥4.5 正文 / 译文）。
 class ReaderPalette {
   const ReaderPalette({
     required this.paper,
@@ -30,272 +34,197 @@ class ReaderPalette {
     required this.selectedBg,
   });
 
-  /// 这张纸对应哪一种纸张设置
+  /// 正文面对应的纸张（A 全玻璃皮肤没有"纸"的概念，固定记纸白占位）
   final ReaderPaper paper;
 
-  /// 是否深色纸(墨夜)—— 状态栏图标、弹层阴影、按钮反色都要看它
+  /// 是否深色（A 跟随主题明暗；B 的墨夜纸为 true）
   final bool dark;
 
-  /// 页面底(纸面)
+  /// 正文面底色
   final Color page;
 
-  /// 弹层/控制台底(比纸面亮一档,仍是同一套纸)
+  /// 弹层/浮层底（仅旧组件兼容；新弹层走 `V4Skin.surface`）
   final Color sheet;
 
-  /// 正文(近黑,不是纯黑)
+  /// 正文（近黑，不是纯黑）
   final Color ink;
 
-  /// 次要文字(译文 / 署名 / 说明)
+  /// 次要文字（译文 / 署名 / 说明）
   final Color inkSoft;
 
-  /// 极淡文字(栏目标签 / 元信息 / 进度说明)
+  /// 极淡文字（栏目标签 / 元信息 / 进度说明）
   final Color inkFaint;
 
   /// 1px 分隔线 / 轨道底
   final Color hairline;
 
-  /// 唯一强调色:砖红。进度、生词下划线、选中态、主按钮都用它
+  /// 唯一强调色：= `V4Skin.accent`（靛青；墨夜/深色主题下是提亮版）
   final Color accent;
 
-  /// 砖红底上的字色(墨夜纸上的砖红是提亮版,因此用深色字)
+  /// 强调色底上的字色（= `V4Skin.onAccent`）
   final Color onAccent;
 
-  /// 译文块底(砖红提亮到纸面上的一层极浅底)
+  /// 译文块底（强调色极淡一层叠在纸面/玻璃面上）
   final Color transBg;
 
-  /// 选中态底(设置里的选中色卡/分段、控制台当前行)
+  /// 选中态底（设置里的选中卡 / 分段 / 当前行）
   final Color selectedBg;
 
-  /// 主按钮(= ink 底)上的字色:浅纸用白,墨夜纸用纸色(反色)
+  /// 主按钮（= ink 底）上的字色：浅色用白，深色用页面底色（反色）
   Color get onInk => dark ? page : const Color(0xFFF7F7F4);
 
-  /// 弹层遮罩(浅纸 34% 黑,墨夜纸要更深一点才压得住)
+  /// 弹层遮罩（浅色 34% 黑，深色要更深一点才压得住）
   Color get scrim => Colors.black.withValues(alpha: dark ? 0.52 : 0.34);
 
-  /// 纸张的「冷灰纸 / 暖纸 / 深色纸」那一行说明(设置色卡下用)
+  /// 纸张的「冷灰纸 / 暖纸 / 深色纸」那一行说明（设置色卡下用）
   String get paperHint => paper.hint;
 }
 
-/// 三张纸的具体色值
+/// 三张纸的**纸面色**（设置里的色卡直接用；不依赖当前主题）。
 ///
-/// - 纸白:冷灰纸 `#EEEFEA`(C 方案基底)+ 近黑 `#15181A` + 砖红 `#B23A2C`;
-/// - 米黄:暖纸 `#F4EFE3`(搬 B 方案)+ 暖黑 `#241F17` + 同一块砖红;
-/// - 墨夜:深色纸 `#16181C` + 纸白字 `#ECEDE8` + **提亮砖红** `#E0604F`
-///   (同色相;原色 #B23A2C 在深纸上只有 2.9:1,小字读不清,必须提亮)。
-ReaderPalette paletteOf(ReaderPaper paper) {
-  switch (paper) {
-    case ReaderPaper.white:
-      return const ReaderPalette(
-        paper: ReaderPaper.white,
-        dark: false,
-        page: Color(0xFFEEEFEA),
-        sheet: Color(0xFFF8F8F4),
-        ink: Color(0xFF15181A),
-        inkSoft: Color(0xFF494F51),
-        inkFaint: Color(0xFF8C918F),
-        hairline: Color(0xFFD7D9D2),
-        accent: Color(0xFFB23A2C),
-        onAccent: Color(0xFFF7F7F4),
-        transBg: Color(0xFFECEDE6),
-        selectedBg: Color(0xFFE4E0D7),
-      );
-    case ReaderPaper.beige:
-      return const ReaderPalette(
-        paper: ReaderPaper.beige,
-        dark: false,
-        page: Color(0xFFF4EFE3),
-        sheet: Color(0xFFFBF7ED),
-        ink: Color(0xFF241F17),
-        inkSoft: Color(0xFF6E6555),
-        inkFaint: Color(0xFF9A9080),
-        hairline: Color(0xFFE2D8C4),
-        accent: Color(0xFFB23A2C),
-        onAccent: Color(0xFFFBF7ED),
-        transBg: Color(0xFFF0E9DA),
-        selectedBg: Color(0xFFE9DFCB),
-      );
-    case ReaderPaper.night:
-      return const ReaderPalette(
-        paper: ReaderPaper.night,
-        dark: true,
-        page: Color(0xFF16181C),
-        sheet: Color(0xFF1E2126),
-        ink: Color(0xFFECEDE8),
-        inkSoft: Color(0xFFB6BAB4),
-        inkFaint: Color(0xFF8F9691),
-        hairline: Color(0xFF2E3238),
-        accent: Color(0xFFE0604F),
-        onAccent: Color(0xFF16181C),
-        transBg: Color(0xFF23262C),
-        selectedBg: Color(0xFF23262B),
-      );
-  }
+/// - 纸白：安静中性纸 `#F4F4F1`（对齐方案稿 B 的浅色纸面）；
+/// - 米黄：暖纸 `#F4EFE3`；
+/// - 墨夜：深色纸 `#16181C`。
+Color paperSurfaceOf(ReaderPaper paper) => switch (paper) {
+      ReaderPaper.white => const Color(0xFFF4F4F1),
+      ReaderPaper.beige => const Color(0xFFF4EFE3),
+      ReaderPaper.night => const Color(0xFF16181C),
+    };
+
+/// A 全玻璃阅读（默认）：正文面颜色全部来自 `V4Skin`（玻璃纸卡上的字）。
+ReaderPalette glassPalette(V4Skin s) {
+  final Color tintBase = s.surface;
+  return ReaderPalette(
+    paper: ReaderPaper.white,
+    dark: s.dark,
+    page: s.pageBg,
+    sheet: s.surface,
+    ink: s.ink,
+    inkSoft: s.inkSoft,
+    inkFaint: s.inkFaint,
+    hairline: s.hairline,
+    accent: s.accent,
+    onAccent: s.onAccent,
+    transBg: Color.alphaBlend(
+      s.accent.withValues(alpha: s.dark ? 0.16 : 0.07),
+      tintBase,
+    ),
+    selectedBg: Color.alphaBlend(
+      s.accent.withValues(alpha: s.dark ? 0.20 : 0.11),
+      tintBase,
+    ),
+  );
 }
 
-/// C 方案的 6 档字阶(标题 / 栏目标签 / 署名 / 首段 / 正文 / 译文)。
+/// B 纸面正文 + 玻璃外壳：安静纸面 + 全局强调色（不引入第二种强调色）。
+ReaderPalette paperPalette(ReaderPaper paper, V4Skin s) {
+  final Color surface = paperSurfaceOf(paper);
+  final bool dark = paper == ReaderPaper.night;
+  final Color ink;
+  final Color inkSoft;
+  final Color inkFaint;
+  switch (paper) {
+    case ReaderPaper.white:
+      ink = s.ink;
+      inkSoft = s.inkSoft;
+      inkFaint = s.inkFaint;
+    case ReaderPaper.beige:
+      ink = const Color(0xFF26221B);
+      inkSoft = const Color(0xFF665F52);
+      inkFaint = const Color(0xFF978F7F);
+    case ReaderPaper.night:
+      ink = s.ink;
+      inkSoft = s.inkSoft;
+      inkFaint = s.inkFaint;
+  }
+  final Color hairline = dark
+      ? s.hairline
+      : Color.alphaBlend(ink.withValues(alpha: 0.12), surface);
+  return ReaderPalette(
+    paper: paper,
+    dark: dark,
+    page: surface,
+    sheet: surface,
+    ink: ink,
+    inkSoft: inkSoft,
+    inkFaint: inkFaint,
+    hairline: hairline,
+    accent: s.accent,
+    onAccent: s.onAccent,
+    transBg: Color.alphaBlend(
+      s.accent.withValues(alpha: dark ? 0.16 : 0.07),
+      surface,
+    ),
+    selectedBg: Color.alphaBlend(
+      s.accent.withValues(alpha: dark ? 0.22 : 0.08),
+      surface,
+    ),
+  );
+}
+
+/// 按当前皮肤取正文面调色板（A 看 `V4Skin` 明暗；B 看所选纸张）。
+ReaderPalette readerPaletteFor(
+  ReaderSkin skin,
+  ReaderPaper paper,
+  V4Skin s,
+) =>
+    skin == ReaderSkin.glass ? glassPalette(s) : paperPalette(paper, s);
+
+/// C 方案的 6 档字阶（标题 / 栏目标签 / 署名 / 首段 / 正文 / 译文）。
 ///
-/// 号数全部相对**正文号数**给:用户在阅读设置里调字号时,整页按比例放大,
+/// 号数全部相对**正文号数**给：用户在阅读设置里调字号时，整页按比例放大，
 /// 不会出现"正文变大了、标题还是 28"这种失衡。默认正文 18 号时就是设计稿
 /// 的 28 / 9.5 / 10.5 / 20 / 18 / 13.5 六档。
 class ReaderType {
   const ReaderType({required this.body, required this.lineHeight});
 
-  /// 从阅读设置(5 档字号 × 3 档行距)构造
+  /// 从阅读设置（5 档字号 × 3 档行距）构造
   factory ReaderType.fromSettings() => ReaderType(
         body: ReaderSettings.cBodyFontSize(),
         lineHeight: ReaderSettings.cBodyLineHeight(),
       );
 
-  /// 正文号数(默认 18)
+  /// 正文号数（默认 18）
   final double body;
 
-  /// 正文行高(默认 1.8)
+  /// 正文行高（默认 1.8）
   final double lineHeight;
 
-  /// 文章标题:28 / 1.1 / w900 / -0.8
-  double get title => body * 28 / 18;
-  static const double titleHeight = 1.1;
-  static const double titleSpacing = -0.8;
+  /// 正文基准号数（v2.39 默认 17；所有档位相对它等比缩放）
+  static const double baseBody = 17;
 
-  /// 栏目标签(kicker):9.5 / 1.3 / +1.6
-  double get kicker => body * 9.5 / 18;
+  /// 文章标题：26 / 1.15 / w800 / -0.5（默认 17 号正文时 = 26）
+  double get title => body * 26 / baseBody;
+  static const double titleHeight = 1.15;
+  static const double titleSpacing = -0.5;
+
+  /// 栏目标签（kicker）：11 / 1.3 / +1.4 / w800
+  double get kicker => body * 11 / baseBody;
   static const double kickerHeight = 1.3;
-  static const double kickerSpacing = 1.6;
+  static const double kickerSpacing = 1.4;
 
-  /// 署名 / 元信息:10.5 / 1.4 / +0.3
-  double get signature => body * 10.5 / 18;
+  /// 署名 / 元信息：12 / 1.4 / +0.3
+  double get signature => body * 12 / baseBody;
   static const double signatureHeight = 1.4;
   static const double signatureSpacing = 0.3;
 
-  /// 首段(导语):20 / 1.82
-  double get lead => body * 20 / 18;
+  /// 首段（导语）：20 / 1.82
+  double get lead => body * 20 / baseBody;
   static const double leadHeight = 1.82;
 
-  /// 译文:13.5 / 1.8
-  double get translation => body * 13.5 / 18;
+  /// 译文：13.5 / 1.8（默认 17 号正文时 = 13.5）
+  double get translation => body * 13.5 / baseBody;
   static const double translationHeight = 1.8;
 
-  /// 译文上方「中译」小标:8.5 / 1.2 / +1.5
-  static const double transLabel = 8.5;
+  /// 译文上方「中译」小标：10.5 / 1.2 / +1.5
+  static const double transLabel = 10.5;
 
-  /// 正文颜色在这里不进(由 ReaderPalette 决定),只有排印数值
+  /// 正文颜色在这里不进（由 ReaderPalette 决定），只有排印数值
 }
 
-/// 阅读器局部主题:把 `Theme.of(context)` 覆写成当前纸张的一套颜色。
+/// WCAG 对比度（1~21）。三张纸 + 全玻璃皮肤的正文字色都用它守门。
 ///
-/// 只包住阅读器自己的子树(Scaffold + 所有从阅读器弹出来的 sheet),
-/// 不碰全局 `v4_theme`。共享弹层(查词 `showWordActionSheet`、追问抽屉、
-/// 分类选择器)用的是 `Theme`/`V4Skin`,包进这层后它们也会跟着变成纸色,
-/// 不用逐个大改别的文件。
-ThemeData readerTheme(BuildContext context, ReaderPalette p) {
-  final base = Theme.of(context);
-  final cs = base.colorScheme.copyWith(
-    primary: p.accent,
-    onPrimary: p.onAccent,
-    secondary: p.accent,
-    onSecondary: p.onAccent,
-    surface: p.sheet,
-    onSurface: p.ink,
-    onSurfaceVariant: p.inkSoft,
-    outline: p.hairline,
-    outlineVariant: p.hairline,
-    surfaceContainerHighest: Color.alphaBlend(
-      p.ink.withValues(alpha: p.dark ? 0.10 : 0.05),
-      p.page,
-    ),
-    surfaceContainerHigh: p.sheet,
-    surfaceContainer: p.sheet,
-    surfaceContainerLow: p.page,
-    surfaceContainerLowest: p.page,
-    inverseSurface: p.ink,
-    onInverseSurface: p.page,
-  );
-  return base.copyWith(
-    colorScheme: cs,
-    scaffoldBackgroundColor: p.page,
-    canvasColor: p.page,
-    dividerColor: p.hairline,
-    textSelectionTheme: TextSelectionThemeData(
-      cursorColor: p.accent,
-      selectionColor: p.accent.withValues(alpha: p.dark ? 0.42 : 0.22),
-      selectionHandleColor: p.accent,
-    ),
-    textTheme: base.textTheme.apply(bodyColor: p.ink, displayColor: p.ink),
-    primaryTextTheme:
-        base.primaryTextTheme.apply(bodyColor: p.ink, displayColor: p.ink),
-    iconTheme: IconThemeData(color: p.inkSoft),
-    // 全局按钮主题把 TextButton 前景写死成果冻蓝(共享件里的「取消/重试」等
-    // 会漏出蓝色 = C 方案不允许的第二强调色);这里在阅读器子树内统一成砖红/墨色,
-    // 并把字体接到当前 textTheme(否则测试/低端机字体会回落到无中文字形)。
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: p.accent,
-        textStyle: base.textTheme.labelLarge?.copyWith(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: p.accent,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: p.ink,
-        foregroundColor: p.onInk,
-        textStyle: base.textTheme.labelLarge?.copyWith(
-          fontSize: 13,
-          fontWeight: FontWeight.w800,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: p.ink,
-        side: BorderSide(color: p.hairline),
-        textStyle: base.textTheme.labelLarge?.copyWith(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      ),
-    ),
-    // 全局 progressIndicatorTheme 把进度条写死果冻蓝(共享 ProgressStageBar
-    // 会漏出来 = C 不允许的第二强调色);阅读器子树内统一砖红/纸线。
-    progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: p.accent,
-      linearTrackColor: p.hairline,
-      circularTrackColor: p.hairline,
-    ),
-    bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: p.sheet,
-      modalBackgroundColor: p.sheet,
-      surfaceTintColor: Colors.transparent,
-      dragHandleColor: p.hairline,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-    ),
-    popupMenuTheme: PopupMenuThemeData(
-      color: p.sheet,
-      surfaceTintColor: Colors.transparent,
-      textStyle: TextStyle(color: p.ink, fontSize: 13),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: p.hairline),
-      ),
-    ),
-    snackBarTheme: SnackBarThemeData(
-      backgroundColor: p.ink,
-      contentTextStyle: TextStyle(color: p.page),
-      behavior: SnackBarBehavior.floating,
-    ),
-  );
-}
-
-/// WCAG 对比度(1~21)。三张纸的正文/译文/选中态/进度条都用它守门。
-///
-/// 纯函数,单测里逐条断言;`test/reader_c_paper_test.dart` 是"三纸都可读"
+/// 纯函数，单测里逐条断言；`test/reader_c_paper_test.dart` 是"都可读"
 /// 这条验收标准的机器可核对版本。
 double contrastRatio(Color a, Color b) {
   final la = a.computeLuminance();

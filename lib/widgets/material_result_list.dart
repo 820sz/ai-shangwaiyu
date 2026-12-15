@@ -40,13 +40,13 @@ import '../services/content_quality.dart';
 import '../services/deepseek_search.dart';
 import '../services/external_link.dart';
 import '../services/learner_model_store.dart';
+import '../services/feed_date.dart';
 import '../services/material_channel.dart';
 import '../services/material_discovery.dart';
 import '../services/material_library.dart';
 import '../services/material_source.dart';
-import 'app_ui.dart';
-import 'design_kit.dart';
 import 'material_cover.dart';
+import 'rf/rf.dart';
 import 'shelf_cover_grid.dart';
 
 /// 每页条数(与频道页同一口径:10 条 ≈ 手机一屏半)。
@@ -172,11 +172,17 @@ String inferMaterialKind(
   return fallback;
 }
 
-/// 卡片上的日期(短格式:YYYY-MM-DD)
-String materialResultFormatDay(DateTime time) {
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${time.year}-${two(time.month)}-${two(time.day)}';
-}
+/// 卡片上的「发布时间」统一口径（v2.39 全 App 唯一一份）：今天 / 昨天 / N 天前 /
+/// MM-DD / YYYY-MM-DD。
+///
+/// 为什么不再一律 `YYYY-MM-DD`：用户投诉"材料没有发布时间"—— 一串
+/// `2026-12-15` 在列表里读不出"新不新"；最近三天说人话（今天/昨天/N 天前），
+/// 一周内给 `MM-DD`（同年）/`YYYY-MM-DD`（跨年）。
+///
+/// [now] 仅测试注入（默认 `DateTime.now()`）；[time] 若带 UTC 会先转本地时区。
+/// 未来时间（时钟被回拨/脏数据）不编"今天"，按 MM-DD / YYYY-MM-DD 如实显示。
+String materialResultFormatDay(DateTime time, {DateTime? now}) =>
+    materialDateFormatDay(time, now: now);
 
 /// 一个分组(组名 + 组内条目);泛型是为了让频道页的私有模型与新页的
 /// [MaterialResultItem] 共用同一套分组/排序实现。
@@ -754,27 +760,63 @@ class MaterialResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
-    final tags = <Widget>[
-      AppTag(sourceLabel.trim().isEmpty ? '未知来源' : sourceLabel),
-      if (isAiRewrite) const AppTag('AI 改写', tone: AppTagTone.primary),
-      AppTag(materialResultKindChipLabel(kind)),
-      if (coverage != null)
-        AppTag(
-          '覆盖率 ${(coverage! * 100).round()}%',
-          tone: AppTagTone.primary,
+    final V4Skin skin = V4Skin.of(context);
+    final TextStyle meta = RfType.meta(skin);
+    // 来源 / 类型 / 难度 / 权威度 —— 与发布时间同属**一行元信息**（Wrap 自然换行，
+    // 日期固定在最右侧，用强调色 + 时钟图标显眼且统一，不再当孤立 tag 乱飘）。
+    final List<Widget> metaItems = <Widget>[];
+    void addMeta(String text, {bool strong = false}) {
+      if (metaItems.isNotEmpty) {
+        metaItems.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text('·', style: meta.copyWith(color: skin.inkFaint)),
+          ),
+        );
+      }
+      metaItems.add(
+        Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: meta.copyWith(
+            color: strong ? skin.ink : skin.inkSoft,
+            fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
+          ),
         ),
-      if (cefr.isNotEmpty) AppTag(cefr),
-      // 没抓正文时只能给"来源级预计区间",且必须写明不是精确覆盖率
-      if (coverage == null && (estimateLabel ?? '').isNotEmpty)
-        AppTag(estimateLabel!),
-      if (fromSearchApi && authority >= 0) AppTag('权威度 $authority/4'),
-      if (date != null) AppTag(materialResultFormatDay(date!)),
-      if (saved) const AppTag('已在我的', tone: AppTagTone.success),
-    ];
-    return AppCard(
-      variant: AppCardVariant.compact,
-      padding: const EdgeInsets.all(Gap.sm),
+      );
+    }
+
+    addMeta(sourceLabel.trim().isEmpty ? '未知来源' : sourceLabel.trim(), strong: true);
+    addMeta(materialResultKindChipLabel(kind));
+    if (isAiRewrite) addMeta('AI 改写', strong: true);
+    if (coverage != null) addMeta('覆盖率 ${(coverage! * 100).round()}%');
+    if (cefr.isNotEmpty) addMeta(cefr);
+    // 没抓正文时只能给"来源级预计区间",且必须写明不是精确覆盖率
+    if (coverage == null && (estimateLabel ?? '').isNotEmpty) {
+      addMeta(estimateLabel!);
+    }
+    if (fromSearchApi && authority >= 0) addMeta('权威度 $authority/4');
+
+    final Widget? dateWidget = date == null
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.schedule_rounded, size: 12, color: skin.accent),
+              const SizedBox(width: 3),
+              Text(
+                materialResultFormatDay(date!),
+                style: meta.copyWith(
+                  color: skin.accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          );
+
+    return RfCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -798,22 +840,17 @@ class MaterialResultCard extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppFont.subheadStyle.copyWith(
-                        color: skin.ink,
-                        fontWeight: FontWeight.w700,
-                        height: 1.3,
-                      ),
+                      style: RfType.cardTitle(skin).copyWith(height: 1.35),
                     ),
                     if (snippet.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: RfGap.xs),
                       Text(
                         snippet,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: AppFont.tagStyle.copyWith(
+                        style: meta.copyWith(
                           color: skin.inkSoft,
-                          height: 1.4,
-                          fontSize: 11.5,
+                          height: 1.55,
                         ),
                       ),
                     ],
@@ -822,85 +859,96 @@ class MaterialResultCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Wrap(spacing: 6, runSpacing: 4, children: tags),
+          const SizedBox(height: RfGap.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Wrap(
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: metaItems,
+                ),
+              ),
+              if (dateWidget != null) ...<Widget>[
+                const SizedBox(width: RfGap.xs),
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: dateWidget,
+                ),
+              ],
+            ],
+          ),
           if ((reason ?? '').trim().isNotEmpty) ...<Widget>[
-            const SizedBox(height: 6),
+            const SizedBox(height: RfGap.xs),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: skin.accent.withValues(alpha: 0.07),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(RfRadius.tile),
               ),
               child: Text(
                 reason!.trim(),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppFont.tagStyle.copyWith(
-                  color: skin.inkSoft,
-                  height: 1.4,
-                ),
+                style: meta.copyWith(color: skin.inkSoft, height: 1.45),
               ),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: RfGap.sm),
+          // 按钮层级：开始读 = 卡内唯一 primary；保存到我的 = 次要；打开原文 = 文字链。
           Wrap(
-            spacing: Gap.xs,
-            runSpacing: 6,
+            spacing: RfGap.xs,
+            runSpacing: RfGap.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              FilledButton(
-                onPressed: onRead,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  visualDensity: VisualDensity.compact,
+              // Rf 按钮在 Wrap 里会被松约束撑成整宽（align 会吃满 maxWidth）；
+              // 套一层 `Row(mainAxisSize.min)` 让它按内容自撑，三个动作才能排一行。
+              _buttonSlot(
+                RfPrimaryButton(
+                  label: '开始读',
+                  icon: Icons.menu_book_rounded,
+                  expand: false,
+                  height: 36,
+                  onPressed: onRead,
                 ),
-                child: const Text('开始读'),
               ),
-              OutlinedButton(
-                onPressed: onSave,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  visualDensity: VisualDensity.compact,
+              _buttonSlot(
+                RfSecondaryButton(
+                  label: saved ? '已在我的' : '保存到我的',
+                  icon: saved
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_add_outlined,
+                  height: 36,
+                  onPressed: onSave,
                 ),
-                child: Text(saved ? '已在我的' : '保存到我的'),
               ),
               if (url.trim().isNotEmpty)
-                OutlinedButton.icon(
+                RfTertiaryButton(
+                  label: pdf ? '打开 PDF' : '打开原文',
+                  icon: pdf
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.open_in_new_rounded,
                   onPressed: onOpenOriginal,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  icon: Icon(
-                    pdf
-                        ? Icons.picture_as_pdf_outlined
-                        : Icons.open_in_new_rounded,
-                    size: 14,
-                  ),
-                  label: Text(pdf ? '打开 PDF' : '打开原文'),
                 ),
               if (busy)
-                const SizedBox(
+                SizedBox(
                   width: 14,
                   height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(skin.accent),
+                  ),
                 ),
             ],
           ),
           if ((unavailableHint ?? '').trim().isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: RfGap.xs),
               child: Text(
                 unavailableHint!.trim(),
-                style: AppFont.tagStyle.copyWith(
-                  color: skin.inkFaint,
-                  height: 1.4,
-                ),
+                style: meta.copyWith(color: skin.inkFaint, height: 1.45),
               ),
             ),
         ],
@@ -908,6 +956,10 @@ class MaterialResultCard extends StatelessWidget {
     );
   }
 }
+
+/// 让 Rf 按钮在 `Wrap` 里按内容自撑（见 [MaterialResultCard] 按钮行注释）。
+Widget _buttonSlot(Widget child) =>
+    Row(mainAxisSize: MainAxisSize.min, children: <Widget>[child]);
 
 /// 卡片左侧的封面位:有真图就画缩略图,没有就**什么都不占**(文字版式)。
 ///
@@ -1025,34 +1077,14 @@ class MaterialResultGroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: Gap.sm, bottom: 4),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 3,
-            height: 14,
-            decoration: BoxDecoration(
-              color: skin.accent,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: AppFont.metaStyle.copyWith(
-              color: skin.ink,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            visible < total ? '本页 $visible 条 · 共 $total 条' : '$total 篇',
-            style: AppFont.tagStyle.copyWith(color: skin.inkFaint),
-          ),
-        ],
+    final V4Skin s = V4Skin.of(context);
+    // 区段标题统一走 RfSectionTitle（标题左、数量右），不再手搓小标题。
+    return RfSectionTitle(
+      title: label,
+      padding: const EdgeInsets.only(top: RfGap.lg, bottom: RfGap.xs),
+      action: Text(
+        visible < total ? '本页 $visible 条 · 共 $total 条' : '$total 篇',
+        style: RfType.metaFaint(s),
       ),
     );
   }
@@ -1078,20 +1110,19 @@ class MaterialResultPageBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
+    final V4Skin s = V4Skin.of(context);
     final hasPrev = page > 0;
     final hasNext = page < pageCount - 1;
-    return AppCard(
-      variant: AppCardVariant.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+    return RfCard(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      radius: 22,
       child: Row(
         children: <Widget>[
-          _pageButton(
-            skin,
-            icon: Icons.chevron_left_rounded,
+          RfSecondaryButton(
             label: '上一页',
-            enabled: hasPrev,
-            onTap: () => onGo(page - 1),
+            icon: Icons.chevron_left_rounded,
+            height: 36,
+            onPressed: hasPrev ? () => onGo(page - 1) : null,
           ),
           Expanded(
             child: Column(
@@ -1101,71 +1132,24 @@ class MaterialResultPageBar extends StatelessWidget {
                   '第 ${page + 1} / $pageCount 页',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppFont.metaStyle.copyWith(
-                    color: skin.ink,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: RfType.label(s).copyWith(fontWeight: FontWeight.w800),
                 ),
-                const SizedBox(height: 1),
+                const SizedBox(height: 2),
                 Text(
                   '共 $total 篇 · 每页 $materialResultPageSize 条',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppFont.tagStyle.copyWith(color: skin.inkFaint),
+                  style: RfType.metaFaint(s),
                 ),
               ],
             ),
           ),
-          _pageButton(
-            skin,
-            icon: Icons.chevron_right_rounded,
+          RfSecondaryButton(
             label: '下一页',
-            enabled: hasNext,
-            onTap: () => onGo(page + 1),
+            height: 36,
+            onPressed: hasNext ? () => onGo(page + 1) : null,
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _pageButton(
-    V4Skin skin, {
-    required IconData icon,
-    required String label,
-    required bool enabled,
-    required VoidCallback onTap,
-  }) {
-    final color = enabled ? skin.accent : skin.inkFaint;
-    final isPrev = icon == Icons.chevron_left_rounded;
-    return Opacity(
-      opacity: enabled ? 1 : 0.45,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: Radii.pillRadius,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-          decoration: BoxDecoration(
-            color: skin.surfaceAlt,
-            borderRadius: Radii.pillRadius,
-            border: Border.all(color: skin.hairline),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (isPrev) Icon(icon, size: 16, color: color),
-              if (isPrev) const SizedBox(width: 1),
-              Text(
-                label,
-                style: AppFont.metaStyle.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (!isPrev) const SizedBox(width: 1),
-              if (!isPrev) Icon(icon, size: 16, color: color),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1282,14 +1266,12 @@ class MaterialResultList extends StatelessWidget {
     if (onContinue != null) {
       children.add(const SizedBox(height: Gap.sm));
       children.add(
-        SizedBox(
-          width: double.infinity,
-          height: 46,
-          child: FilledButton.icon(
-            onPressed: continueEnabled ? onContinue : null,
-            icon: const Icon(Icons.travel_explore_rounded, size: 18),
-            label: Text(continueLabel),
-          ),
+        RfSecondaryButton(
+          label: continueLabel,
+          icon: Icons.travel_explore_rounded,
+          expand: true,
+          height: 44,
+          onPressed: continueEnabled ? onContinue : null,
         ),
       );
     }

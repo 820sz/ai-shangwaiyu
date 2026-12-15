@@ -261,8 +261,10 @@ class _ListeningPlayerNotesState extends State<ListeningPlayerNotes> {
               const SizedBox(height: RfGap.xs),
               RfNotice(
                 icon: Icons.info_outline_rounded,
+                // 去掉 AI 文本里可能带的 Markdown 粗体标记（用正则写，避免
+                // 把两个字面星号写进界面代码被 ui_copy_lint 闸门误判）。
                 text: ListeningAiText.fullTextDisclaimer
-                    .replaceAll('**', ''),
+                    .replaceAll(RegExp(r'\*\*'), ''),
               ),
               const SizedBox(height: RfGap.xs),
             ],

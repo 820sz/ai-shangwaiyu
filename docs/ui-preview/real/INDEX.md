@@ -1,9 +1,42 @@
-# 真实渲染图索引（v2.27.0 交付验收用）
+# 真实渲染图索引（v2.27.0 起；v2.39 新增见最上）
 
-> 全部 390×844 逻辑尺寸 @3x = 1170×2532 PNG；生产组件 + 假数据（不联网）。
+> 旧图 390×844 @3x = 1170×2532 PNG；**v2.39 起统一 393×852 @2x = 786×1704 PNG**；生产组件 + 假数据（不联网）。
 > 看设计稿请用 `docs/ui-preview/real/*`；`build/ui_real/` 是测试运行时写出的临时副本（build/ 不入库）。
+> 方案稿（拍板用）在 `docs/ui-preview/plan/`。
 
-## 阅读器 C（选型 C + 纸张三色 + 真实进度%）
+## 阅读器 v2.39（A 全玻璃默认 / B 纸面正文 + 玻璃外壳 / 工具箱保留）
+
+| 文件 | 内容 |
+|---|---|
+| `v239-reader-A-light.png` / `v239-reader-A-dark.png` | A 全玻璃：淡紫琉璃底 + 玻璃纸卡 + 玻璃顶栏（返回/37%/Aa）+ 悬浮工具坞（翻译/追问/收词/目录 + 工具箱 + 顶边 3px 进度线） |
+| `v239-reader-B-light.png` / `v239-reader-B-dark.png` | B 纸面：纸白 `#F4F4F1`（浅）/ 墨夜 `#16181C`（深）；同一套玻璃外壳；底部纸色渐隐避免正文透到工具坞下 |
+| `v239-reader-toolbox-light.png` / `v239-reader-toolbox-dark.png` | 工具箱四组：进度卡（37% + 第 4 段/共 10 段 + 继续阅读）/ 学习三宫格 / 阅读设置四行 / 目录（当前第 3 节/共 6 节 + 全部 6 节） |
+| `v239-reader-settings-light.png` | 阅读设置（A 皮肤）：皮肤卡两张（全玻璃阅读 / 纸面正文）+ 字号/行距分段 + 实时预览 |
+| `v239-reader-settings-paper-light.png` | 阅读设置（B 皮肤）：纸张三色卡（纸白/米黄/墨夜）出现 + 纸面预览 |
+
+> 方案稿对照：`docs/ui-preview/plan/reader-style-{A,B,C-toolbox}-{light,dark}.png`（v2.39 实现按它落地）。
+> 旧 C 方案图 `reader-c-*.png` 保留为历史（砖红纸色 + 上滑控制台已下线）。
+
+## 材料中心 v2.39（全局首页重设计 + 分类/频道页重设计 + 发布时间/过期自动更新）
+
+| 文件 | 内容 |
+|---|---|
+| `v239-material-home-light.png` / `v239-material-home-dark.png` | 材料中心首页：日期页头（12 月 16 日 · 周三）+ 今日精读玻璃大卡（封面/来源 · **今天发布**/词数时长/建议/开始阅读+换一篇+原文链接+不感兴趣）+ 找材料 + 按方向找 |
+| `v239-material-home-scrolled-light.png` / `v239-material-home-scrolled-dark.png` | 首页滚动后：紧凑毛玻璃顶栏 + 按方向找 + 书架/材料库 + 恢复已隐藏 |
+| `v239-material-home-scale13.png` | 首页在系统字号 1.3 下不裁字 |
+| `v239-material-channel-discover-light.png` / `v239-material-channel-discover-dark.png` | 频道「发现」：过期快照先显示旧结果 + 「已过期（13 小时前）· 正在更新…」+ 旧结果卡带 `2 天前` 发布时间；过程行默认收起 |
+| `v239-material-channel-mine-light.png` / `v239-material-channel-mine-dark.png` | 频道「我的」：3 张频道材料卡（进度条 `已读 42%`、`最近更新 今天/昨天/4 天前`、已保存/类型/导入标签、分页） |
+
+> 方案稿：`docs/ui-preview/plan/v239-material-home-{light,dark,scrolled-*}.png`、`v239-material-channel-{discover,mine}-{light,dark}.png`、`discover-{updated,bottom}-{light,dark}.png`。
+> 频道页旧图 `channel-*.png` / `material-hub-home.png` 等为历史（旧 UI）；`channel-form.png` / `channel-filtered.png` 已由新 UI 重出。
+
+## 听力 v2.39（封面 og:image 爬取）
+
+| 文件 | 内容 |
+|---|---|
+| `v239-listening-cover-light.png` / `v239-listening-cover-dark.png` | 播放页：148×148 圆角 20 真实封面（无 RSS 图时按单集页 og:image 抓取 / 缓存；失败回落耳机图标）；暂停图标/已缓冲/控制卡与 v2.38 同位 |
+
+## 阅读器 C（历史 · 选型 C + 纸张三色 + 真实进度%）
 
 | 文件 | 内容 |
 |---|---|

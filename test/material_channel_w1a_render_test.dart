@@ -124,10 +124,9 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 600)));
-    await tester.pumpAndSettle();
+    // 等真实 Hive/SQLite 链走完（v2.39：页头/内容改为有界 pump，不依赖
+    // pumpAndSettle；以"子分类胶囊出现"为加载完成信号，抗机器负载）
+    await _waitFor(tester, find.text('全部'));
     expect(tester.takeException(), isNull);
     expect(find.text('四级真题'), findsWidgets);
     expect(find.text('六级真题'), findsWidgets);
@@ -183,14 +182,27 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 500)));
-    await tester.pumpAndSettle();
+    await _waitFor(tester, find.textContaining('已过滤'));
     expect(tester.takeException(), isNull);
     expect(find.textContaining('已过滤'), findsWidgets);
     await _capture(tester, key, 'channel-filtered.png');
   });
+}
+
+/// 有界等待真实异步（Hive/SQLite）走完：每轮推帧 + 真时间窗口，直到 [finder] 出现。
+Future<void> _waitFor(WidgetTester tester, Finder finder,
+    {int rounds = 24}) async {
+  for (var r = 0; r < rounds; r++) {
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    if (finder.evaluate().isNotEmpty) break;
+  }
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════

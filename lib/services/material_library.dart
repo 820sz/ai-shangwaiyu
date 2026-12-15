@@ -124,6 +124,13 @@ class ShelfItem {
   final String url;
   final bool finished;
 
+  /// 最近活动时间（v2.39）：有阅读进度时 = 最后一次读的时间，否则 = 入库时间
+  /// （来自 `getRecentMaterials` 的 `COALESCE(p.updated_at, m.created_at)`）。
+  ///
+  /// 材料中心「今日精读」/ 频道「我的」要显示"最近更新"就用它；老数据/直接
+  /// 构造的 ShelfItem 拿不到时为 null，界面按"时间未知"处理。
+  final DateTime? updatedAt;
+
   const ShelfItem({
     required this.id,
     required this.title,
@@ -143,6 +150,7 @@ class ShelfItem {
     required this.url,
     this.audioUrl,
     this.finished = false,
+    this.updatedAt,
   });
 
   String get progressLabel => finished
@@ -372,6 +380,7 @@ class MaterialLibrary {
           ? null
           : '${r['audio_url']}',
       finished: r['finished_at'] != null,
+      updatedAt: DateTime.tryParse('${r['updated_at'] ?? ''}'.trim()),
     );
   }
 
