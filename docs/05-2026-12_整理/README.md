@@ -4,7 +4,7 @@
 
 ## v2.40 已发布（2026-12-16 · 2.40.0+118）
 
-- `HANDOVER-2026-12-16-v2.40.md`：**v2.40 最新交接**（阅读器顶栏收起/整宽译文/丰富形式提示、按方向找重做、今日精读横滑轮播、助理每日任务、听力同步录音稿+原文大图；落点/验证/未做/下一批）
+- `HANDOVER-2026-12-16-v2.40.md`：**v2.40 最新交接**（阅读器顶栏收起/整宽译文/丰富形式提示、按方向找重做、今日精读横滑轮播、助理每日任务、听力同步录音稿+原文大图；落点/验证/未做/下一批）；发布记录：tag `v2.40.0`（`a0d1cf7`），[Release v2.40.0](https://github.com/820sz/ai-shangwaiyu/releases/tag/v2.40.0)
 - `RELEASE-2026-12-16-v2.40.0.md`：v2.40.0 发布说明（一屏入口 + 四条需求 + slop 清单 + 验证 + 真机确认项）
 - `MATERIAL-DIRECTION-v240.md` + `MATERIAL-DIRECTION-v240-SOURCES.md`：按方向找重做（四问/标准/slop 清单/源清单）
 - `PLAN-v2.40-2026-12-16.md` + `BRIEF-v240-{reader,material-direction,material-home,tutor-daily,listening-transcript}.md`：v2.40 计划与分工
