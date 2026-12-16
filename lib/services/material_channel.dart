@@ -140,7 +140,8 @@ String channelSnapshotAgeLabel(DateTime updatedAt, {DateTime? now}) {
 
 /// 把候选 map 规整成**可 JSON 化、可入库**的规范 map(纯函数)。
 ///
-/// - 只保留契约里的 9 个字段:正文/analysis/rerankScore 一概不存;
+/// - 只保留契约字段（v2.39 的 9 个 + v2.40 的 `titleCn`）:正文/analysis/
+///   rerankScore 一概不存;旧快照缺 `titleCn` 容错成 '';
 /// - 兼容 [DiscoveredCandidate.toMap] 的 snake_case 键(`source` / `image_url` /
 ///   `from_search_api`),这样 UI 不用手写一层转换;
 /// - 没有 url 的条目没有打开价值,返回 null(调用方跳过);
@@ -177,6 +178,9 @@ Map<String, Object?>? candidateJsonFromMap(Map<String, Object?> raw) {
     'fromSearchApi': _boolOf(
       _pick(raw, const <String>['fromSearchApi', 'from_search_api']),
     ),
+    // v2.40：中文译名随快照持久化（「按方向找」卡片 = 中文主标题 + 英文副题；
+    // 重进频道读快照时不用重新调翻译）。旧快照/搜索条目没有这个字段 → ''。
+    'titleCn': _str(_pick(raw, const <String>['titleCn', 'title_cn'])),
   };
 }
 

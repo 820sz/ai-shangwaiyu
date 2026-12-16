@@ -157,7 +157,8 @@ class _ListeningPlayerNotesState extends State<ListeningPlayerNotes> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const RfSectionTitle(index: '01', title: '这一集讲什么'),
+        // v2.40:录音稿占 01，笔记区顺延为 02 / 03
+        const RfSectionTitle(index: '02', title: '这一集讲什么'),
         RfCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -214,7 +215,7 @@ class _ListeningPlayerNotesState extends State<ListeningPlayerNotes> {
             ],
           ),
         ),
-        const RfSectionTitle(index: '02', title: '看学习全文'),
+        const RfSectionTitle(index: '03', title: '看学习全文'),
         RfCard(
           padding: const EdgeInsets.symmetric(horizontal: RfGap.md, vertical: 2),
           child: Column(

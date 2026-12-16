@@ -12,12 +12,18 @@ import '../../services/external_link.dart';
 import '../../services/input_prefs.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/material_channel.dart';
+import '../../services/material_direction_catalog.dart';
+import '../../services/material_direction_pool.dart';
+import '../../services/material_direction_quality.dart' show hasCjk;
+import '../../services/material_direction_text.dart'
+    show stripLeadingBoilerplate;
 import '../../services/material_discovery.dart';
 import '../../services/material_hide_ledger.dart';
 import '../../services/material_library.dart';
 import '../../services/material_need.dart';
 import '../../services/material_source.dart';
 import '../../services/material_taxonomy.dart';
+import '../../services/material_title_translation.dart';
 import '../../services/original_search.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/confirm_destructive.dart';
@@ -28,30 +34,30 @@ import 'material_browse_screen.dart';
 import 'material_reader_screen.dart';
 import 'widgets/material_channel_cards.dart';
 import 'widgets/material_channel_chrome.dart';
+import 'widgets/material_direction_card.dart';
 
 /// ═══════════════════════════════════════════════════════════════════════
-/// **材料中心 · 频道页**（v2.39 重设计；最初是 v5「方案 2 · 频道化」）
+/// **材料中心 · 频道页**（v2.40：按方向找 = 公开源聚合；按需求 = 原搜索链路）
 /// ═══════════════════════════════════════════════════════════════════════
 ///
-/// 一个入口 = 一个频道（按需求 / 按题材 / 按形式 / 按场景），解决三件事：
-/// 1. 「发现 / 我的」两个 Tab：发现是真实检索结果（分组 / 分页 / 保存 /
-///    不感兴趣），我的是保存过 / 属于本频道的材料（打开 / 改中文名 / 移除 / 删除）；
-/// 2. 发现结果按频道 id 落 Hive 快照（[MaterialChannelStore]）；进频道先显示
-///    上次结果，**过期（> 12h）时后台自动真重找一批**（v2.39 修"死数据"）；
-/// 3. 「继续找更多」按真实已见候选换检索词、`excludeUrls` 去重后**追加**；
-///    「换一批 / 刷新 / 自动更新」是**替换**当前一批。
+/// 两类模式共用本页（`MaterialDirection.need` vs `topic/form/scene`）：
+/// - **按方向找**（topic / form / scene）：**沿着方向读公开源的新文章**，
+///   不是关键词网页搜索。`MaterialDirectionPool` 并行拉实测可达的 RSS/Atom/
+///   arXiv/Gutenberg（目录见 `material_direction_catalog.dart`），只收**文章级**
+///   条目（`material_direction_quality.dart`），按发布时间新→旧 + 来源均衡 +
+///   每子分类保底；卡片 = 中文译名主标题 + 英文原题副题 + 来源名 + 发布时间
+///   （`MaterialDirectionArticleCard`）；异步补译名（`MaterialTitleTranslation`，
+///   Hive 缓存 30 天）；打开时清理正文开头导航/元信息/重复标题残留
+///   （`material_direction_text.dart`）。快照/TTL 12h/下拉刷新/换一批/分页/隐藏/
+///   恢复/我的全部保留；「换一批」= 池内下一批（不联网、不花钱），「刷新」=
+///   重新拉 feed（免费、无付费确认）。真题子分类（四级/六级/全部真题/应试）仍
+///   走官方搜索，但只接受真题文章页；「整个方向」不自动发起付费搜索。
+/// - **按需求**（need）：保持 v2.39 的原搜索链路（`MaterialDiscovery` 官方
+///   搜索 + 公开源检索、成本/付费确认、`MaterialResultCard`、自动更新等），
+///   不回归。
 ///
-/// v2.39 重设计（用户："材料中心 UI 杂、无条理、无设计感"）：
-/// - 全屏 `RfBackdrop` 淡紫琉璃底；页头是**滚动内容的一部分**（L1：大标题随
-///   滚动收起，滚过阈值后由 [MaterialChannelCollapsedBar] 迷你玻璃条接住标题
-///   + 「改范围」+ 刷新）；
-/// - 分段 Tab / 子分类胶囊 / 结果卡 / 元信息卡 / 我的卡全部走 Rf 组件
-///   （`widgets/material_channel_chrome.dart`、`material_channel_cards.dart`、
-///   `widgets/material_result_list.dart`），选中态只用靛青强调色；
-/// - 发布时间统一 `materialResultFormatDay` 口径（今天 / 昨天 / N 天前 /
-///   MM-DD / YYYY-MM-DD），与来源/类型/难度同处一行元信息、靠右强调；
-/// - 结果卡按钮层级：`开始读` 卡内唯一 primary，`保存到我的` secondary，
-///   `打开原文` tertiary；「不感兴趣」仍是低调一行。
+/// 共用：`RfBackdrop` 琉璃底 + 滚动页头/迷你玻璃条（L1）+ 玻璃分段 Tab +
+/// 子分类胶囊（`material_channel_chrome.dart`）+「我的」Tab（`MaterialChannelMineCard`）。
 ///
 /// 依赖边界（契约由 Lead 固定，本页只调用）：
 /// - `MaterialChannel` / `ChannelRunSnapshot` / `MaterialChannelStore` /
@@ -66,7 +72,7 @@ class MaterialChannelScreen extends StatefulWidget {
   /// 从材料中心点进来时预选的子分类 id（为空 = 整个方向）
   final String? initialSubtopic;
 
-  /// **仅渲染 / 质检测试用**：注入"实跑一轮后"的发现结果（快照 9 字段 map）。
+  /// **仅渲染 / 质检测试用**：注入"实跑一轮后"的发现结果（快照 map）。
   ///
   /// 生产永不传。用于让质量过滤汇总（`_notes`）等"只有真实运行才有"的状态
   /// 在渲染图里可见，不靠联网碰运气。
@@ -75,15 +81,27 @@ class MaterialChannelScreen extends StatefulWidget {
   /// **仅渲染 / 质检测试用**：配合 [debugItems] 显示的说明行（同上，生产不传）。
   final List<String> debugNotes;
 
-  /// **仅测试用**：所有"替换一批"的检索实现（换一批 / 下拉刷新 / 顶部刷新 /
-  /// 自动更新）都走它；入参是本次要排除的 URL 集合（含隐藏账本的归一键），
-  /// 返回这一批候选。生产不传 → 走真实 [MaterialDiscovery.discover]。
+  /// **仅测试用**：按需求方向的"替换一批"检索实现 + 真题搜索的替身：
+  /// 入参是本次要排除的 URL 集合（含隐藏账本的归一键），返回这一批候选。
+  /// 生产不传 → 走真实 [MaterialDiscovery.discover]。
   ///
-  /// 为什么要这个口子：TTL 自动更新 / 下拉真刷新 / 换一批都必须在**不联网**
-  /// 的条件下可复现；真实检索依赖公开源/官方搜索，测试里只能碰运气。
-  /// 「继续找更多」仍是真实追加路径（不在本参数覆盖范围）。
+  /// 为什么要这个口子：TTL 自动更新 / 下拉真刷新 / 换一批 / 真题搜索都必须
+  /// 在**不联网**的条件下可复现；真实检索依赖公开源/官方搜索，测试只能碰运气。
   final Future<List<DiscoveredCandidate>> Function(Set<String> excludeUrls)?
       debugSwapDiscover;
+
+  /// **仅测试用**：按方向找的公开源聚合池（注入假 feed / 假真题搜索，不联网）。
+  final MaterialDirectionPool? debugDirectionPool;
+
+  /// **仅测试用**：标题译名服务（注入假 translator，不调模型）。
+  final MaterialTitleTranslation? debugTitleTranslation;
+
+  /// **仅测试用**：打开「开始读/保存到我的」时的正文抓取（不联网）；
+  /// 生产不传 → `fetchAnyUrl` / 官方 Fetch / Gutenberg/arXiv 抓取 + 正文清理。
+  final Future<String?> Function(String url, String title)? debugFetchContent;
+
+  /// **仅测试用**：打开阅读器时的页面替身（避免测试里起真实阅读器重异步页）。
+  final Widget Function(int materialId)? debugReaderBuilder;
 
   const MaterialChannelScreen({
     super.key,
@@ -92,6 +110,10 @@ class MaterialChannelScreen extends StatefulWidget {
     this.debugItems = const <Map<String, Object?>>[],
     this.debugNotes = const <String>[],
     this.debugSwapDiscover,
+    this.debugDirectionPool,
+    this.debugTitleTranslation,
+    this.debugFetchContent,
+    this.debugReaderBuilder,
   });
 
   @override
@@ -165,6 +187,11 @@ enum _AutoPhase { none, updating, updated, failed }
 
 class _ChannelItem {
   final String title;
+
+  /// 中文译名（v2.40「按方向找」：异步补，卡片 = 中文主标题 + 英文副题；
+  /// 按需求/搜索链路保持 ''）。快照会带上，重进频道不丢主标题。
+  String titleCn;
+
   final String url;
   final String sourceLabel;
   final String kind;
@@ -172,6 +199,10 @@ class _ChannelItem {
 
   /// 真实封面图（发现流水线给的 og:image / markdown 首图）。
   String? imageUrl;
+
+  /// 方向条目按 Gutenberg/arXiv 专属抓取器抓到的 `MaterialDoc`（入库走
+  /// `MaterialLibrary.ingestDoc`，保留分块与官方书封；不持久化）。
+  MaterialDoc? sourceDoc;
 
   final int authority;
   final DateTime? date;
@@ -200,6 +231,7 @@ class _ChannelItem {
 
   _ChannelItem({
     required this.title,
+    this.titleCn = '',
     required this.url,
     required this.sourceLabel,
     required this.kind,
@@ -213,6 +245,25 @@ class _ChannelItem {
     this.analysis,
     this.contentUnavailable = false,
   });
+
+  /// 从「按方向找」的公开源条目转换（v2.40）。
+  factory _ChannelItem.fromDirectionArticle(
+    DirectionArticle a, {
+    required int seq,
+  }) =>
+      _ChannelItem(
+        title: a.title,
+        titleCn: a.titleCn,
+        url: a.url.trim(),
+        sourceLabel: a.sourceLabel,
+        kind: a.kind,
+        snippet: '',
+        imageUrl: a.imageUrl,
+        authority: a.authority,
+        date: a.publishedAt,
+        fromSearchApi: a.fromSearchApi,
+        seq: seq,
+      );
 
   /// 从发现流水线的候选转换（内容/难度只在本次运行里有效）。
   factory _ChannelItem.fromCandidate(
@@ -269,6 +320,7 @@ class _ChannelItem {
               : int.tryParse('${rawAuthority ?? ''}') ?? -1);
     return _ChannelItem(
       title: title.isEmpty ? url : title,
+      titleCn: '${map['titleCn'] ?? ''}'.trim(),
       url: url,
       sourceLabel: _examTaggedSourceLabel(
         '${map['sourceLabel'] ?? ''}'.trim(),
@@ -358,6 +410,26 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
   /// 频道结果）；旧检索回来时 epoch 已变 → 静默作废（不 setState、不落旧事件、
   /// 不写旧快照、不误清新频道的 running 状态）。
   int _searchEpoch = 0;
+
+  // ── v2.40「按方向找」（topic / form / scene）专用状态 ──
+  // `need` 方向（按需求）继续走 v2.39 搜索链路，不看这些。
+
+  /// 当前是否「按方向找」模式（按题材/按形式/按场景）；按需求 = false。
+  bool get _isDirection => widget.direction != MaterialDirection.need;
+
+  MaterialDirectionPool get _directionPool =>
+      widget.debugDirectionPool ?? MaterialDirectionPool();
+
+  MaterialTitleTranslation get _titleTranslation =>
+      widget.debugTitleTranslation ?? MaterialTitleTranslation.shared;
+
+  /// 方向池全量（**含**当前被「不感兴趣」隐藏的条目；快照存它，恢复已隐藏才能
+  /// 找回；`_items` 是过滤隐藏后的可见列表，二者共享同一批 _ChannelItem 对象）。
+  List<_ChannelItem> _directionPoolItems = <_ChannelItem>[];
+  int _sourcesFailedCount = 0;
+
+  /// 未连上的来源名（去重；状态行 `1 个源未连上（NPR）· 重试` 用）。
+  List<String> _sourcesFailedLabels = const <String>[];
 
   /// 正在补抓/入库的条目 url（单条互斥,避免连点重复入库）
   String? _busyUrl;
@@ -602,15 +674,20 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
 
   /// 换频道（改子分类）或首次进入：读快照 + 保存关系 + 材料库，重置分页。
   ///
-  /// v2.39：快照过期（[channelSnapshotIsStale]）时，**先显示旧结果**，同一帧
-  /// 置 `_autoPhase=updating`，首帧后后台自动真重找一批（替换）；每个频道
-  /// 本页生命周期内最多自动尝试 1 次（[_autoRefreshTried]），绝不无限重跑。
+  /// - **按方向找**（v2.40）：读快照 → 先显示上次结果；快照过期（> 12h）→
+  ///   首帧置 `updating`，后台重新拉公开源 feed（替换池）；**没有快照 → 首帧
+  ///   直接去拉 feed**（免费，不需要用户点"开始找"）；快照新鲜 → 不联网，
+  ///   只把缺中文译名的条目补译（走缓存/批量翻译，不阻塞渲染）。
+  /// - **按需求**（v2.39 保留）：同上但走官方搜索替换（`_runReplace`）。
+  ///
+  /// 每个频道本页生命周期内最多自动尝试 1 次（[_autoRefreshTried]），绝不循环重跑。
   Future<void> _reloadAll({bool showPageLoading = true}) async {
     _refreshPrefsAndNeed();
     final channel = _channel;
     // 重载/换频道 = 开启新世代：进行中的检索（只可能是后台自动更新，或被
     // 「恢复已隐藏」打断的检索）回来后一律静默作废，不污染新频道。
     _searchEpoch++;
+    final int epoch = _searchEpoch;
     setState(() {
       _loading = showPageLoading;
       _running = false;
@@ -621,6 +698,8 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
       _showProcess = false;
       _ranThisSession = false;
       _autoPhase = _AutoPhase.none;
+      _sourcesFailedCount = 0;
+      _sourcesFailedLabels = const <String>[];
     });
     ChannelRunSnapshot? snapshot;
     Set<String> savedIds = <String>{};
@@ -639,24 +718,24 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
       });
       return;
     }
-    if (!mounted || channel.id != _channel.id) return;
+    if (!mounted || channel.id != _channel.id || epoch != _searchEpoch) return;
 
-    final items = <_ChannelItem>[];
+    final poolItems = <_ChannelItem>[];
     if (snapshot != null) {
       for (final map in snapshot.items) {
-        final item = _ChannelItem.fromSnapshot(map, seq: items.length);
-        if (item != null) items.add(item);
+        final item = _ChannelItem.fromSnapshot(map, seq: poolItems.length);
+        if (item != null) poolItems.add(item);
       }
     }
     // 快照里可能还留着用户已经点过「不感兴趣」的条目（账本比快照晚写）：
     // 进页面时统一剔掉，用户才能"重进也不再出现"。
     final hiddenKeys = MaterialHideLedger.hiddenKeys();
     final visibleItems = filterHiddenMaterialItems<_ChannelItem>(
-      items,
+      poolItems,
       hiddenKeys,
       _itemHideKey,
     );
-    _markSavedFromShelf(visibleItems, shelf, savedIds);
+    _markSavedFromShelf(poolItems, shelf, savedIds);
     _sessionSeen
       ..clear()
       ..addAll(<String>[
@@ -671,9 +750,14 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         widget.debugItems.isEmpty &&
         !_autoRefreshTried.contains(channel.id);
     if (auto) _autoRefreshTried.add(channel.id);
+    // 方向页没有快照（首次进 / 换了新子分类）：直接拉公开源（免费）
+    final bool firstDirectionLoad = _isDirection &&
+        snapshot == null &&
+        widget.debugItems.isEmpty;
 
     setState(() {
       _loading = false;
+      _directionPoolItems = poolItems;
       _items = visibleItems;
       _hiddenKeys = hiddenKeys;
       _updatedAt = snapshot?.updatedAt;
@@ -695,8 +779,25 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
       if (!mounted) return;
       if (_discoverScroll.hasClients) _discoverScroll.jumpTo(0);
       if (_mineScroll.hasClients) _mineScroll.jumpTo(0);
+      if (epoch != _searchEpoch || channel.id != _channel.id) return;
+      if (_isDirection) {
+        if (widget.debugItems.isNotEmpty) return;
+        if (auto || firstDirectionLoad) {
+          if (_running) {
+            // 有别的检索在跑：这次让位（不叠加、不重试）
+            setState(() => _autoPhase = _AutoPhase.none);
+            return;
+          }
+          unawaited(_runDirectionRefresh(
+            kind: auto ? _RunKind.auto : _RunKind.refresh,
+          ));
+        } else {
+          // 快照新鲜：只把缺中文译名的补上（命中缓存/冷却；不阻塞首帧）
+          unawaited(_ensureDirectionTranslations(epoch: epoch));
+        }
+        return;
+      }
       if (!auto) return;
-      if (channel.id != _channel.id) return;
       if (_running) {
         // 用户已经手动触发了别的检索：这次自动更新让位，不叠加、不重试
         setState(() => _autoPhase = _AutoPhase.none);
@@ -717,9 +818,10 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         hiddenKeys,
         _itemHideKey,
       );
-      _markSavedFromShelf(visibleInjected, shelf, savedIds);
+      _markSavedFromShelf(injected, shelf, savedIds);
       if (!mounted) return;
       setState(() {
+        _directionPoolItems = injected;
         _items = visibleInjected;
         _notes = widget.debugNotes;
         _updatedAt = DateTime.now();
@@ -732,6 +834,539 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
 
   /// 推荐条目的账本键（URL 归一;没有 URL 的条目返回空串 = 不参与隐藏）。
   String _itemHideKey(_ChannelItem item) => materialHideKey(url: item.url);
+
+  // ═══════════════════════════════════════════════════════════════════
+  // v2.40「按方向找」：公开源聚合刷新 + 中文译名 + 打开正文
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// 当前子分类的展示名（按 `_selected` 排序）。
+  List<String> get _selectedLabels {
+    final ids = _selected.toList()..sort();
+    final labels = <String>[];
+    for (final id in ids) {
+      final sub = MaterialTaxonomy.subtopicOf(widget.direction, id);
+      if (sub != null) labels.add(sub.label);
+    }
+    return labels;
+  }
+
+  /// 方向页页头/迷你条标题：`按题材 · 整个方向` / `按题材 · 科学与技术`；
+  /// 多选超过 2 个时收成「科学与技术 等 3 类」（28 号标题不截断）。
+  String get _directionScopeTitle {
+    if (!_isDirection) return _scopeSummary();
+    if (_selected.isEmpty) return '$_shortTitle · 整个方向';
+    final labels = _selectedLabels;
+    if (labels.isEmpty) return '$_shortTitle · 整个方向';
+    if (labels.length <= 2) return '$_shortTitle · ${labels.join('、')}';
+    return '$_shortTitle · ${labels.first} 等 ${labels.length} 类';
+  }
+
+  /// 方向页"更新于"时刻：今天 `HH:mm`；跨天 `MM-DD HH:mm`（不显示"今天"等词，
+  /// 因为「今天」用在卡片发布时间上，这里要精确到分钟）。
+  String _fmtUpdatedAt(DateTime time) {
+    final now = DateTime.now();
+    final sameDay =
+        time.year == now.year && time.month == now.month && time.day == now.day;
+    if (sameDay) return '${_two(time.hour)}:${_two(time.minute)}';
+    return '${_two(time.month)}-${_two(time.day)} ${_two(time.hour)}:${_two(time.minute)}';
+  }
+
+  /// 真题搜索执行器：测试注入 `debugSwapDiscover`；生产走 `MaterialDiscovery`。
+  DirectionExamSearcher get _directionExamSearcher {
+    final debug = widget.debugSwapDiscover;
+    if (debug != null) {
+      return (List<String> queries) => debug(const <String>{});
+    }
+    return (List<String> queries) async {
+      final vocab = context.read<VocabProvider>().vocabularies;
+      final run = await MaterialDiscovery().discover(
+        queries: queries,
+        excludeUrls: const <String>{},
+        prefs: _prefs,
+        model: LearnerModelStore.load(),
+        vocab: vocab,
+        maxFetch: 8,
+        userQuery: _channel.needText,
+        promptHintOverride: _channelPromptHint,
+        categoryHint: _channel.title,
+      );
+      return run.items;
+    };
+  }
+
+  /// 方向页刷新（拉公开源 feed；免费、无付费确认；测试注入假 pool）。
+  ///
+  /// - `auto`：快照过期后台更新（保留旧结果直到新结果到、失败保留旧 + 状态行）；
+  /// - `refresh`：下拉/顶部刷新/重试（已有结果时失败也保留旧 + 如实提示）。
+  Future<void> _runDirectionRefresh({required _RunKind kind}) async {
+    if (_running) return;
+    final int epoch = ++_searchEpoch;
+    final channel = _channel;
+    final selectedIds = _selected.toList();
+    setState(() {
+      _running = true;
+      _runKind = kind;
+      _error = null;
+      _errorFromMore = false;
+      _showProcess = false;
+      _events.clear();
+      _autoPhase = _AutoPhase.updating;
+    });
+    try {
+      final DirectionFeedResult result = await _directionPool.load(
+        direction: widget.direction,
+        selectedIds: selectedIds,
+        examSearcher: _directionExamSearcher,
+      );
+      if (!mounted || epoch != _searchEpoch || channel.id != _channel.id) {
+        return;
+      }
+      final hiddenNow = MaterialHideLedger.hiddenKeys();
+      final pool = <_ChannelItem>[
+        for (var i = 0; i < result.items.length; i++)
+          _ChannelItem.fromDirectionArticle(result.items[i], seq: i),
+      ];
+      final visible = filterHiddenMaterialItems<_ChannelItem>(
+        pool,
+        hiddenNow,
+        _itemHideKey,
+      );
+      _markSavedFromShelf(pool, _mine, _savedIds);
+      final bool hadItems = _items.isNotEmpty;
+
+      if (visible.isEmpty) {
+        if (hadItems) {
+          // 没拿到新文章/源全失败：保留旧结果，如实说
+          setState(() {
+            _running = false;
+            _runKind = null;
+            _hiddenKeys = hiddenNow;
+            _sourcesFailedCount = result.sourcesFailedCount;
+            _sourcesFailedLabels = result.sourcesFailed;
+            _notes = result.notes;
+            _autoPhase = _AutoPhase.failed;
+          });
+          _snack(
+            result.notes.isNotEmpty
+                ? result.notes.first
+                : '这次没有找到新文章，先看上次结果',
+          );
+          return;
+        }
+        final bool allFailed = result.sourcesTotal > 0 &&
+            result.sourcesFailedCount >= result.sourcesTotal;
+        setState(() {
+          _running = false;
+          _runKind = null;
+          _directionPoolItems = pool;
+          _items = visible;
+          _hiddenKeys = hiddenNow;
+          _sourcesFailedCount = result.sourcesFailedCount;
+            _sourcesFailedLabels = result.sourcesFailed;
+          _notes = result.notes;
+          _page = 0;
+          if (allFailed) {
+            // 源全挂：错误态（不写空快照，下次/重试再拉）
+            _updatedAt = null;
+            _error = result.notes.isNotEmpty ? result.notes.first : '公开源这次都没连上';
+            _autoPhase = _AutoPhase.none;
+          } else {
+            // 源通了但没文章：如实空态（写空快照，12h 内不重复拉）
+            _updatedAt = DateTime.now();
+            _error = null;
+            _autoPhase = _AutoPhase.none;
+          }
+        });
+        if (!allFailed) {
+          await _saveDirectionSnapshot(channel.id, quiet: true);
+        }
+        return;
+      }
+
+      setState(() {
+        _running = false;
+        _runKind = null;
+        _directionPoolItems = pool;
+        _items = visible;
+        _hiddenKeys = hiddenNow;
+        _updatedAt = DateTime.now();
+        _sourcesFailedCount = result.sourcesFailedCount;
+            _sourcesFailedLabels = result.sourcesFailed;
+        _notes = result.notes;
+        _page = 0;
+        _autoPhase = _AutoPhase.updated;
+        _error = null;
+        _ranThisSession = true;
+      });
+      // 自动更新不把正在看的位置拽回顶部；手动刷新回顶
+      if (kind != _RunKind.auto) _scrollToTop();
+      await _saveDirectionSnapshot(channel.id, quiet: true);
+      if (!mounted || epoch != _searchEpoch) return;
+      await _ensureDirectionTranslations(epoch: epoch);
+    } catch (e) {
+      if (!mounted || epoch != _searchEpoch) return;
+      final bool hadItems = _items.isNotEmpty;
+      setState(() {
+        _running = false;
+        _runKind = null;
+        if (hadItems) {
+          _autoPhase = _AutoPhase.failed;
+        } else {
+          _error = '公开源更新失败:$e';
+          _autoPhase = _AutoPhase.none;
+        }
+      });
+      if (hadItems) _snack('更新失败，已保留上次结果');
+    }
+  }
+
+  /// 写方向快照（池全量，含被隐藏条目 + 中文译名；TTL 12h）。
+  Future<void> _saveDirectionSnapshot(
+    String channelId, {
+    bool quiet = false,
+  }) async {
+    final saved = await MaterialChannelStore.saveRun(
+      channelId,
+      items: <Map<String, Object?>>[
+        for (final item in _directionPoolItems) _snapshotMapOf(item),
+      ],
+      apiRequests: 0,
+      costCny: 0,
+      queriesUsed: const <String>[],
+    );
+    if (!saved && !quiet && mounted) {
+      _snack('结果已显示,但保存频道快照失败(下次进入可能看不到这批)。');
+    }
+  }
+
+  /// 异步补中文译名（不阻塞首帧；拿到就 setState 更新主标题并写回快照）。
+  ///
+  /// 只翻：尚无 `titleCn` 且原题不是中文的条目；`MaterialTitleTranslation`
+  /// 自带 30 天成功缓存 / 6h 失败冷却 / 20 条批 / Hive 持久化。
+  Future<void> _ensureDirectionTranslations({required int epoch}) async {
+    if (!_isDirection || _directionPoolItems.isEmpty) return;
+    final need = <String>[];
+    for (final item in _directionPoolItems) {
+      if (item.titleCn.isNotEmpty) continue;
+      if (hasCjk(item.title)) continue;
+      if (!need.contains(item.title)) need.add(item.title);
+    }
+    if (need.isEmpty) return;
+    Map<String, String> translated;
+    try {
+      translated = await _titleTranslation.translateAll(need);
+    } catch (e) {
+      debugPrint('ReadFlow 频道标题翻译失败(保持英文): $e');
+      return;
+    }
+    if (!mounted || epoch != _searchEpoch) return;
+    if (translated.isEmpty) return;
+    var changed = false;
+    for (final item in _directionPoolItems) {
+      if (item.titleCn.isNotEmpty || hasCjk(item.title)) continue;
+      final cn = translated[item.title]?.trim() ?? '';
+      if (cn.isEmpty) continue;
+      item.titleCn = cn;
+      changed = true;
+    }
+    if (!changed) return;
+    setState(() {});
+    await _saveDirectionSnapshot(_channel.id, quiet: true);
+  }
+
+  /// 「换一批」= 池内下一批（下一页；不联网、不花钱）；池用完如实提示。
+  void _directionAdvanceBatch() {
+    if (!_isDirection || _items.isEmpty) return;
+    final pageCount = materialChannelPageCount(_items.length);
+    final page = materialChannelPageClamp(_page, _items.length);
+    if (page < pageCount - 1) {
+      _goPage(page + 1);
+      return;
+    }
+    _snack('已看完 ${_items.length} 篇，点刷新看新文章');
+  }
+
+  /// 当前选择对应的来源与标准行（范围胶囊下方）。
+  String _directionSourceLine() => directionSourceLine(resolveDirectionSelection(
+        direction: widget.direction,
+        selectedIds: _selected.toList(),
+      ));
+
+  /// 方向页状态行文案（**最多两行里的第二行**，不再重复篇数）：
+  /// - 更新中：`已过期（3 小时前）· 正在更新公开源…` / `正在更新公开源…`；
+  /// - 更新成功：`已更新 · 刚刚`；有源未连上：`1 个源未连上（NPR）` + 可点重试；
+  /// - 失败：`更新失败，先看上次结果（3 小时前）` + 可点重试；
+  /// - null = 不显示（新鲜快照进页）。
+  String? _directionStatusText() {
+    final at = _updatedAt;
+    final age = at == null ? '' : channelSnapshotAgeLabel(at);
+    switch (_autoPhase) {
+      case _AutoPhase.none:
+        return null;
+      case _AutoPhase.updating:
+        if (_runKind == _RunKind.auto && age.isNotEmpty) {
+          return '已过期（$age）· 正在更新公开源…';
+        }
+        return '正在更新公开源…';
+      case _AutoPhase.updated:
+        if (_items.isEmpty) return null;
+        if (_sourcesFailedCount > 0) {
+          final shown = _sourcesFailedLabels.take(3).join('、');
+          final more = _sourcesFailedLabels.length > 3 ? ' 等' : '';
+          return shown.isEmpty
+              ? '${_sourcesFailedCount} 个源未连上'
+              : '${_sourcesFailedCount} 个源未连上（$shown$more）';
+        }
+        return '已更新 · 刚刚';
+      case _AutoPhase.failed:
+        return age.isEmpty
+            ? '更新失败，先看上次结果'
+            : '更新失败，先看上次结果（$age）';
+    }
+  }
+
+  /// 方向页结果元信息卡（**最多两行**）：
+  /// 行 1 `共 N 篇 · 第 1/2 批 · 更新于 14:30`；行 2 状态（更新中/已更新/源未连上·重试/
+  /// 更新失败·重试）；「换一批」（池内下一批）+ 有隐藏时的「恢复已隐藏」。
+  /// 不再显示「已更新：N 篇」重复计数、也不另起一行灰字源名（来源与标准在
+  /// 范围胶囊下方一行 `_directionSourceLine()`，失败源名只放在状态行里）。
+  Widget _directionMetaCard(V4Skin s) {
+    final at = _updatedAt;
+    final pageCount = materialChannelPageCount(_items.length);
+    final page = materialChannelPageClamp(_page, _items.length);
+    final batch = pageCount > 1 ? ' · 第 ${page + 1}/$pageCount 批' : '';
+    final summary = at == null
+        ? '共 ${_items.length} 篇$batch'
+        : '共 ${_items.length} 篇$batch · 更新于 ${_fmtUpdatedAt(at)}';
+    final status = _directionStatusText();
+    final bool showRetry = _autoPhase == _AutoPhase.failed ||
+        (_autoPhase == _AutoPhase.updated && _sourcesFailedCount > 0);
+    return MaterialDirectionMetaCard(
+      summary: summary,
+      status: status,
+      updated: _autoPhase == _AutoPhase.updated,
+      statusFailed: _autoPhase == _AutoPhase.failed,
+      updating: _autoPhase == _AutoPhase.updating,
+      onStatusAction: showRetry
+          ? () => _runDirectionRefresh(kind: _RunKind.refresh)
+          : null,
+      onSwap: _items.isEmpty ? null : _directionAdvanceBatch,
+      hiddenCount: _hiddenKeys.length,
+      onRestoreHidden: _restoreHidden,
+    );
+  }
+
+  /// 方向页结果卡（中文主标题 + 英文副题 + 来源/日期 + 开始读/收藏/更多）。
+  Widget _directionCard(_ChannelItem item) {
+    final busy = _busyUrl == item.url;
+    final canRead = !item.contentUnavailable && !busy;
+    return MaterialDirectionArticleCard(
+      title: item.title,
+      titleCn: item.titleCn,
+      sourceLabel: item.sourceLabel,
+      kind: item.kind,
+      publishedAt: item.date,
+      imageUrl: item.imageUrl,
+      saved: item.saved,
+      busy: busy,
+      unavailableHint: item.contentUnavailable ? _unavailableHint(item) : null,
+      onRead: canRead ? () => _startRead(item) : null,
+      onSave: canRead && !item.saved ? () => _saveToMine(item) : null,
+      onMore: busy ? null : () => _showDirectionItemActions(item),
+    );
+  }
+
+  /// 溢出菜单：打开原文 / 不感兴趣（Rf 底部 sheet，与全 App 交互一致）。
+  Future<void> _showDirectionItemActions(_ChannelItem item) async {
+    final title = item.titleCn.trim().isNotEmpty ? item.titleCn : item.title;
+    final action = await showRfSheet<String>(
+      context: context,
+      title: title,
+      subtitle: '这篇文章',
+      body: (ctx) => Column(
+        children: <Widget>[
+          RfListRow(
+            title: '打开原文',
+            subtitle: '在浏览器里看原文',
+            icon: Icons.open_in_new_rounded,
+            tintIndex: 1,
+            onTap: () => Navigator.pop(ctx, 'open'),
+          ),
+          RfListRow(
+            title: '不感兴趣',
+            subtitle: '之后不再推这篇（可在顶部「恢复已隐藏」找回）',
+            icon: Icons.thumb_down_alt_outlined,
+            tintIndex: 2,
+            last: true,
+            onTap: () => Navigator.pop(ctx, 'hide'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'open') {
+      await _openOriginal(item);
+    } else if (action == 'hide') {
+      await _hideItem(item);
+    }
+  }
+
+  /// 方向页空态（公开源通了但没有可读新文章）；如实说，给刷新。
+  Widget _directionEmptyState(V4Skin s) {
+    final hint = _notes.isNotEmpty
+        ? _notes.take(2).join('\n')
+        : '公开源暂时没有可读的新文章，点刷新再试。';
+    return RfEmptyState(
+      icon: Icons.article_outlined,
+      title: '这次没有找到新文章',
+      hint: hint,
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          RfSecondaryButton(
+            label: '刷新',
+            icon: Icons.refresh_rounded,
+            onPressed: () => _runDirectionRefresh(kind: _RunKind.refresh),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 方向页错误态（公开源都没连上）：标题一句 + 正文一句（不把同一句说三遍）+ 重试。
+  /// 具体哪几个源失败已在状态/日志里；错误页不再复述长 note。
+  Widget _directionErrorState(V4Skin s) {
+    return RfEmptyState(
+      icon: Icons.cloud_off_rounded,
+      title: '公开源这次都没连上',
+      hint: '可能网络不通；稍后重试或下拉刷新。文章都还在源站，没有丢。',
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          RfSecondaryButton(
+            label: '重试',
+            icon: Icons.refresh_rounded,
+            onPressed: _running
+                ? null
+                : () => _runDirectionRefresh(kind: _RunKind.refresh),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 方向条目打开正文（v2.40）：Gutenberg/arXiv 走专属抓取器；其它 `fetchAnyUrl`
+  /// → `stripLeadingBoilerplate` 清开头导航/元信息/重复标题 → 质量闸门；
+  /// 失败再退官方 Fetch（同样清理）；都不行给可读原因，不把导航页当正文。
+  Future<String?> _fetchDirectionContentFor(_ChannelItem item) async {
+    final debug = widget.debugFetchContent;
+    if (debug != null) {
+      try {
+        final raw = ((await debug(item.url, item.title)) ?? '').trim();
+        if (raw.isEmpty) {
+          item.contentUnavailableReason = '抓到的正文太短';
+          return null;
+        }
+        final cleaned = stripLeadingBoilerplate(raw, title: item.title);
+        final reason = ContentQuality.rejectReason(cleaned);
+        if (reason == null) return cleaned;
+        item.contentUnavailableReason = reason;
+        return null;
+      } catch (e) {
+        debugPrint('ReadFlow 方向正文抓取(测试替身)失败: $e');
+        item.contentUnavailableReason = '抓取失败';
+        return null;
+      }
+    }
+    final int? bookId = MaterialSourceService.gutenbergIdOf(item.url);
+    if (bookId != null) {
+      try {
+        final doc = await MaterialSourceService.instance.fetchDocument(
+          'gutenberg',
+          url: item.url,
+          id: '$bookId',
+        );
+        item.sourceDoc = doc;
+        final text =
+            doc.chunks.map((c) => c.text).join('\n\n').trim();
+        // 公版书全文已由 gutenbergBody 切好（含章节标题）→ 不再剥开头
+        final reason = ContentQuality.rejectReason(text);
+        if (reason == null) return text;
+        item.contentUnavailableReason = reason;
+        return null;
+      } catch (e) {
+        debugPrint('ReadFlow 方向公版书抓取失败(${item.url}): $e');
+        item.contentUnavailableReason = '公版书全文抓取失败';
+        return null;
+      }
+    }
+    final String? arxivId = MaterialSourceService.arxivIdOf(item.url);
+    if (arxivId != null) {
+      try {
+        final doc = await MaterialSourceService.instance.fetchDocument(
+          'arxiv',
+          url: item.url,
+          id: arxivId,
+        );
+        item.sourceDoc = doc;
+        final text =
+            doc.chunks.map((c) => c.text).join('\n\n').trim();
+        final reason = ContentQuality.rejectReason(text);
+        if (reason == null) return text;
+        item.contentUnavailableReason = reason;
+        return null;
+      } catch (e) {
+        debugPrint('ReadFlow 方向论文抓取失败(${item.url}): $e');
+        item.contentUnavailableReason = '论文摘要页抓取失败';
+        return null;
+      }
+    }
+    String? lastReason;
+    try {
+      final doc = await MaterialSourceService.instance.fetchAnyUrl(
+        item.url,
+        titleHint: item.title,
+      );
+      _rememberCover(item, doc.coverUrl, baseUrl: item.url);
+      final raw = doc.chunks.map((chunk) => chunk.text).join('\n\n').trim();
+      final cleaned = stripLeadingBoilerplate(raw, title: item.title);
+      final reason = ContentQuality.rejectReason(cleaned);
+      if (reason == null) return cleaned;
+      lastReason = reason;
+      debugPrint('ReadFlow 方向普通抓取不合格(${item.url}): $reason');
+    } catch (e) {
+      debugPrint('ReadFlow 方向普通抓取失败(${item.url}): $e');
+    }
+    try {
+      final client = DeepSeekSearchClient();
+      if (!client.available) {
+        item.contentUnavailableReason = lastReason;
+        return null;
+      }
+      final page = await client.fetch(item.url);
+      if (page == null) {
+        item.contentUnavailableReason = lastReason;
+        return null;
+      }
+      final markdown = page.content;
+      _rememberCover(
+        item,
+        ContentQuality.firstImageFromMarkdown(markdown, baseUrl: item.url),
+      );
+      final cleaned = stripLeadingBoilerplate(
+        plainTextFromMarkdown(markdown).trim(),
+        title: item.title,
+      );
+      final reason = ContentQuality.rejectReason(cleaned);
+      if (reason == null) return cleaned;
+      item.contentUnavailableReason = reason;
+      return null;
+    } catch (e) {
+      debugPrint('ReadFlow 方向官方抓取失败(${item.url}): $e');
+      item.contentUnavailableReason = lastReason;
+      return null;
+    }
+  }
 
   /// 重读「我的」:保存关系 + 材料库(阅读进度会变,读完回来要刷)。
   Future<void> _loadMine({bool showLoading = true}) async {
@@ -1221,6 +1856,11 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
   }
 
   void _onSwapTap() {
+    if (_isDirection) {
+      // 「按方向找」：换一批 = 池内下一批（下一页，不联网、不花钱）
+      _directionAdvanceBatch();
+      return;
+    }
     if (_running) return;
     unawaited(_runReplace(kind: _RunKind.swap));
   }
@@ -1242,9 +1882,11 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     return out;
   }
 
-  /// 快照 map（契约 9 键;正文/难度/相关性一律不存）。
+  /// 快照 map（v2.40 契约 10 键：v2.39 的 9 个 + `titleCn`；正文/难度/相关性/
+  /// 搜索来源一律不存。`titleCn` 让方向页重进频道不用重译即可显示中文主标题）。
   Map<String, Object?> _snapshotMapOf(_ChannelItem item) => <String, Object?>{
         'title': item.title,
+        'titleCn': item.titleCn,
         'url': item.url,
         'sourceLabel': item.sourceLabel,
         'kind': item.kind,
@@ -1355,7 +1997,9 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     final cached = item.content;
     if (cached != null && cached.trim().isNotEmpty) return true;
     if (item.contentUnavailable) return false;
-    final fetched = await _fetchContentFor(item);
+    final fetched = _isDirection
+        ? await _fetchDirectionContentFor(item)
+        : await _fetchContentFor(item);
     if (fetched == null || fetched.trim().isEmpty) {
       item.contentUnavailable = true;
       return false;
@@ -1370,16 +2014,44 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     if (content == null || content.trim().isEmpty) {
       throw StateError('这篇还没抓到正文,不能入库');
     }
-    final ingested = await MaterialLibrary.ingestText(
-      title: item.title.trim().isEmpty ? item.url : item.title.trim(),
-      text: content,
-      model: LearnerModelStore.load(),
-      vocab: vocab,
-      kind: item.kind,
-      url: item.url,
-      coverUrl: item.imageUrl,
-    );
-    return ingested.materialId;
+    final String titleEn =
+        item.title.trim().isEmpty ? item.url : item.title.trim();
+    final int materialId;
+    final MaterialDoc? doc = item.sourceDoc;
+    if (doc != null) {
+      // Gutenberg 全文 / arXiv 摘要页：走 ingestDoc（保留分块与真实封面）
+      final ingested = await MaterialLibrary.ingestDoc(
+        doc,
+        model: LearnerModelStore.load(),
+        vocab: vocab,
+      );
+      materialId = ingested.materialId;
+    } else {
+      final ingested = await MaterialLibrary.ingestText(
+        title: titleEn,
+        text: content,
+        model: LearnerModelStore.load(),
+        vocab: vocab,
+        kind: item.kind,
+        url: item.url,
+        coverUrl: item.imageUrl,
+      );
+      materialId = ingested.materialId;
+    }
+    // v2.40：方向页条目的中文主标题落库为 title_cn（title 仍是英文原题）→
+    // 「我的」/书架/阅读器都能「中文主标题 + 英文副题」，不重复翻译。
+    final String cn = item.titleCn.trim();
+    if (cn.isNotEmpty) {
+      try {
+        final ok = await DatabaseService.setMaterialTitleCn(materialId, cn);
+        if (!ok) {
+          debugPrint('ReadFlow 保存中文标题失败(materialId=$materialId, 标题仍旧英文)');
+        }
+      } catch (e) {
+        debugPrint('ReadFlow 保存中文标题异常(materialId=$materialId): $e');
+      }
+    }
+    return materialId;
   }
 
   /// 「开始读」：若本地已有这篇（读过/保存过）→ 直接打开；否则补抓正文 → 入库 → 阅读器。
@@ -1402,11 +2074,12 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
         item.materialId = materialId;
       }
       if (!mounted) return;
+      final Widget reader = widget.debugReaderBuilder != null
+          ? widget.debugReaderBuilder!(materialId)
+          : MaterialReaderScreen(materialId: materialId);
       await Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => MaterialReaderScreen(materialId: materialId!),
-        ),
+        MaterialPageRoute(builder: (_) => reader),
       );
       if (!mounted) return;
       await _loadMine(showLoading: false);
@@ -1646,9 +2319,12 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
   // 子分类 / 需求设置
   // ═══════════════════════════════════════════════════════════════════
 
-  /// 手动检索中不允许改子分类（防止花钱搜旧频道）；后台自动更新时**允许**
-  /// 改（brief：自动更新中切频道 → 旧结果作废，由 `_searchEpoch` 丢弃）。
-  bool get _subtopeLocked => _running && _runKind != _RunKind.auto;
+  /// 子分类胶囊是否锁住：
+  /// - 按方向找（v2.40）：**永不锁**（刷新中也能改范围；旧请求回来由
+  ///   `_searchEpoch` 丢弃 —— brief：自动更新中改子分类 → 丢弃旧频道结果）；
+  /// - 按需求（v2.39）：手动检索中锁（防花钱搜旧频道），后台自动更新时允许改。
+  bool get _subtopeLocked =>
+      _isDirection ? false : (_running && _runKind != _RunKind.auto);
 
   void _toggleSubtopic(String id) {
     if (_subtopeLocked) return;
@@ -1688,14 +2364,21 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
 
   Future<void> _onHeaderRefresh() async {
     if (_running) {
-      // 后台自动更新进行中：不做第二次付费检索，但给一句可见反馈（L5）
-      if (_runKind == _RunKind.auto) {
+      // 进行中：不做第二次刷新，但给一句可见反馈（L5）
+      if (_isDirection) {
+        _snack('公开源正在更新，稍等片刻…');
+      } else if (_runKind == _RunKind.auto) {
         _snack('上次结果已过期,正在后台更新,稍等片刻…');
       }
       return;
     }
     if (_tab.index == 1) {
       await _loadMine();
+      return;
+    }
+    if (_isDirection) {
+      // 按方向找：刷新 = 重新拉公开源 feed（免费、无付费确认）
+      await _runDirectionRefresh(kind: _RunKind.refresh);
       return;
     }
     // 结果已到快照上限：走"重新找一批（替换）"，避免 append 把新结果丢掉还照付费。
@@ -1711,13 +2394,23 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     await _runReplace(kind: _RunKind.refresh);
   }
 
-  /// 发现 Tab 下拉刷新 = **真的更新**（v2.39）：不再只重读本地快照。
+  /// 发现 Tab 下拉刷新 = **真的更新**（v2.39 按需求；v2.40 按方向找）。
   ///
-  /// 已有结果时先按 `_confirmPaidResearch` 的诚实口径确认；空/首次直接找；
-  /// 进行中不重复触发；失败/空结果保留旧结果。
+  /// - 按方向找：直接重新拉公开源 feed（免费、不弹付费确认）；进行中不重复
+  ///   触发；失败/空结果保留旧结果并如实提示。
+  /// - 按需求：已有结果时先按 `_confirmPaidResearch` 的诚实口径确认；空/首次
+  ///   直接找；进行中不重复触发；失败/空结果保留旧结果。
   Future<void> _onPullRefresh() async {
     if (_running) {
-      if (_runKind == _RunKind.auto) _snack('正在后台更新,稍等片刻…');
+      if (_isDirection) {
+        _snack('公开源正在更新，稍等片刻…');
+      } else if (_runKind == _RunKind.auto) {
+        _snack('正在后台更新,稍等片刻…');
+      }
+      return;
+    }
+    if (_isDirection) {
+      await _runDirectionRefresh(kind: _RunKind.refresh);
       return;
     }
     if (_items.isNotEmpty) {
@@ -1769,6 +2462,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
 
   String _refreshTooltip(int tab) {
     if (tab == 1) return '刷新频道材料';
+    if (_isDirection) return '刷新公开源（重新拉 feed）';
     if (_items.length >= MaterialChannelStore.maxSnapshotItems) {
       return '重新找一批（已到上限，会替换当前结果）';
     }
@@ -1808,10 +2502,18 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
   }
 
   Widget _pageHeader({required int tab}) {
+    final bool direction = _isDirection;
+    final String title = direction ? _directionScopeTitle : _shortTitle;
+    final String subtitle = direction
+        ? directionSourceIntro(resolveDirectionSelection(
+            direction: widget.direction,
+            selectedIds: _selected.toList(),
+          ))
+        : _def.subtitle;
     return RfPageHeader(
-      title: _shortTitle,
-      eyebrow: '材料中心 · 频道',
-      subtitle: _def.subtitle,
+      title: title,
+      eyebrow: direction ? '材料中心 · 按方向找' : '材料中心 · 频道',
+      subtitle: subtitle,
       showBack: Navigator.of(context).canPop(),
       actions: <Widget>[
         RfHeaderAction(
@@ -1853,6 +2555,22 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
                 : '可多选 · 不选 = 整个方向',
             locked: _subtopeLocked,
           ),
+        if (_isDirection) ...<Widget>[
+          const SizedBox(height: RfGap.xs),
+          Text(
+            _directionSourceLine(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: RfType.metaFaint(V4Skin.of(context)).copyWith(height: 1.45),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '按方向找只看方向，不按你的需求；按需找去「找材料」',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: RfType.metaFaint(V4Skin.of(context)).copyWith(height: 1.45),
+          ),
+        ],
       ],
     );
   }
@@ -1890,7 +2608,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
             right: 0,
             child: MaterialChannelCollapsedBar(
               visible: !_loading && _collapseT >= 0.6,
-              title: _scopeSummary(),
+              title: _isDirection ? _directionScopeTitle : _scopeSummary(),
               showBack: canPop,
               onBack: () => Navigator.of(context).maybePop(),
               onExpand: _scrollToTop,
@@ -1948,8 +2666,44 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
     }
   }
 
+  /// 「按方向找」发现列表（v2.40）：元信息卡 → 更新行/错误态 → 当前批 10 张卡 → 空态。
+  ///
+  /// **只留一套翻批控制**：顶部元信息卡里的「换一批」= 池内下一批（替换当前
+  /// 10 条；到最后一页提示可刷新）；删掉底部分页条/「继续找更多」/「还有 N 页」
+  /// （池子有限，新文章靠右上刷新；两套翻页控件曾在预览里重复迷惑）。
+  List<Widget> _directionChildren(V4Skin s) {
+    final children = <Widget>[];
+    if (_updatedAt != null || _items.isNotEmpty) {
+      children.add(_directionMetaCard(s));
+      children.add(const SizedBox(height: RfGap.sm));
+    }
+    if (_running && _items.isEmpty) {
+      children.add(const MaterialDirectionUpdatingCard());
+      children.add(const SizedBox(height: RfGap.sm));
+    }
+    if (_error != null) {
+      children.add(_directionErrorState(s));
+      children.add(const SizedBox(height: RfGap.sm));
+    }
+    if (_items.isNotEmpty) {
+      final page = materialChannelPageClamp(_page, _items.length);
+      final range = materialChannelPageRange(page, _items.length);
+      final visible = _items.sublist(range.start, range.end);
+      for (var i = 0; i < visible.length; i++) {
+        children.add(
+          AppStagger(index: i, child: _directionCard(visible[i])),
+        );
+        children.add(const SizedBox(height: RfGap.sm));
+      }
+    } else if (!_running && _error == null && _updatedAt != null) {
+      children.add(_directionEmptyState(s));
+    }
+    return children;
+  }
+
   List<Widget> _discoverChildren() {
     final V4Skin s = V4Skin.of(context);
+    if (_isDirection) return _directionChildren(s);
     final children = <Widget>[];
     if (_items.isNotEmpty || _updatedAt != null) {
       children.add(_metaCard(s));
@@ -2043,6 +2797,7 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
 
   /// 结果摘要 + 过期/更新状态 + 说明/花费 + 「换一批 / 恢复已隐藏」。
   Widget _metaCard(V4Skin s) {
+    if (_isDirection) return _directionMetaCard(s);
     final buffer = <String>[_ranThisSession ? '本次结果' : '上次结果'];
     if (_updatedAt != null) buffer.add(_fmtDateTime(_updatedAt!));
     buffer.add('${_items.length} 篇');
@@ -2301,12 +3056,17 @@ class _MaterialChannelScreenState extends State<MaterialChannelScreen>
             ),
           ),
         ),
-      MaterialResultPageBar(
-        page: page,
-        pageCount: pageCount,
-        total: _mine.length,
-        onGo: _goMinePage,
-      ),
+      // 只有 1 页时不显示分页条（v2.40：Lead 反馈"只有 1 页还显示第 1/1 页 + 每页 10 条"
+      // 是多余控件；多页时才需要上一页/下一页）。
+      if (pageCount > 1) ...<Widget>[
+        const SizedBox(height: RfGap.xxs),
+        MaterialResultPageBar(
+          page: page,
+          pageCount: pageCount,
+          total: _mine.length,
+          onGo: _goMinePage,
+        ),
+      ],
     ];
   }
 

@@ -39,9 +39,11 @@ void main() {
     int authority = 2,
     String? date,
     bool fromSearchApi = true,
+    String? titleCn,
   }) =>
       <String, Object?>{
         'title': title,
+        'titleCn': titleCn,
         'url': url,
         'sourceLabel': sourceLabel,
         'kind': kind,
@@ -126,11 +128,12 @@ void main() {
   });
 
   group('candidateJsonFromMap(入库前规整)', () {
-    test('只留契约 9 个字段,正文/analysis 不存', () {
+    test('只留契约 10 个字段（9 + titleCn）,正文/analysis 不存', () {
       final map = candidateJsonFromMap(<String, Object?>{
         ...cand(
           'https://example.com/a',
           date: '2026-11-01T08:00:00.000Z',
+          titleCn: '睡眠与记忆的科学',
         ),
         'content': '很长的正文',
         'analysis': <String, Object?>{'cefr': 'B2'},
@@ -149,10 +152,29 @@ void main() {
           'authority',
           'date',
           'fromSearchApi',
+          'titleCn',
         },
       );
       expect(map.containsKey('content'), isFalse);
       expect(map['date'], '2026-11-01T08:00:00.000Z');
+      // v2.40：方向页中文译名随快照走（重进频道不重复翻译）
+      expect(map['titleCn'], '睡眠与记忆的科学');
+    });
+
+    test('titleCn 容错：缺键/snake_case/空白 → 空串;有值原样保留', () {
+      final noCn = candidateJsonFromMap(<String, Object?>{
+        'title': 'T',
+        'title_cn': '中文主标题',
+        'url': 'https://example.com/a',
+      });
+      expect(noCn!['titleCn'], '中文主标题');
+      expect(noCn.keys.toSet(), contains('titleCn'));
+      final blank = candidateJsonFromMap(<String, Object?>{
+        'title': 'T',
+        'titleCn': '  ',
+        'url': 'https://example.com/b',
+      });
+      expect(blank!['titleCn'], '');
     });
 
     test('兼容 DiscoveredCandidate.toMap() 的 snake_case 键', () {

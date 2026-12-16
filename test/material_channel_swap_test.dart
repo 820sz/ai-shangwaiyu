@@ -1,16 +1,18 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:readflow/services/material_discovery.dart';
+import 'package:readflow/services/feed_parser.dart';
+import 'package:readflow/services/material_direction_catalog.dart';
+import 'package:readflow/services/material_taxonomy.dart';
 
 import 'channel_hide_harness.dart';
 
-/// B4-1 · 「换一批」真的换了一批（整体替换），且把本次会话看过的 URL 全部排除。
+/// v2.40「换一批 = 池内下一批（不联网）」与「刷新 = 重新拉公开源（免费）」。
 ///
-/// 检索实现由 `debugSwapDiscover` 注入固定假候选（不联网），但走的是生产
-/// 同一条 `_applySwappedBatch` 路径，所以验收的就是线上逻辑。
+/// 旧 v2.39 的「换一批」会再调官方搜索重新花钱；按方向找改为读公开源后：
+/// - 换一批：池内翻到下一批 10 条（替换当前批，不发任何请求）；池完提示刷新；
+/// - 刷新（右上图标/下拉）：重新拉 feed，替换整个池（新文章进、旧池作废）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
@@ -23,47 +25,78 @@ void main() {
     await tearDownChannelTestEnv(tmp);
   });
 
-  testWidgets('换一批:换成新的一批，上一批不再显示，且看过的 URL 被排除', (tester) async {
-    await seedChannel(tester);
+  testWidgets('换一批=池内下一批不联网；刷新=真拉公开源换一批新文章', (tester) async {
+    // 12 条池（第 1 批 10 + 第 2 批 2）
+    await seedChannel(
+      tester,
+      items: <Map<String, Object?>>[
+        for (var i = 1; i <= 12; i++)
+          channelCard(
+            '测试材料 ${i.toString().padLeft(2, '0')}',
+            'https://example.com/item/$i',
+            sourceLabel: 'NPR',
+            kind: 'news',
+          ),
+      ],
+    );
 
-    Set<String>? seenExclude;
-    // 假检索:只返回一条全新的;同时把"排除集"记下来给断言用
-    Future<List<DiscoveredCandidate>> fakeSwap(Set<String> exclude) async {
-      seenExclude = exclude;
-      return <DiscoveredCandidate>[
-        const DiscoveredCandidate(
-          title: 'Gamma deep sea essay',
-          url: 'https://example.com/gamma',
-          sourceLabel: 'DeepSeek 搜索',
-          kind: 'news',
-          snippet: '新的一批里的一篇',
-          authority: 3,
-        ),
-      ];
-    }
+    final calls = <String>[];
+    final pool = fakeDirectionPool(
+      feeds: <String, List<FeedItem>>{
+        'npr_science': <FeedItem>[
+          FeedItem(
+            title: 'Fresh black hole discovery stuns astronomers',
+            link:
+                'https://www.npr.org/2026/12/16/nx-s1-9999999/fresh-black-hole-discovery-stuns-astronomers',
+            published: DateTime.now()
+                .subtract(const Duration(hours: 2))
+                .toIso8601String(),
+          ),
+        ],
+      },
+      calls: calls,
+    );
+    const freshTitle = 'Fresh black hole discovery stuns astronomers';
+    final translation = fakeTitleTranslation(
+      dict: const <String, String>{freshTitle: '新鲜黑洞发现令天文学家震惊'},
+    );
 
-    await pumpChannel(tester, swap: fakeSwap);
-    expect(find.text('Alpha climate report'), findsOneWidget);
+    await pumpChannel(
+      tester,
+      direction: MaterialDirection.topic,
+      pool: pool,
+      translation: translation,
+    );
+    await settleChannel(tester, rounds: 2, ms: 150);
 
-    final swapButton = find.text('换一批');
-    expect(swapButton, findsOneWidget, reason: '发现页顶部要能一次点到「换一批」');
-    await tester.tap(swapButton);
-    await settleChannel(tester);
+    // 1. 换一批：池内下一批（替换当前批），**不联网**
+    expect(find.text('测试材料 01'), findsOneWidget);
+    expect(find.textContaining('第 1/2 批'), findsOneWidget);
+    await tester.tap(find.text('换一批'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试材料 11'), findsOneWidget);
+    expect(find.text('测试材料 01'), findsNothing);
+    expect(find.textContaining('第 2/2 批'), findsOneWidget);
+    expect(calls, isEmpty, reason: '换一批只翻池内下一页，不发任何请求');
 
-    // 1. 新旧替换:上一批不再显示，新那批出现
-    expect(find.text('Alpha climate report'), findsNothing);
-    expect(find.text('Beta language study'), findsNothing);
-    expect(find.text('Gamma deep sea essay'), findsOneWidget);
-
-    // 2. 排除集包含"刚刚看过的两条"—— 这才是"不再天天同几篇"的机制
-    expect(seenExclude, isNotNull);
-    expect(seenExclude!, contains('https://example.com/alpha'));
-    expect(seenExclude!, contains('https://example.com/beta'));
-
-    // 3. 换过的这一批进了快照:重进频道看到的是新那批（不是旧的回来）
-    await pumpChannel(tester, key: const ValueKey('reenter'));
-    expect(find.text('Gamma deep sea essay'), findsOneWidget);
-    expect(find.text('Alpha climate report'), findsNothing);
+    // 2. 刷新（右上）：重新拉公开源 feed → 新文章替换旧池
+    await tester.tap(find.byTooltip('刷新公开源（重新拉 feed）').first);
+    await settleChannel(tester, rounds: 3, ms: 250);
+    expect(
+      calls.toSet(),
+      resolveDirectionSelection(direction: MaterialDirection.topic)
+          .feedSources
+          .map((s) => s.id)
+          .toSet(),
+      reason: '刷新 = 每个公开源各拉一次',
+    );
+    expect(find.text('测试材料 11'), findsNothing);
+    expect(find.text('测试材料 01'), findsNothing);
+    expect(find.text('新鲜黑洞发现令天文学家震惊'), findsOneWidget);
+    expect(find.text(freshTitle), findsOneWidget, reason: '中文主标题 + 英文副题');
+    expect(find.text('NPR'), findsWidgets);
+    expect(find.textContaining('第 1/1 批'), findsNothing, reason: '只有 1 批不显示批次后缀');
+    expect(find.textContaining('共 1 篇'), findsOneWidget);
 
     await finishChannel(tester);
   });

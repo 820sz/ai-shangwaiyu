@@ -19,7 +19,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:readflow/config/constants.dart';
 import 'package:readflow/config/theme.dart';
 import 'package:readflow/screens/input/listening/listening_player_screen.dart';
+import 'package:readflow/services/listening/listening_artwork.dart';
 import 'package:readflow/services/listening/listening_catalog.dart';
+import 'package:readflow/services/listening/listening_transcript.dart';
 
 import 'listening_player_fakes.dart';
 
@@ -197,10 +199,16 @@ void main() {
             episode: _episode(),
             sourceLabel: 'NPR · Life Kit',
             debugAudio: FakeAudioPort(playing: true),
-            debugResolveCover: (ListeningEpisode _) async =>
-                'https://img.example.com/v239-cover.jpg',
+            debugResolveArtwork: (ListeningEpisode _) async =>
+                const ListeningArtwork(
+              url: 'https://img.example.com/v239-cover.jpg',
+              source: 'page',
+            ),
             // 测试环境没有网络:用本地现画的真实封面图走同一封面色块
             debugCoverImage: (_) => cover,
+            debugResolveTranscript:
+                (ListeningEpisode _, {bool force = false}) async =>
+                    const ListeningTranscriptResult.noTranscript(),
           ),
         ),
       ),

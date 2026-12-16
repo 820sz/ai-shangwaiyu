@@ -13,15 +13,15 @@ import 'package:readflow/services/database.dart';
 import 'package:readflow/services/material_channel.dart';
 import 'package:readflow/services/material_taxonomy.dart';
 
-/// 频道页「结果真分页 / 顶部分类条随滚动收起」的测试(2026-11-06 用户真机反馈)。
+import 'channel_hide_harness.dart' show channelCard, pumpChannel, settleChannel;
+
+/// 频道页「翻批（换一批=池内下一批）/ 分类条随滚动收起」测试（v2.40 新语义）。
 ///
-/// 三层口径,分别锁不同的错法:
-/// 1. **纯函数**:页数/页码夹紧/页区间 —— 这些一旦算错,界面会"翻页翻到空白页"
-///    或"最后一页点不动",而且不会报错,只能靠断言;
-/// 2. **滚动收起**:分类条(chips)不再固定占位,滚走后出现紧凑范围条;
-///    用紧凑条的目标 opacity 断言(0 = 未滚走 / 1 = 已滚走);
-/// 3. **翻页行为**:12 条结果 → 第 1 页 10 条、第 2 页 2 条;上一页/下一页在
-///    首末页不可用;切页后列表滚回顶部(否则用户看不到新一页的开头)。
+/// 三种口径：
+/// 1. **纯函数**：页数/夹紧/页区间；
+/// 2. **滚动收起**：分类胶囊随内容滚走，滚走后出现迷你玻璃条；点「改范围」回顶；
+/// 3. **翻批**：12 条池 → 第 1 批 10 条、第 2 批 2 条；「换一批」= 下一批（不联网）；
+///    最后一页再点 → 提示「已看完 12 篇，点刷新看新文章」；不再有底部分页条/继续找更多。
 void main() {
   group('分页纯函数', () {
     test('页数:0 条也算 1 页(不会出现"第 1 / 0 页")', () {
@@ -52,26 +52,14 @@ void main() {
     });
 
     test('页区间:第 2 页取 10..12(末页不满也正确)', () {
-      expect(
-        materialChannelPageRange(0, 12),
-        (start: 0, end: 10),
-      );
-      expect(
-        materialChannelPageRange(1, 12),
-        (start: 10, end: 12),
-      );
-      expect(
-        materialChannelPageRange(5, 12), // 越界页码先夹紧再取区间
-        (start: 10, end: 12),
-      );
-      expect(
-        materialChannelPageRange(0, 0),
-        (start: 0, end: 0),
-      );
+      expect(materialChannelPageRange(0, 12), (start: 0, end: 10));
+      expect(materialChannelPageRange(1, 12), (start: 10, end: 12));
+      expect(materialChannelPageRange(5, 12), (start: 10, end: 12));
+      expect(materialChannelPageRange(0, 0), (start: 0, end: 0));
     });
   });
 
-  group('频道页真分页(渲染)', () {
+  group('频道页翻批 + 滚动收起（渲染）', () {
     late Directory tmp;
 
     setUp(() async {
@@ -83,22 +71,21 @@ void main() {
       Hive.init(tmp.path);
       await Hive.openBox(AppConstants.hiveBoxSettings);
 
-      // 12 条发现结果(全是 article,单分组):第 1 页 10 条、第 2 页 2 条
+      // 12 条新鲜快照（第 1 批 10 条、第 2 批 2 条）
       await MaterialChannelStore.saveRun(
         'topic:all',
         items: <Map<String, Object?>>[
           for (var i = 1; i <= 12; i++)
-            <String, Object?>{
-              'title': '测试材料 ${i.toString().padLeft(2, '0')}',
-              'url': 'https://example.com/item/$i',
-              'sourceLabel': '测试源',
-              'kind': 'article',
-              'snippet': '',
-            },
+            channelCard(
+              '测试材料 ${i.toString().padLeft(2, '0')}',
+              'https://example.com/item/$i',
+              sourceLabel: '测试源',
+              kind: 'news',
+            ),
         ],
-        apiRequests: 1,
-        costCny: 0.01,
-        queriesUsed: const <String>['test'],
+        apiRequests: 0,
+        costCny: 0,
+        queriesUsed: const <String>[],
       );
     });
 
@@ -112,122 +99,80 @@ void main() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
     });
 
-    /// 发现 Tab 列表的可滚动区(注意别拿到 TabBarView 自己那条**横向** Scrollable)
-    Finder _listScrollable() => find
-        .descendant(
-          of: find.byType(CustomScrollView).first,
-          matching: find.byType(Scrollable),
-        )
-        .first;
+    Future<void> pumpScreen(WidgetTester tester) async {
+      await pumpChannel(tester, direction: MaterialDirection.topic);
+      await settleChannel(tester, rounds: 2, ms: 150);
+      expect(find.text('全部'), findsOneWidget);
+    }
 
-    /// 紧凑范围条「改范围」的 AnimatedOpacity 目标值:
-    /// 0 = 分类条还没滚走(紧凑条不可见),1 = 已滚走(紧凑条出现)
-    double? _compactBarTarget(WidgetTester tester) {
-      final finder = find.ancestor(
+    /// 迷你玻璃条上的「改范围」所在 AnimatedOpacity 的目标透明度（0 = 未滚走）。
+    double compactBarOpacity(WidgetTester tester) {
+      final f = find.ancestor(
         of: find.text('改范围'),
         matching: find.byType(AnimatedOpacity),
       );
-      final elements = finder.evaluate();
-      if (elements.isEmpty) return null;
-      return (elements.first.widget as AnimatedOpacity).opacity;
+      return tester.widget<AnimatedOpacity>(f.first).opacity;
     }
 
-    Future<void> _pumpScreen(WidgetTester tester) async {
-      addTearDown(tester.view.reset);
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      await tester.pumpWidget(
-        MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
-          home: const MaterialChannelScreen(direction: MaterialDirection.topic),
-        ),
-      );
-      // 等本地快照/材料库读完（纯 widget test 里要走真实的 FFI SQLite + Hive）：
-      // 以"子分类胶囊出现"为加载完成信号，抗多文件并行时的负载抖动。
-      for (var r = 0; r < 24; r++) {
-        for (var i = 0; i < 3; i++) {
-          await tester.pump(const Duration(milliseconds: 60));
-        }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    Finder listScrollable() => find.descendant(
+          of: find.byType(CustomScrollView).first,
+          matching: find.byType(Scrollable),
         );
-        if (find.text('全部').evaluate().isNotEmpty) break;
-      }
-      await tester.pumpAndSettle();
-    }
 
-    testWidgets('分类条随滚动滚走,滚走后出现紧凑范围条', (tester) async {
-      await _pumpScreen(tester);
-      expect(find.text('第 1 / 2 页'), findsNothing, reason: '页码在列表底部,首屏看不到');
+    testWidgets('分类条随滚动滚走,滚走后出现紧凑范围条;点改范围回顶', (tester) async {
+      await pumpScreen(tester);
 
-      // 未滚动:chips 条照常占位,紧凑条 opacity = 0
+      // 初始：分类胶囊在视口内；迷你条透明（未滚走）
       expect(find.text('全部'), findsOneWidget);
-      expect(_compactBarTarget(tester), 0);
+      expect(find.text('科学与技术'), findsOneWidget);
+      expect(compactBarOpacity(tester), 0);
 
-      // 往上滚 260px(超过 120px 的收起阈值):紧凑条出现
-      await tester.drag(
-        find.descendant(
-          of: find.byType(TabBarView),
-          matching: find.byType(CustomScrollView),
-        ).first,
-        const Offset(0, -260),
-      );
+      // 上滑 260px → 分类胶囊滚走、迷你玻璃条接住标题/改范围
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -260));
       await tester.pumpAndSettle();
-      expect(_compactBarTarget(tester), 1, reason: '滚走后要能一眼看到当前频道范围');
+      expect(compactBarOpacity(tester), 1);
+      expect(find.text('改范围'), findsOneWidget);
+      expect(find.text('按题材 · 整个方向'), findsOneWidget);
 
-      // 点「改范围」→ 滚回顶部 → chips 回来、紧凑条重新隐藏
+      // 点「改范围」回顶：分类胶囊回来、迷你条收起
       await tester.tap(find.text('改范围'));
       await tester.pumpAndSettle();
-      expect(_compactBarTarget(tester), 0);
+      expect(compactBarOpacity(tester), 0);
+      expect(find.text('全部'), findsOneWidget);
     });
 
-    testWidgets('12 条结果分 2 页:第 1 页 10 条 / 第 2 页 2 条', (tester) async {
-      await _pumpScreen(tester);
+    testWidgets('12 条池 10+2：换一批=下一批（不联网）；最后一页提示刷新；无底部分页条', (tester) async {
+      await pumpScreen(tester);
 
-      // 第 1 页:分组头写"本页 10 条 · 共 12 条"
-      expect(find.text('本页 10 条 · 共 12 条'), findsOneWidget);
-      // 同组第一页里的第一条一定在;第 11 条属于第 2 页,不该出现
+      // 第 1 批 10 条（首屏能看到 01；11/12 在第 2 批）
       expect(find.text('测试材料 01'), findsOneWidget);
       expect(find.text('测试材料 11'), findsNothing);
+      expect(find.textContaining('共 12 篇'), findsOneWidget);
+      expect(find.textContaining('第 1/2 批'), findsOneWidget);
+      // v2.40：只留顶部「换一批」一套翻批；底部页码/继续找更多/还有 N 页删掉
+      expect(find.text('下一页'), findsNothing);
+      expect(find.text('上一页'), findsNothing);
+      expect(find.text('继续找更多'), findsNothing);
+      expect(find.textContaining('还有 '), findsNothing);
 
-      // 滚到底部,页码控件出现(第 1 / 2 页)
-      await tester.scrollUntilVisible(
-        find.text('下一页'),
-        400,
-        scrollable: _listScrollable(),
-      );
-      expect(find.text('第 1 / 2 页'), findsOneWidget);
-      expect(find.text('上一页'), findsOneWidget);
-      expect(find.text('下一页'), findsOneWidget);
-
-      // 首页点「上一页」不应该翻页(禁用态)
-      await tester.tap(find.text('上一页'));
-      await tester.pumpAndSettle();
-      expect(find.text('第 1 / 2 页'), findsOneWidget);
-
-      // 翻到第 2 页:内容换成最后 2 条,且滚回列表顶(能看到顶部 chips)
-      await tester.tap(find.text('下一页'));
+      // 换一批 → 第 2 批（2 条）：内容替换且不回顶部残留旧卡
+      await tester.tap(find.text('换一批'));
       await tester.pumpAndSettle();
       expect(find.text('测试材料 11'), findsOneWidget);
+      expect(find.text('测试材料 12'), findsOneWidget);
       expect(find.text('测试材料 01'), findsNothing);
-      // v2.39 新 UI：页头在滚动区、卡片更高，页码控件在页底 —— 滚到底再断言
-      await tester.scrollUntilVisible(
-        find.text('下一页'),
-        400,
-        scrollable: _listScrollable(),
-      );
-      expect(find.text('第 2 / 2 页'), findsOneWidget);
+      expect(find.textContaining('第 2/2 批'), findsOneWidget);
 
-      // 末页点「下一页」不翻页(禁用态)
-      await tester.scrollUntilVisible(
-        find.text('下一页'),
-        400,
-        scrollable: _listScrollable(),
-      );
-      await tester.tap(find.text('下一页'));
-      await tester.pumpAndSettle();
-      expect(find.text('第 2 / 2 页'), findsOneWidget);
+      // 最后一页再点换一批 → 如实提示「已看完 12 篇，点刷新看新文章」，当前结果保留
+      await tester.tap(find.text('换一批'));
+      await settleChannel(tester, rounds: 1, ms: 120);
+      expect(find.textContaining('已看完 12 篇'), findsOneWidget);
+      expect(find.text('测试材料 11'), findsOneWidget);
+      // 不重新联网：没有公开源更新行/状态
+      expect(find.textContaining('正在更新公开源'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }

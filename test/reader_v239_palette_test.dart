@@ -16,14 +16,14 @@ import 'package:readflow/widgets/reader_paper.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('v2.39 字阶（默认正文 17 / 标题 26 / 首段 20 / 译文 13.5）', () {
+  group('v2.40 字阶（默认正文 17 / 标题 26 / 首段 20 / 译文 15）', () {
     test('默认档：17 号正文', () {
       final t = ReaderType.fromSettings();
       expect(t.body, 17);
       expect(t.lineHeight, 1.8);
       expect(t.title, closeTo(26, 0.01));
       expect(t.lead, closeTo(20, 0.01));
-      expect(t.translation, closeTo(13.5, 0.01));
+      expect(t.translation, closeTo(15, 0.01));
       expect(t.kicker, closeTo(11, 0.01));
       expect(t.signature, closeTo(12, 0.01));
     });

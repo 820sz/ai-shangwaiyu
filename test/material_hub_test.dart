@@ -268,11 +268,11 @@ void main() {
     // 发布时间与"更新于"必须看得见（用户 12-16：材料中心没有发布时间）
     expect(find.text('今天发布'), findsOneWidget);
     expect(find.textContaining('12 月 16 日 · 更新于 09:30'), findsOneWidget);
-    // 卡片上的操作都在
-    expect(find.text('开始阅读'), findsOneWidget);
-    expect(find.text('换一篇'), findsOneWidget);
-    expect(find.text('原文链接'), findsOneWidget);
-    expect(find.byTooltip('不感兴趣'), findsOneWidget);
+    // 卡片上的操作都在（v2.40 轮播：相邻卡也会被 build，按"可点/可见"断言当前卡）
+    expect(find.text('开始阅读').hitTestable(), findsOneWidget);
+    expect(find.text('换一篇').hitTestable(), findsOneWidget);
+    expect(find.text('原文链接').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('不感兴趣').hitTestable(), findsOneWidget);
 
     // 先截"干净首页"(长按会把预览弹层也截进去)
     final boundary =
@@ -288,7 +288,7 @@ void main() {
 
     // 长按今日精读卡 → 预览完整信息/推荐理由(用户 11/04 要求)
     await tester.longPress(
-      find.text("For Ukraine's Kherson region, a short ceasefire"),
+      find.text("For Ukraine's Kherson region, a short ceasefire").hitTestable(),
     );
     await tester.pumpAndSettle();
     expect(find.text('为什么推这篇'), findsOneWidget);

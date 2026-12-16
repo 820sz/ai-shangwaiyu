@@ -139,6 +139,30 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   /// 必然掉帧;而进度只需要重建 3 个像素级小组件。
   final ValueNotifier<double> _readingPercent = ValueNotifier<double>(0);
 
+  // ═══════════ v2.40 · 顶栏随滚动自然收起(用户 2026-12-16 下午)═══════════
+  //
+  // 用户原话:「划下的时候,上端顶部的 ui 依然挂在那,我要的是顶部 ui 会随着
+  // 内容往下滑自然收起」。所以顶栏不再是 Column 的第一行,而是叠在正文上的
+  // 浮层:下滑 → 上滑+淡出;上滑或回到顶部 → 滑回来。正文初始顶部留出它的
+  // 高度,收起后这块空间自然被正文用掉。用 ValueNotifier 只重建顶栏,不随每帧
+  // 重建整页(与 _readingPercent 同一套性能口径)。
+
+  /// 顶栏当前是否可见(叠层 + 动画用;false = 已收起)
+  final ValueNotifier<bool> _topBarVisible = ValueNotifier<bool>(true);
+
+  /// 上一次滚动回调的偏移(用来判方向)
+  double _lastScrollOffset = 0;
+
+  /// 程序化跳转(目录/进度菜单/「查看」)期间不收起顶栏:是用户点了菜单,
+  /// 不是"往下滑",跳完还得能再点胶囊/返回。
+  bool _suppressTopBarHide = false;
+
+  /// 顶栏占位高度(与 `_readerTopBar` 的 SizedBox 一致)
+  static const double _topBarExtent = 52;
+
+  /// 已生成 AI 块的位置锚点(键 `chunkIndex:kind`):「查看」要能滚到它
+  final Map<String, GlobalKey> _blockAnchorKeys = <String, GlobalKey>{};
+
   /// 最近一次滚动比例(0~1)。落库 percent 用它,不再按"2500 词一块"粗估
   /// (典型文章只有 1 块 → 旧逻辑永远写 0 或 100)。
   double _lastScrollRatio = 0;
@@ -931,11 +955,29 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     if (max <= 0) return;
     final to = target.isFinite ? target.clamp(0.0, max) : max;
     if ((_scrollCtrl.offset - to).abs() < 1) return;
-    _scrollCtrl.animateTo(
-      to,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
+    _suppressTopBarHide = true;
+    if (!_topBarVisible.value) _topBarVisible.value = true;
+    _scrollCtrl
+        .animateTo(
+          to,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+      _suppressTopBarHide = false;
+      if (!mounted) return;
+      _lastScrollOffset = _scrollCtrl.hasClients ? _scrollCtrl.offset : 0;
+      if (!_topBarVisible.value) _topBarVisible.value = true;
+    });
+  }
+
+  /// 程序化跳转:跳的过程不算"用户往下滑",顶栏保持可见(跳完还能点胶囊/返回)。
+  void _programmaticJumpTo(double target) {
+    _suppressTopBarHide = true;
+    if (!_topBarVisible.value) _topBarVisible.value = true;
+    _scrollCtrl.jumpTo(target);
+    _lastScrollOffset = _scrollCtrl.offset;
+    _suppressTopBarHide = false;
   }
 
   /// 顶部 2px 翻译细提示(不压正文):翻译进行中 / 已翻比例的一条细线。
@@ -1270,6 +1312,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     // 常驻进度的通知源:页面销毁必须释放,否则定时器/异步回调晚到会报
     // "used after dispose"
     _readingPercent.dispose();
+    _topBarVisible.dispose();
     _stopwatch.stop();
     // 离开页面 = 真的停掉翻译:取消定时器与在途请求。这里不用
     // _stopTranslation(),因为 dispose 期间 setState 会报错。
@@ -1299,6 +1342,20 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     // v2.13.1:列表项已从"块"变成"段落单元",所以比例要按**单元**算,
     // 再映射回块 —— 否则块索引会整体跑偏(进度/续读位置跟着错)。
     if (!_scrollCtrl.hasClients) return;
+    // v2.40 顶栏随滚动收起:向下滑过顶部一小段 → 收起;向上滑或回到顶部 → 回来。
+    // 只改 ValueNotifier,不 setState 整页;顶栏是叠层,不改变正文偏移。
+    final double offsetNow = _scrollCtrl.offset;
+    final double delta = offsetNow - _lastScrollOffset;
+    _lastScrollOffset = offsetNow;
+    if (_suppressTopBarHide) {
+      if (!_topBarVisible.value) _topBarVisible.value = true;
+    } else if (offsetNow <= 8) {
+      if (!_topBarVisible.value) _topBarVisible.value = true;
+    } else if (delta > 0.5 && offsetNow > 28) {
+      if (_topBarVisible.value) _topBarVisible.value = false;
+    } else if (delta < -0.5) {
+      if (!_topBarVisible.value) _topBarVisible.value = true;
+    }
     final max = _scrollCtrl.position.maxScrollExtent;
     if (max <= 0 || _chunks.isEmpty) return;
     final ratio = (_scrollCtrl.offset / max).clamp(0.0, 1.0);
@@ -1442,7 +1499,9 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       final unit = _firstUnitOfChunk.length > chunk
           ? _firstUnitOfChunk[chunk].clamp(0, _units.length - 1)
           : 0;
-      _scrollCtrl.jumpTo(max * (unit / (_units.length - 1)).clamp(0.0, 1.0));
+      _programmaticJumpTo(
+        max * (unit / (_units.length - 1)).clamp(0.0, 1.0),
+      );
     });
   }
 
@@ -1489,7 +1548,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       final max = _scrollCtrl.position.maxScrollExtent;
       if (max <= 0) return;
       final target = (max * (percent.clamp(0.0, 100.0) / 100)).clamp(0.0, max);
-      _scrollCtrl.jumpTo(target);
+      _programmaticJumpTo(target);
       _lastScrollRatio = max <= 0 ? 0 : (target / max).clamp(0.0, 1.0);
       _readingPercent.value =
           _finished ? 1.0 : _lastScrollRatio.clamp(0.0, 0.99);
@@ -1854,6 +1913,40 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     }
   }
 
+  /// 生成过程/完成/失败的统一系统提示(v2.40,用户 2026-12-16)。
+  ///
+  /// 用户原话:「工具箱提供的几个工具『丰富形式』这些点了之后也没有系统提示
+  /// 用户『正在生成,请在文章末尾查看』『生成完毕』」。生成目标挂在某一节末尾,
+  /// 常常不在当前屏 —— 所以开始就说清楚去哪儿看,完成给「查看」一键滚过去。
+  void _showGenerationSnack(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        // 阅读器底部有悬浮工具坞(约 84 + 安全区):提示抬到它上面,文字与
+        // 「查看/重试」动作不被工具坞挡住。
+        margin: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          96 + MediaQuery.of(context).viewPadding.bottom,
+        ),
+        duration: duration,
+        action: actionLabel == null || onAction == null
+            ? null
+            : SnackBarAction(label: actionLabel, onPressed: onAction),
+      ),
+    );
+  }
+
   /// 生成一个内容块:进度用 AiWaitingTimeline(三步都是**真实发生**的),
   /// 失败给可重试的错误卡 —— 全程不转圈。
   Future<void> _generateBlock(
@@ -1862,10 +1955,13 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   ]) async {
     final at = chunkIndex ?? _lastChunkIndex;
     final key = _blockKey(at, kind);
+    final where = at >= _chunks.length - 1 ? '文章末尾' : '第 ${at + 1} 节末尾';
     setState(() {
       _blockWaiting = key;
       _blockErrors.remove(key);
+      _blockAnchorKeys.remove(key);
     });
+    _showGenerationSnack('正在生成「${kind.label}」…，生成后排在$where');
     try {
       final result = await blocks.generateBlocks(
         materialId: widget.materialId,
@@ -1879,6 +1975,12 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
           _blockWaiting = null;
           _blockErrors[key] = result.error ?? '生成失败';
         });
+        _showGenerationSnack(
+          '「${kind.label}」生成失败：${result.error ?? '未知原因'}',
+          actionLabel: '重试',
+          onAction: () => _generateBlock(kind, at),
+          duration: const Duration(seconds: 5),
+        );
         return;
       }
       final draft = result.draft!;
@@ -1894,22 +1996,59 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
             return c != 0 ? c : (a.id ?? 0).compareTo(b.id ?? 0);
           });
       });
-      if (result.note.isNotEmpty && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${kind.label}已生成 —— ${result.note}')),
-        );
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${kind.label}已生成,就在第 ${at + 1} 段下面')),
-        );
-      }
+      final note = result.note.trim();
+      _showGenerationSnack(
+        '「${kind.label}」生成完毕${note.isEmpty ? '' : ' —— $note'}',
+        actionLabel: '查看',
+        onAction: () => _scrollToBlock(at, kind),
+        duration: const Duration(seconds: 4),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _blockWaiting = null;
         _blockErrors[key] = '$e';
       });
+      _showGenerationSnack(
+        '「${kind.label}」生成失败：$e',
+        actionLabel: '重试',
+        onAction: () => _generateBlock(kind, at),
+        duration: const Duration(seconds: 5),
+      );
     }
+  }
+
+  /// 「查看」:滚到刚生成的 AI 块(先跳到该节末尾附近,再按块锚点精确滚)。
+  Future<void> _scrollToBlock(
+    int chunkIndex,
+    blocks.MaterialBlockKind kind,
+  ) async {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final chunk = chunkIndex.clamp(0, _chunks.length - 1);
+    if (_units.length > 1) {
+      // 块挂在「该节最后一个单元」之后:跳到下一节起点(或文末),块就在眼前。
+      final nextFirst = chunk + 1 < _firstUnitOfChunk.length
+          ? _firstUnitOfChunk[chunk + 1]
+          : _units.length;
+      final ratio = nextFirst >= _units.length
+          ? 1.0
+          : nextFirst / (_units.length - 1);
+      final max = _scrollCtrl.position.maxScrollExtent;
+      if (max > 0) {
+        _programmaticJumpTo(max * ratio.clamp(0.0, 1.0));
+      }
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final ctx = _blockAnchorKeys[_blockKey(chunk, kind)]?.currentContext;
+    if (ctx == null) return;
+    await Scrollable.ensureVisible(
+      // ignore: use_build_context_synchronously -- ctx 是刚 endOfFrame 后按 GlobalKey 取的
+      ctx,
+      alignment: 0.25,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   /// 删掉一个块(库里的那条也删)
@@ -2287,10 +2426,11 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     );
   }
 
-  /// 正文区(v2.39):玻璃顶栏 + 正文(玻璃纸卡 / 纸面) + 悬浮玻璃工具坞。
+  /// 正文区(v2.40):叠层顶栏(随滚动收起) + 正文(玻璃纸卡 / 纸面) + 悬浮玻璃工具坞。
   ///
-  /// 工具坞浮在底部(约 66px + 10 外边距 + 安全区),正文/卡片给它让位;
-  /// 正文可视高度 = 屏高 − 顶栏 48 − 工具坞 ~80 → 约 84%(≥ 验收线 65%)。
+  /// 顶栏不再是 Column 第一行,而是 `Stack` 里叠在正文上的浮层:下滑时上滑淡出
+  /// (正文自然用掉这块高度),上滑/回顶时滑回来。正文顶部初始仍留出顶栏高度,
+  /// 所以首屏不会被按钮压字。音频条若存在,独立固定在顶栏之上(不随阅读滚走)。
   Widget _buildReaderBody(String title, MaterialAnalysis? a) {
     final V4Skin s = V4Skin.of(context);
     final p = _palette;
@@ -2299,95 +2439,157 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
         AudioService.looksPlayable(_material?['audio_url'] as String?);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final bool glass = _skin == ReaderSkin.glass;
+    // 顶栏渐隐底色:玻璃皮肤取玻璃卡底色,纸面取纸色
+    final Color barScrim =
+        glass ? Color.alphaBlend(s.glass, s.pageBg) : p.page;
     // 工具坞高度:3px 线 + 6 + 项(30+2+~13+4) + 8 内边距 ≈ 66;外加 10 外边距与安全区
     final double dockClear = 84 + bottomInset;
+    // 顶栏是叠层:正文初始顶部给它让位;收起后正文自然占用这块
+    const double topClear = _topBarExtent;
     final Widget list = ListView.builder(
       // 用列表视口的真实矩形判断"哪几段可见"(见 _visibleUnitIndices)
       key: _listKey,
       controller: _scrollCtrl,
       padding: glass
-          ? const EdgeInsets.fromLTRB(18, 18, 18, 12)
-          : EdgeInsets.fromLTRB(20, 8, 20, dockClear + 12),
+          ? EdgeInsets.fromLTRB(18, topClear + 16, 18, 12)
+          : EdgeInsets.fromLTRB(20, topClear + 12, 20, dockClear + 12),
       itemCount: _units.length + 1,
       itemBuilder: (_, index) => index == 0
           ? _readingLead(context, theme, a, title)
           : _buildUnit(theme, index - 1),
     );
-    return SafeArea(
-      bottom: false,
-      child: Stack(
-        children: <Widget>[
-          Column(
-            children: <Widget>[
-              _readerTopBar(),
-              if (playable)
-                AudioPlayerBar(
-                  url: '${_material!['audio_url']}',
-                  title: '${_material!['title'] ?? ''}',
-                ),
-              // 翻译进度:一条 3px 细线,不占正文、不压正文
-              if (_showTranslation) _translationHintLine(p),
-              Expanded(
-                child: glass
-                    ? Padding(
-                        padding: EdgeInsets.fromLTRB(16, 2, 16, dockClear),
-                        child: DecoratedBox(
-                          key: const ValueKey<String>('reader-surface-glass'),
-                          decoration: RfGlass.decoration(s, radius: 26),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(26),
-                            child: list,
-                          ),
-                        ),
-                      )
-                    : KeyedSubtree(
-                        key: const ValueKey<String>('reader-surface-paper'),
-                        child: list,
-                      ),
-              ),
-            ],
-          ),
-          // B 纸面皮肤:正文滚到屏幕底部会从玻璃工具坞底下透出来 →
-          // 先铺一层"纸色渐隐"把它收干净(工具坞只透出干净的纸面/光斑)。
-          if (!glass)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                child: Container(
-                  height: 104 + bottomInset,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: <Color>[
-                        p.page.withValues(alpha: 0.0),
-                        p.page.withValues(alpha: 0.94),
-                        p.page,
-                      ],
-                      stops: const <double>[0.0, 0.55, 1.0],
+    final Widget body = Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: glass
+              ? Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, dockClear),
+                  child: DecoratedBox(
+                    key: const ValueKey<String>('reader-surface-glass'),
+                    decoration: RfGlass.decoration(s, radius: 26),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(26),
+                      child: list,
                     ),
                   ),
+                )
+              : KeyedSubtree(
+                  key: const ValueKey<String>('reader-surface-paper'),
+                  child: list,
                 ),
-              ),
-            ),
+        ),
+        // B 纸面皮肤:正文滚到屏幕底部会从玻璃工具坞底下透出来 →
+        // 先铺一层"纸色渐隐"把它收干净(工具坞只透出干净的纸面/光斑)。
+        if (!glass)
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: ReaderToolDock(
-              progress: _readingPercent,
-              showTranslation: _showTranslation,
-              onToggleTranslation: _toggleTranslation,
-              onFollowUp: _openFollowUp,
-              onPicked: _showPickedSummary,
-              onOpenToc: _showToc,
-              onOpenToolbox: _openConsole,
-              onSwipeUp: _openConsole,
-              bottomInset: bottomInset,
+            child: IgnorePointer(
+              child: Container(
+                height: 104 + bottomInset,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[
+                      p.page.withValues(alpha: 0.0),
+                      p.page.withValues(alpha: 0.94),
+                      p.page,
+                    ],
+                    stops: const <double>[0.0, 0.55, 1.0],
+                  ),
+                ),
+              ),
             ),
           ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ReaderToolDock(
+            progress: _readingPercent,
+            showTranslation: _showTranslation,
+            onToggleTranslation: _toggleTranslation,
+            onFollowUp: _openFollowUp,
+            onPicked: _showPickedSummary,
+            onOpenToc: _showToc,
+            onOpenToolbox: _openConsole,
+            onSwipeUp: _openConsole,
+            bottomInset: bottomInset,
+          ),
+        ),
+        // 顶栏浮层(最上层):下滑收起 / 上滑回来;隐藏时不接收点击。
+        // 只重建顶栏这一小块(ValueListenableBuilder),不随每帧重建整页。
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _topBarVisible,
+            builder: (context, visible, child) {
+              return IgnorePointer(
+                ignoring: !visible,
+                child: AnimatedSlide(
+                  key: const ValueKey<String>('reader-topbar'),
+                  offset: visible ? Offset.zero : const Offset(0, -1.3),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedOpacity(
+                    opacity: visible ? 1 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: child,
+                  ),
+                ),
+              );
+            },
+            child: Stack(
+              children: <Widget>[
+                // 顶栏底色渐隐:顶栏在位时盖住下面滚过的正文(不再出现按钮压在字上),
+                // 收起时整块随顶栏滑走。玻璃皮肤用玻璃卡底色,纸面用纸色。
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: <Color>[
+                          barScrim,
+                          barScrim.withValues(alpha: 0.96),
+                          barScrim.withValues(alpha: 0),
+                        ],
+                        stops: const <double>[0.0, 0.78, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      _readerTopBar(),
+                      // 翻译进度:一条 2px 细线,不占正文、不压正文;随顶栏一起收起。
+                      if (_showTranslation) _translationHintLine(p),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: <Widget>[
+          if (playable)
+            AudioPlayerBar(
+              url: '${_material!['audio_url']}',
+              title: '${_material!['title'] ?? ''}',
+            ),
+          Expanded(child: body),
         ],
       ),
     );
@@ -2395,58 +2597,108 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
 
   /// 顶部玻璃条:返回圆钮 + 进度胶囊 + Aa(阅读设置)。
   ///
-  /// 不再有整条不透明"纸色顶条":顶栏就是几枚玻璃圆钮浮在页面底上,
-  /// 正文从它下面开始滚(任何滚动位置都不会有按钮压字)。
+  /// 固定高 [_topBarExtent](52),与正文顶部让位/收起动画共用同一个常量。
   Widget _readerTopBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-      child: Row(
-        children: <Widget>[
-          RfHeaderAction(
-            key: const ValueKey<String>('reader-top-back'),
-            icon: Icons.arrow_back_ios_new_rounded,
-            tooltip: '返回',
-            glass: true,
-            size: 15,
-            dimension: 30,
-            onTap: () async {
-              final nav = Navigator.of(context);
-              await _askShelfOnExit();
-              if (!mounted) return;
-              await _persist(finished: _finished, force: true);
-              nav.pop();
-            },
-          ),
-          const Spacer(),
-          ReaderProgressBadge(
-            progress: _readingPercent,
-            onTap: _showProgressJumpMenu,
-          ),
-          const SizedBox(width: RfGap.xs),
-          RfHeaderAction(
-            key: const ValueKey<String>('reader-top-aa'),
-            icon: Icons.text_fields_rounded,
-            tooltip: '阅读设置',
-            glass: true,
-            size: 17,
-            dimension: 30,
-            onTap: _showReaderSettings,
-          ),
-        ],
+    return SizedBox(
+      height: _topBarExtent,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        child: Row(
+          children: <Widget>[
+            RfHeaderAction(
+              key: const ValueKey<String>('reader-top-back'),
+              icon: Icons.arrow_back_ios_new_rounded,
+              tooltip: '返回',
+              glass: true,
+              size: 15,
+              dimension: 30,
+              onTap: () async {
+                final nav = Navigator.of(context);
+                await _askShelfOnExit();
+                if (!mounted) return;
+                await _persist(finished: _finished, force: true);
+                nav.pop();
+              },
+            ),
+            const Spacer(),
+            ReaderProgressBadge(
+              progress: _readingPercent,
+              onTap: _showProgressJumpMenu,
+            ),
+            const SizedBox(width: RfGap.xs),
+            RfHeaderAction(
+              key: const ValueKey<String>('reader-top-aa'),
+              icon: Icons.text_fields_rounded,
+              tooltip: '阅读设置',
+              glass: true,
+              size: 17,
+              dimension: 30,
+              onTap: _showReaderSettings,
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// 就地译文区(C 方案):紧贴这一段原文下方 —— 左侧 2px 砖红竖线 +
-  /// 「中译」小标 + 13.5/1.8 的次要文字色译文。
+  /// 译文卡的统一外壳(v2.40):整宽、淡 accent 底 + 细边 + 14 圆角。
   ///
-  /// 三件事**不做**,否则阅读会被打断:
-  /// - 不加整块底色(会和正文抢注意力,深色下还会变成一块亮色);
-  /// - 不把"重翻"做成大按钮(只有失败时才出现一行可点的「重试」);
-  /// - 不弹任何浮层(译文就在原位置出现/消失,不推走上面的正文)。
+  /// 旧版是「左侧 2px 竖线 + 中译竖列 + 正文 + 右侧 `…` 列」的行布局:
+  /// 两列都在抢宽度,手机上一段中文被挤成细长条(用户 2026-12-16 截图:
+  /// 「中文翻译的 ui 利用率和布局也挺烂」)。现在标签/动作收进头部一行,
+  /// 正文占满整宽。
+  Widget _translationShell({
+    Key? key,
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(12, 8, 10, 10),
+  }) {
+    final p = _palette;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        key: key,
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: p.transBg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: p.accent.withValues(alpha: p.dark ? 0.24 : 0.13),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  /// 译文卡头部:`中译` + 右侧小动作(同一行,不再单独占一列)。
+  Widget _translationHead({Widget? trailing}) {
+    final p = _palette;
+    return Row(
+      children: <Widget>[
+        Icon(Icons.translate_rounded, size: 14, color: p.accent),
+        const SizedBox(width: 6),
+        Text(
+          '中译',
+          style: TextStyle(
+            fontSize: ReaderType.transLabel,
+            height: 1.2,
+            letterSpacing: 1.0,
+            fontWeight: FontWeight.w800,
+            color: p.accent,
+          ),
+        ),
+        const Spacer(),
+        ?trailing,
+      ],
+    );
+  }
+
+  /// 就地译文区(v2.40):整宽卡片,紧跟这一段原文下方。
   ///
-  /// 点译文本身 = 追问这一段(带原文 + 译文上下文);右侧「…」里是
-  /// 追问 / 重翻这段 —— 重翻只重发这一段,不影响其它段。
+  /// 点译文本身 = 追问这一段(带原文+译文上下文);头部右侧两个小图标 =
+  /// 追问 / 重翻这段(重翻只重发这一段)。保留失败重试、取消、骨架与「可能不完整」
+  /// 提示;不再用左侧竖列/右侧菜单列挤占正文宽度。
   Widget _buildTranslationArea(ThemeData theme, int index) {
     final p = _palette;
     final t = _type;
@@ -2454,54 +2706,51 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     final error = _chunkErrors[index];
     final note = _translationNotes[index];
     final pending = _pendingChunks.contains(index);
+    final canceled = _canceledChunks.contains(index);
 
     if (error != null) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Row(
+      return _translationShell(
+        key: ValueKey<String>('reader-translation-$index'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(Icons.error_outline, size: 14, color: p.accent),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Tooltip(
-                message: error,
-                child: Text(
-                  '这段没翻出来',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10.5, color: p.inkFaint),
-                ),
+            _translationHead(
+              trailing: _MiniAction(
+                label: '重试',
+                palette: p,
+                onTap: () => _retryChunk(index),
               ),
             ),
-            _MiniAction(
-              label: '重试',
-              palette: p,
-              onTap: () => _retryChunk(index),
+            const SizedBox(height: 2),
+            Tooltip(
+              message: error,
+              child: Text(
+                '这段没翻出来',
+                style: TextStyle(fontSize: 13, height: 1.4, color: p.inkSoft),
+              ),
             ),
           ],
         ),
       );
     }
 
-    if (_canceledChunks.contains(index)) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Row(
+    if (canceled) {
+      return _translationShell(
+        key: ValueKey<String>('reader-translation-$index'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(Icons.translate, size: 14, color: p.inkFaint),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                '这段的翻译已取消',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, color: p.inkFaint),
+            _translationHead(
+              trailing: _MiniAction(
+                label: '重试',
+                palette: p,
+                onTap: () => _retryChunk(index),
               ),
             ),
-            _MiniAction(
-              label: '重试',
-              palette: p,
-              onTap: () => _retryChunk(index),
+            const SizedBox(height: 2),
+            Text(
+              '这段的翻译已取消',
+              style: TextStyle(fontSize: 13, height: 1.4, color: p.inkSoft),
             ),
           ],
         ),
@@ -2510,151 +2759,99 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
 
     if (pending && translation == null) {
       // 便签骨架:先摆出译文的形状,不转圈
-      return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.transBg,
-            border: Border(left: BorderSide(color: p.accent, width: 2)),
-          ),
-          padding: const EdgeInsets.fromLTRB(12, 8, 4, 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              SkeletonLines(
-                lines: 2,
-                withTitle: false,
-                lineHeight: 10,
-                seed: index,
+      return _translationShell(
+        key: ValueKey<String>('reader-translation-$index'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _translationHead(
+              trailing: _MiniAction(
+                label: '取消这段',
+                palette: p,
+                onTap: () => _cancelChunkTranslation(index),
               ),
-              const SizedBox(height: 2),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      '正在翻译这段…',
-                      style: TextStyle(fontSize: 9.5, color: p.inkFaint),
-                    ),
-                  ),
-                  _MiniAction(
-                    label: '取消这段',
-                    palette: p,
-                    onTap: () => _cancelChunkTranslation(index),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 10),
+            SkeletonLines(
+              lines: 2,
+              withTitle: false,
+              lineHeight: 10,
+              seed: index,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '正在翻译这段…',
+              style: TextStyle(fontSize: 11.5, color: p.inkFaint),
+            ),
+          ],
         ),
       );
     }
 
     if (translation == null) return const SizedBox.shrink();
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Container(
-        decoration: BoxDecoration(
-          color: p.transBg,
-          border: Border(left: BorderSide(color: p.accent, width: 2)),
-        ),
-        padding: const EdgeInsets.fromLTRB(12, 8, 2, 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(top: 2, right: 8),
-              child: Text(
-                '中译',
-                style: TextStyle(
-                  fontSize: ReaderType.transLabel,
-                  height: 1.2,
-                  letterSpacing: 1.5,
-                  fontWeight: FontWeight.w800,
-                  color: p.accent,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Tooltip(
-                message: '点译文可追问 AI;右侧「…」可重翻这一段',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+    return _translationShell(
+      key: ValueKey<String>('reader-translation-$index'),
+      padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _translationHead(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _MiniIconAction(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  tooltip: '追问这段',
+                  palette: p,
                   onTap: () => _askAboutChunk(index),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.only(top: 1, bottom: 2, right: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          translation,
-                          style: TextStyle(
-                            fontSize: t.translation,
-                            height: ReaderType.translationHeight,
-                            color: p.inkSoft,
-                          ),
-                        ),
-                        // v2.13.1:模型段数对不上时的提示(**不能再静默丢弃**)
-                        if (note != null && note.trim().isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            '可能不完整:$note',
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              height: 1.3,
-                              color: p.accent,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
                 ),
-              ),
-            ),
-            // 操作只留一个「…」,不占版面;点译文本身已经是"追问这段"
-            PopupMenuButton<String>(
-              tooltip: '译文操作',
-              padding: EdgeInsets.zero,
-              iconSize: 16,
-              color: p.sheet,
-              icon: Icon(Icons.more_horiz, size: 16, color: p.inkFaint),
-              onSelected: (v) {
-                if (v == 'ask') {
-                  _askAboutChunk(index);
-                } else if (v == 'retry') {
-                  _retranslateChunk(index);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'ask',
-                  height: 38,
-                  child: Row(
-                    children: [
-                      Icon(Icons.chat_bubble_outline,
-                          size: 16, color: p.inkSoft),
-                      const SizedBox(width: 8),
-                      Text('追问这段', style: TextStyle(fontSize: 13, color: p.ink)),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'retry',
-                  height: 38,
-                  child: Row(
-                    children: [
-                      Icon(Icons.refresh, size: 16, color: p.inkSoft),
-                      const SizedBox(width: 8),
-                      Text('重翻这段', style: TextStyle(fontSize: 13, color: p.ink)),
-                    ],
-                  ),
+                _MiniIconAction(
+                  icon: Icons.refresh_rounded,
+                  tooltip: '重翻这段',
+                  palette: p,
+                  onTap: () => _retranslateChunk(index),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 4),
+          Tooltip(
+            message: '点译文可追问 AI',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _askAboutChunk(index),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1, bottom: 2, right: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      translation,
+                      style: TextStyle(
+                        fontSize: t.translation,
+                        height: ReaderType.translationHeight,
+                        color: p.inkSoft,
+                      ),
+                    ),
+                    // v2.13.1:模型段数对不上时的提示(**不能再静默丢弃**)
+                    if (note != null && note.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '可能不完整:$note',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: p.accent,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2751,17 +2948,23 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
           if (isLastOfChunk)
             for (final b in chunkBlocks) ...[
               const SizedBox(height: 8),
-              if (_blockErrors[_blockKey(chunkIndex, b.kind)] != null)
-                MaterialBlockErrorCard(
-                  message: _blockErrors[_blockKey(chunkIndex, b.kind)]!,
-                  onRetry: () => _regenerateBlock(b),
-                )
-              else
-                MaterialBlockView(
-                  block: b,
-                  onDelete: () => _deleteBlock(b),
-                  onRegenerate: () => _regenerateBlock(b),
+              KeyedSubtree(
+                // 「查看」要能滚到刚生成的块;块可能被错误卡替换,锚点包在外面
+                key: _blockAnchorKeys.putIfAbsent(
+                  _blockKey(chunkIndex, b.kind),
+                  () => GlobalKey(),
                 ),
+                child: _blockErrors[_blockKey(chunkIndex, b.kind)] != null
+                    ? MaterialBlockErrorCard(
+                        message: _blockErrors[_blockKey(chunkIndex, b.kind)]!,
+                        onRetry: () => _regenerateBlock(b),
+                      )
+                    : MaterialBlockView(
+                        block: b,
+                        onDelete: () => _deleteBlock(b),
+                        onRegenerate: () => _regenerateBlock(b),
+                      ),
+              ),
             ],
         ],
       ),
@@ -2770,7 +2973,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
 }
 
 
-/// 译文卡里的小动作(重试 / 取消这段):9.5 号、无按钮壳、只占一行
+/// 译文卡里的小动作(重试 / 取消这段):小号、无按钮壳、只占一行
 class _MiniAction extends StatelessWidget {
   const _MiniAction({
     required this.label,
@@ -2787,12 +2990,43 @@ class _MiniAction extends StatelessWidget {
     return TextButton(
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        minimumSize: const Size(0, 26),
+        minimumSize: const Size(0, 28),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: palette.accent,
       ),
       onPressed: onTap,
-      child: Text(label, style: const TextStyle(fontSize: 9.5)),
+      child: Text(label, style: const TextStyle(fontSize: 11.5)),
+    );
+  }
+}
+
+/// 译文卡头部的小图标动作(追问 / 重翻):不占整列,只占 30px 见方。
+class _MiniIconAction extends StatelessWidget {
+  const _MiniIconAction({
+    required this.icon,
+    required this.tooltip,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final ReaderPalette palette;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 18,
+        child: SizedBox(
+          width: 32,
+          height: 28,
+          child: Icon(icon, size: 17, color: palette.inkSoft),
+        ),
+      ),
     );
   }
 }

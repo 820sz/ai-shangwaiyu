@@ -21,6 +21,7 @@ import 'package:readflow/screens/input/listening/listening_player_screen.dart';
 import 'package:readflow/services/listening/listening_ai_text.dart';
 import 'package:readflow/services/listening/listening_catalog.dart';
 import 'package:readflow/services/listening/listening_store.dart';
+import 'package:readflow/services/listening/listening_transcript.dart';
 
 import 'listening_player_fakes.dart';
 
@@ -144,9 +145,12 @@ void main() {
             episode: _episode(),
             sourceLabel: 'NPR · Life Kit',
             debugAudio: FakeAudioPort(playing: true),
-            // v2.39:这张预览只验证"无封面 → 耳机占位"的旧布局;封面抓取
-            // 另有 v239 渲染测试,这里注入 null 保证不联网。
-            debugResolveCover: (_) async => null,
+            // v2.39/v2.40:这张预览只验证"无封面 → 耳机占位"与旧笔记布局;
+            // v239/v240 渲染另有专门测试,这里注入 null 保证不联网。
+            debugResolveArtwork: (_) async => null,
+            debugResolveTranscript:
+                (ListeningEpisode _, {bool force = false}) async =>
+                    const ListeningTranscriptResult.noTranscript(),
           ),
         ),
       ),

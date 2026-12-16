@@ -2,16 +2,24 @@
 
 > 本目录放本次 tidy 的报告与待办；不是产品文档与验收依据。
 
-## 当前交接（最新）
+## v2.40 已发布（2026-12-16 · 2.40.0+118）
 
-- `HANDOVER-2026-12-16-v2.39.md`：**最新交接**（v2.39.0 已发：阅读器两套皮肤 / 材料中心活起来+重设计 / 听力封面爬取；文件落点、验证记录、留待下一批）
+- `HANDOVER-2026-12-16-v2.40.md`：**v2.40 最新交接**（阅读器顶栏收起/整宽译文/丰富形式提示、按方向找重做、今日精读横滑轮播、助理每日任务、听力同步录音稿+原文大图；落点/验证/未做/下一批）
+- `RELEASE-2026-12-16-v2.40.0.md`：v2.40.0 发布说明（一屏入口 + 四条需求 + slop 清单 + 验证 + 真机确认项）
+- `MATERIAL-DIRECTION-v240.md` + `MATERIAL-DIRECTION-v240-SOURCES.md`：按方向找重做（四问/标准/slop 清单/源清单）
+- `PLAN-v2.40-2026-12-16.md` + `BRIEF-v240-{reader,material-direction,material-home,tutor-daily,listening-transcript}.md`：v2.40 计划与分工
+- `CHECKPOINT-v2.40-2026-12-16.md`：发布前的暂停快照（历史记录：当时未 commit/未发布；现状以上面两篇为准）
+
+## 当前交接（v2.39 已发）
+
+- `HANDOVER-2026-12-16-v2.39.md`：**v2.39 最新交接**（阅读器两套皮肤 / 材料中心活起来+重设计 / 听力封面爬取；文件落点、验证记录、留待下一批）
 - `RELEASE-2026-12-16-v2.39.0.md`：v2.39.0 发布说明
 - `PLAN-v2.39-2026-12-16.md` + `BRIEF-v239-{reader,material-home,material-channel,listening-cover}.md`：v2.39 计划与分工（含 Lead 用的阅读器自 brief）
 - `HANDOVER-2026-12-16.md`：上一份交接（v2.38.0 已发 → v2.39 开工包：根因线索、工作方式、发布流程）
 - `NEXT-SESSION-PROMPT-2026-12-16.md`：v2.39 的开局提示词（历史；新一轮请按 HANDOVER-v2.39 的 §5 写）
 - `PLAN-READER-v2.40.md`：阅读器改造方案（已拍板：默认 A 全玻璃 / B 纸面皮肤 / 工具箱保留；v2.39 已落地）
 - `THEME-ROADMAP-2026-12-16.md`：主题/皮肤规划（阅读器两套皮肤已落地、mono 方向、换主题守则）
-- `DESIGN-PITFALLS.md`：前端坑账本（布局/材质/状态/测试/发布；动前端前必读；v2.39 补了 L9-L12/T10-T13/D1-D4）
+- `DESIGN-PITFALLS.md`：前端坑账本（布局/材质/状态/测试/发布；动前端前必读；v2.40 补了 L13-L18/T14-T18/D5-D6）
 - 阅读器效果图：方案稿 `docs/ui-preview/plan/reader-style-*.png`；真实渲染 `docs/ui-preview/real/v239-reader-*.png`
 
 ## 12 月测试问题（用户 2026-12-10 反馈）
@@ -23,4 +31,3 @@
 - `CODE-CLEANUP.md`：§1 规则收拢 + §2 死代码/注释清理报告
 - `TIDY-HOOK-AGENTS.md`：§3 大小钩子 + §4 AGENTS.md 报告
 - 本批次只移动/删废料，不改用户可见行为；版本仍为 2.30.0。
-

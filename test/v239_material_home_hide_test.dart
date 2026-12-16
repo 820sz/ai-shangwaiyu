@@ -65,27 +65,28 @@ void main() {
     await pumpMaterialHome(tester, feed: feed);
     final bool shown = await settleUntil(
       tester,
-      () => find.text(top.title).evaluate().isNotEmpty,
+      () => find.text(top.title).hitTestable().evaluate().isNotEmpty,
     );
     expect(shown, isTrue, reason: '新鲜缓存应立即显示');
     await settleMaterialHome(tester, rounds: 2);
 
-    expect(find.text(top.title), findsWidgets);
-    expect(find.text(second.title), findsNothing);
+    // v2.40 轮播：邻卡也被 build；"可见"用 hitTestable（第二张只在右侧露边）
+    expect(find.text(top.title).hitTestable(), findsWidgets);
+    expect(find.text(second.title).hitTestable(), findsNothing);
 
     // ① 不感兴趣：首屏立刻换成第二篇 + 账本记下 + 恢复入口出现
-    await tester.tap(find.byTooltip('不感兴趣'));
+    await tester.tap(find.byTooltip('不感兴趣').hitTestable());
     await tester.pump();
     final bool hidden = await settleUntil(
       tester,
       () =>
-          find.text(second.title).evaluate().isNotEmpty &&
+          find.text(second.title).hitTestable().evaluate().isNotEmpty &&
           find.text(top.title).evaluate().isEmpty &&
           find.textContaining('已记下').evaluate().isNotEmpty,
     );
     expect(hidden, isTrue, reason: '点不感兴趣后当前卡立刻消失、换成下一篇');
 
-    expect(find.text(second.title), findsWidgets);
+    expect(find.text(second.title).hitTestable(), findsWidgets);
     expect(find.textContaining('已记下'), findsOneWidget);
     final Set<String> hiddenAfterHide = await tester.runAsync<Set<String>>(
           () async => MaterialHideLedger.hiddenKeys(),
@@ -130,13 +131,14 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, 1400));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text(second.title), findsWidgets);
-    for (int i = 0; i < 3 && find.text(top.title).evaluate().isEmpty; i++) {
+    expect(find.text(second.title).hitTestable(), findsWidgets);
+    for (int i = 0; i < 3 && find.text(top.title).hitTestable().evaluate().isEmpty; i++) {
       await tester.tap(find.byTooltip('下一篇'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 320));
     }
-    expect(find.text(top.title), findsWidgets, reason: '恢复后隐藏条目应回到今日精读轮播');
+    expect(find.text(top.title).hitTestable(), findsWidgets,
+        reason: '恢复后隐藏条目应回到今日精读轮播');
     expect(feed.calls, 0, reason: '隐藏/恢复只用本地池，不联网');
 
     await finishMaterialHome(tester);

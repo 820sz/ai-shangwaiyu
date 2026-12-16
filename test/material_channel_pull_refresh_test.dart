@@ -3,14 +3,16 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:readflow/services/material_discovery.dart';
+import 'package:readflow/services/feed_parser.dart';
+import 'package:readflow/services/material_direction_catalog.dart';
+import 'package:readflow/services/material_direction_pool.dart';
+import 'package:readflow/services/material_taxonomy.dart';
 
 import 'channel_hide_harness.dart';
 
-/// v2.39「下拉刷新 = 真的更新」行为测试（照用户操作顺序）：
-/// 1. 空结果（0 条快照）下拉 → 不需要付费确认，直接真刷新 → 新卡片出现；
-/// 2. 已有结果下拉 → 先确认（重新检索会花钱，诚实口径）→ 确认前不联网；
-/// 3. 刷新失败 → 保留旧结果 + 如实提示（不清空、不假装刷新）。
+/// v2.40 下拉刷新（按方向找）= **真的重新拉公开源 feed**（免费、不弹付费确认）：
+/// 1. 空快照（0 篇）下拉 → 直接拉 feed → 新文章出现（中文主标题 + 日期）；
+/// 2. 已有结果下拉 → 再拉一次；失败 → 保留旧结果 + 如实提示（不清空、不假装刷新）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
@@ -34,52 +36,68 @@ void main() {
     }
   }
 
-  testWidgets('空结果下拉直接找；已有结果先确认；失败保留旧结果', (tester) async {
-    // 0 条快照（新鲜）：进频道是空态
+  testWidgets('空结果下拉直接拉；已有结果下拉再拉；失败保留旧结果', (tester) async {
+    // 0 篇的快照（新鲜）：进频道是空态；不自动联网
     await seedChannel(tester, items: const <Map<String, Object?>>[]);
 
-    var calls = 0;
-    Future<List<DiscoveredCandidate>> runner(Set<String> exclude) async {
-      calls++;
-      if (calls == 1) {
-        return <DiscoveredCandidate>[
-          DiscoveredCandidate(
-            title: 'Gamma deep sea essay',
-            url: 'https://example.com/gamma',
-            sourceLabel: 'NPR',
-            kind: 'news',
-            snippet: '下拉刷新找回来的',
-            date: DateTime.now(),
+    var phase = 1;
+    final calls = <String>[];
+    final pool = MaterialDirectionPool(
+      fetcher: (DirectionSource source) async {
+        calls.add(source.id);
+        if (phase == 2) throw StateError('offline');
+        if (source.id != 'npr_science') return const <FeedItem>[];
+        return <FeedItem>[
+          FeedItem(
+            title: 'Pull refresh brings a fresh science story',
+            link:
+                'https://www.npr.org/2026/12/16/nx-s1-7777777/pull-refresh-brings-a-fresh-science-story',
+            published: DateTime.now().toIso8601String(),
           ),
         ];
-      }
-      // 第二次（已有结果时下拉）模拟断网
-      throw StateError('网络断了');
-    }
+      },
+    );
+    final translation = fakeTitleTranslation(
+      dict: const <String, String>{
+        'Pull refresh brings a fresh science story': '下拉刷新带来一篇新的科学报道',
+      },
+    );
 
-    await pumpChannel(tester, swap: runner);
-    expect(calls, 0);
-    expect(find.text('Gamma deep sea essay'), findsNothing);
+    await pumpChannel(
+      tester,
+      direction: MaterialDirection.topic,
+      pool: pool,
+      translation: translation,
+    );
+    await settleChannel(tester, rounds: 2, ms: 150);
+    expect(calls, isEmpty, reason: '新鲜空快照进页不自动联网');
+    expect(find.textContaining('这次没有找到新文章'), findsOneWidget);
 
-    // 1. 空结果下拉：不需要确认，直接真刷新（替换空结果）
+    // 1. 空结果下拉：直接真刷新（免费、无需确认）→ 新文章出现
     await pull(tester);
-    await settleChannel(tester, ms: 600);
-    expect(calls, 1, reason: '下拉刷新要真的重新检索（不再只重读本地快照）');
-    expect(find.text('Gamma deep sea essay'), findsOneWidget);
-    expect(find.text('今天'), findsOneWidget); // 新结果带发布时间
+    await settleChannel(tester, rounds: 4, ms: 250);
+    expect(calls, isNotEmpty, reason: '下拉刷新要真的重新拉公开源');
+    expect(calls.length,
+        resolveDirectionSelection(direction: MaterialDirection.topic).feedSources.length);
+    expect(find.text('下拉刷新带来一篇新的科学报道'), findsOneWidget);
+    expect(find.text('今天'), findsOneWidget);
+    expect(find.textContaining('重试'), findsNothing);
+    // 没有付费确认弹层
+    expect(find.text('重新检索'), findsNothing);
 
-    // 2. 已有结果下拉：先弹付费确认；确认前不联网
+    // 2. 已有结果再下拉：直接再拉；失败 → 保留旧结果 + 如实提示
+    phase = 2;
+    final before = calls.length;
     await pull(tester);
-    expect(find.text('重新检索'), findsOneWidget, reason: '已有结果时下拉要先确认会重新检索/计费');
-    expect(calls, 1, reason: '确认前不能已经联网');
-
-    // 3. 确认后检索失败：保留旧结果 + 如实提示，不清空、不假装刷新
-    await tester.tap(find.text('重新检索'));
-    await tester.pump(const Duration(milliseconds: 120));
-    await settleChannel(tester, ms: 600);
-    expect(calls, 2);
-    expect(find.text('Gamma deep sea essay'), findsOneWidget, reason: '失败要保留旧结果');
-    expect(find.textContaining('已保留当前结果'), findsOneWidget);
+    await settleChannel(tester, rounds: 4, ms: 250);
+    expect(calls.length, before * 2, reason: '第二次下拉又拉了一轮');
+    expect(find.text('下拉刷新带来一篇新的科学报道'), findsOneWidget,
+        reason: '失败要保留旧结果');
+    expect(find.textContaining('更新失败'), findsWidgets);
+    expect(find.textContaining('· 重试'), findsOneWidget, reason: '状态行末尾可点重试');
+    // 全源失败：snack 如实说「公开源这次都没连上…」（旧结果仍在上面）
+    expect(find.textContaining('都没连上'), findsOneWidget);
+    expect(find.text('重新检索'), findsNothing);
 
     await finishChannel(tester);
   });

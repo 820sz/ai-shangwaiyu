@@ -438,6 +438,13 @@ class MaterialCover extends StatelessWidget {
   /// 源头图加载失败(图床被墙/防盗链/404)时的回调:交给上层去"抓一张图"。
   final VoidCallback? onImageError;
 
+  /// 大卡右下角那行"种类小字"是否显示（v2.40）。
+  ///
+  /// 默认 true = 旧行为（左上类型胶囊 + 右下类型小字）。材料中心首页轮播卡已有
+  /// 左下难度徽标 + 左上类型胶囊，右下再写一遍同一行就成重复灰字 slop —— 卡片
+  /// 传 false 只留左上类型 + 左下 Lv；其它页面不传，行为完全不变。
+  final bool showKindText;
+
   const MaterialCover({
     super.key,
     required this.seed,
@@ -449,6 +456,7 @@ class MaterialCover extends StatelessWidget {
     this.levelLabel,
     this.localImagePath,
     this.onImageError,
+    this.showKindText = true,
   });
 
   @override
@@ -531,8 +539,8 @@ class MaterialCover extends StatelessWidget {
                     bottom: chrome.pad,
                     child: _levelPill(chrome),
                   ),
-                // ④ 大卡右下:种类小字(把左下让给难度胶囊)
-                if (coverShowKindText(w, h, hasImage: hasImage))
+                // ④ 大卡右下:种类小字(把左下让给难度胶囊);卡片可关掉(见 showKindText)
+                if (showKindText && coverShowKindText(w, h, hasImage: hasImage))
                   Positioned(
                     right: chrome.pad,
                     bottom: chrome.pad + 4,

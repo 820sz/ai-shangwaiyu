@@ -79,6 +79,7 @@ class RfHeroCard extends StatelessWidget {
     required this.eyebrow,
     required this.title,
     this.meta,
+    this.metaMaxLines = 1,
     this.cover,
     this.coverSize = 76,
     this.trailingValue,
@@ -98,6 +99,9 @@ class RfHeroCard extends StatelessWidget {
 
   /// 一句元信息（12：'上次读到 62% · 约 9 分钟'）
   final String? meta;
+
+  /// 元信息最多几行（默认 1；v2.40 助理 Hero 放一句完整建议时用 2~3 行）
+  final int metaMaxLines;
 
   /// 封面（文章插图/材料封面），必须真实存在——没有就不传，不要放占位图
   final Widget? cover;
@@ -163,7 +167,7 @@ class RfHeroCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         meta!,
-                        maxLines: 1,
+                        maxLines: metaMaxLines,
                         overflow: TextOverflow.ellipsis,
                         style: RfType.meta(s),
                       ),

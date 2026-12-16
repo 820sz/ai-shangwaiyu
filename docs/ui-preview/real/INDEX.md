@@ -1,8 +1,32 @@
-# 真实渲染图索引（v2.27.0 起；v2.39 新增见最上）
+# 真实渲染图索引（v2.27.0 起；v2.40 新增见最上）
 
-> 旧图 390×844 @3x = 1170×2532 PNG；**v2.39 起统一 393×852 @2x = 786×1704 PNG**；生产组件 + 假数据（不联网）。
+> 旧图 390×844 @3x = 1170×2532 PNG；**v2.39 起统一 393×852 @2x = 786×1704 PNG**（听力 v2.40 渲染为 780×1688，同一套页面）；生产组件 + 假数据（不联网）。
 > 看设计稿请用 `docs/ui-preview/real/*`；`build/ui_real/` 是测试运行时写出的临时副本（build/ 不入库）。
 > 方案稿（拍板用）在 `docs/ui-preview/plan/`。
+
+## v2.40（阅读器顶栏收起/整宽译文/丰富形式提示 · 按方向找重做 · 今日精读横滑轮播 · 助理每日任务 · 听力同步文稿+大图）
+
+| 文件 | 内容 |
+|---|---|
+| `v240-reader-topbar-visible-{light,dark}.png` | 读到中间上滑：顶栏（返回/进度/Aa）滑回来，渐隐底盖住下面正文、不再压字 |
+| `v240-reader-topbar-hidden-{light,dark}.png` | 继续下滑：顶栏滑出，正文占满顶部；工具坞仍在底部 |
+| `v240-reader-translation-{light,dark}.png` | 整宽译文卡：头部一行「中译」+ 追问/重翻小图标；15 号/1.72 正文占满整宽（旧左竖列+右菜单列挤窄已下线） |
+| `v240-reader-richform-toast-{light,dark}.png` | 丰富形式选「表格」后：系统提示「正在生成「表格」…，生成后排在…」+ 块位置的三步等待时间线 |
+| `v240-reader-richform-done-{light,dark}.png` | 生成完成：提示「「表格」生成完毕 + 查看」；生成块已出现在正文里 |
+| `v240-material-home-{light,dark}.png` | 首页今日精读真横滑轮播（PageView 露边 1/4）；封面只留左上类型 + 左下 Lv（重复类型标签已去） |
+| `v240-material-home-page2-{light,dark}.png` | 横滑到第 2 张（2/4），两侧露边、箭头/计数同步 |
+| `v240-material-home-{scrolled,scale13,stale}-*.png` | 滚动后紧凑顶栏 / 系统字号 1.3 / 旧缓存提示（保留） |
+| `v240-direction-{discover,mine}-{light,dark}.png` | 按方向找：副标题「来自 N 个公开源 · 按发布时间排序」；结果卡 = 中文主标题 + 英文原题 + 来源 + 日期 + 开始读/收藏/溢出；元信息卡只 2 行 + 换一批（池内下一批，不再有底部分页/继续找更多）；「我的」单页隐藏分页 |
+| `v240-direction-{empty,error}-{light,dark}.png` | 空态「这次没有找到新文章 + 刷新」；错误态「公开源这次都没连上 + 重试」（不再三句重复）；源失败行可点重试 |
+| `v240-tutor-today-{light,dark}.png` | 助理「今天做什么」：段头显眼「换一批 / 清空」；任务行自定义：标题完整 2–3 行（先复习 30 个到期词）、理由 2 行、分钟/进行中/开始按钮；Hero meta 两行不截断 |
+| `v240-tutor-today-refreshed-{light,dark}.png` | 「换一批」后按当前数据重排（12 个到期、2 次输出、读完一篇…），已完成/自建保留、不叠加 |
+| `v240-tutor-today-cleared-{light,dark}.png` | 「清空」后空态：未完成记跳过（复盘可见）、今天不再自动回填；点换一批/自己加一条才重新有任务 |
+| `v240-listening-transcript-{light,dark}.png` | 播放页「录音稿」：来源公开文稿、全文/跟随播放；当前句 accent+粗+淡底+左条，自动跟随；点句跳转 |
+| `v240-listening-artwork-{light,dark}.png` | 播放页大图（~200）：RSS itunes:image / 原文 og:image / 正文图，解 CDN 直链并下载缓存；页头拆成「听力 · NPR」+「Life Kit」、日期 11-27 |
+| `v240-listening-no-transcript-{light,dark}.png` | 无公开文稿的集：如实说「这一集的来源没有公开文稿…不会用 AI 文字冒充逐字稿」 |
+
+> 方案稿（拍板用）：`docs/ui-preview/plan/v240-home-carousel-{light,dark}.png` / `-page2-*`；`v240-direction-{discover,mine,empty,error}-*` 是生产实图，`v240-direction-{discover,mine}-{light,dark}.png` 旧预览已被实图覆盖；`v240-tutor-today-*` 为生产实图。
+> 阅读器 v2.40 渲染源码：`test/reader_v240_render_test.dart`；听力：`test/listening_v240_render_test.dart`；材料方向：`test/material_channel_render_test.dart`；首页：`test/v240_material_home_render_test.dart`；助理：`test/v240_tutor_home_render_test.dart`。
 
 ## 阅读器 v2.39（A 全玻璃默认 / B 纸面正文 + 玻璃外壳 / 工具箱保留）
 
@@ -34,7 +58,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `v239-listening-cover-light.png` / `v239-listening-cover-dark.png` | 播放页：148×148 圆角 20 真实封面（无 RSS 图时按单集页 og:image 抓取 / 缓存；失败回落耳机图标）；暂停图标/已缓冲/控制卡与 v2.38 同位 |
+| `v239-listening-cover-light.png` / `v239-listening-cover-dark.png` | 播放页：真实封面（RSS itunes:image / 单集页 og:image / 原文图 + 本地缓存；失败回落耳机图标）；**v2.40 重出**：封面放大 200、页头拆成「听力 · NPR / Life Kit」、日期 11-27，并带「01 录音稿（无文稿态）」区块 |
 
 ## 阅读器 C（历史 · 选型 C + 纸张三色 + 真实进度%）
 

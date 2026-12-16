@@ -212,12 +212,13 @@ class ReaderType {
   double get lead => body * 20 / baseBody;
   static const double leadHeight = 1.82;
 
-  /// 译文：13.5 / 1.8（默认 17 号正文时 = 13.5）
-  double get translation => body * 13.5 / baseBody;
-  static const double translationHeight = 1.8;
+  /// 译文：15 / 1.72（v2.40：译文卡改为整宽；中文正文 15 号比旧 13.5 好读，
+  /// 仍明显小于英文正文，不抢原文）
+  double get translation => body * 15 / baseBody;
+  static const double translationHeight = 1.72;
 
-  /// 译文上方「中译」小标：10.5 / 1.2 / +1.5
-  static const double transLabel = 10.5;
+  /// 译文卡头部「中译」小标：11 / 1.2 / +1.0
+  static const double transLabel = 11;
 
   /// 正文颜色在这里不进（由 ReaderPalette 决定），只有排印数值
 }

@@ -36,6 +36,10 @@ class FakeAudioPort implements ListeningAudioPort {
   int pauseCalls = 0;
   int speedCalls = 0;
 
+  /// v2.40：录音稿点句跳转断言用（记录每次 seek 的目标）
+  final List<Duration> seekCalls = <Duration>[];
+  Duration? lastSeek;
+
   /// 当前有几个 state 订阅者（切集后必须回到 1，不能叠成 2）
   int stateListeners = 0;
 
@@ -95,8 +99,24 @@ class FakeAudioPort implements ListeningAudioPort {
     pauseCalls++;
   }
 
+  /// 测试手动推进播放位置（模拟 `positionStream` 约每 80ms 的更新）
+  void emitPosition(Duration position) {
+    if (_pos.isClosed) return;
+    _pos.add(position);
+  }
+
+  /// 测试手动改总时长（如刚探测到时）
+  void emitDuration(Duration d) {
+    duration = d;
+    if (_dur.isClosed) return;
+    _dur.add(d);
+  }
+
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position) async {
+    seekCalls.add(position);
+    lastSeek = position;
+  }
 
   @override
   Future<void> skip({required int seconds}) async {}

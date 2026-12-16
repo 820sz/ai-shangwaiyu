@@ -36,6 +36,9 @@ class ArtCover extends StatefulWidget {
   /// 是否允许联网抓图(列表里的小图也允许;抓完落盘,后续零网络)
   final bool enableFetch;
 
+  /// 透传 [MaterialCover.showKindText]（v2.40）：false = 不画右下类型小字。
+  final bool showKindText;
+
   const ArtCover({
     super.key,
     required this.title,
@@ -46,6 +49,7 @@ class ArtCover extends StatefulWidget {
     this.radius = Radii.card,
     this.levelLabel,
     this.enableFetch = true,
+    this.showKindText = true,
   });
 
   @override
@@ -106,6 +110,7 @@ class _ArtCoverState extends State<ArtCover> {
       height: widget.height,
       radius: widget.radius,
       levelLabel: widget.levelLabel,
+      showKindText: widget.showKindText,
       // 源头图挂了(图床被墙/防盗链/404) → 换成抓来的图
       onImageError: () => unawaited(_kick(force: true)),
     );

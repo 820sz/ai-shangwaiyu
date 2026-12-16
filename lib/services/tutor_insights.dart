@@ -673,7 +673,16 @@ TutorInsight _habitInsight(InsightSource s) {
 ///
 /// 硬规则:每条 reason 必须来自真实数据(数字/来源),不编造;数据不足分支
 /// 只可以出现"约 X 分钟"这类操作时长。
-List<TaskSuggestion> suggestTutorTasks(InsightSource source, {int max = 4}) {
+///
+/// [maxReviewWords]（v2.40，可选）：传了就按"每日可承受复习量"限流 —— 到期词再多
+/// 也只派「先复习 N 个到期词」（N ≤ maxReviewWords，分钟按 N 估），剩余只在理由里
+/// 如实说「还有 X−N 个留到之后再清」。**不传 = 旧行为**（全量 due，其它调用方/
+/// 简报/旧测试完全不变）；助理每日计划传 30。
+List<TaskSuggestion> suggestTutorTasks(
+  InsightSource source, {
+  int max = 4,
+  int? maxReviewWords,
+}) {
   if (max <= 0) return const <TaskSuggestion>[];
   final tasks = <TaskSuggestion>[];
   final titles = <String>{};
@@ -691,11 +700,23 @@ List<TaskSuggestion> suggestTutorTasks(InsightSource source, {int max = 4}) {
 
   // 1) 到期复习:复习债永远第一优先(不还,后面学什么都记不住)
   if (due != null && due > 0) {
-    final minutes = _reviewMinutes(due);
+    final bool capOn = maxReviewWords != null && maxReviewWords > 0;
+    final int count = capOn && due > maxReviewWords ? maxReviewWords : due;
+    final bool limited = count < due;
+    final int minutes = _reviewMinutes(count);
     add(TaskSuggestion(
-      title: '复习 ${_formatInt(due)} 个到期词',
-      reason: '今天有 ${_formatInt(due)} 个词到期,按约 6 秒/词算约 $minutes 分钟;'
-          '先清账再加新词',
+      // 限流口径（每日计划）：标题只写今天先清多少；全量 due 只在理由里如实说
+      title: capOn
+          ? '先复习 ${_formatInt(count)} 个到期词'
+          : '复习 ${_formatInt(due)} 个到期词',
+      reason: limited
+          ? '今天有 ${_formatInt(due)} 个词到期,先清 ${_formatInt(count)} 个（约 $minutes 分钟）;'
+              '还有 ${_formatInt(due - count)} 个留到之后再清'
+          : (capOn
+              ? '今天有 ${_formatInt(due)} 个词到期,先清 ${_formatInt(count)} 个（约 $minutes 分钟）;'
+                  '先清账再加新词'
+              : '今天有 ${_formatInt(due)} 个词到期,按约 6 秒/词算约 $minutes 分钟;'
+                  '先清账再加新词'),
       minutes: minutes,
       action: TutorActionJumps.review,
       goalTag: TutorGoalTags.vocab,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../config/design_tokens.dart';
 import '../../models/learning_record.dart';
+import '../../services/tutor_daily_plan_store.dart';
 import '../../services/tutor_insights.dart';
 import '../../services/tutor_snapshot.dart';
 import '../../widgets/dash_kit.dart';
@@ -42,20 +43,114 @@ class TutorReviewScreen extends StatefulWidget {
 
 class _TutorReviewScreenState extends State<TutorReviewScreen> {
   late TutorDashboard _dash = widget.dashboard;
-  late List<Map<String, Object?>> _tasks = widget.dashboard.todayTasks;
+  late List<Map<String, Object?>> _tasks =
+      _sortedTasks(widget.dashboard.todayTasks);
 
+  /// 「换一批 / 清空」进行中（按钮置灰 + 服务层并发保护）
+  bool _planBusy = false;
+
+  /// 今天的任务按落库时间线排（与首页一致；snapshot 的 listTutorTasks 按
+  /// plan_date DESC，会把后加的自建任务排到最前，同一批数据两种顺序会打架）。
+  static List<Map<String, Object?>> _sortedTasks(
+    Iterable<Map<String, Object?>> rows,
+  ) {
+    final List<Map<String, Object?>> out = List<Map<String, Object?>>.of(rows);
+    out.sort((Map<String, Object?> a, Map<String, Object?> b) {
+      final int byAt = '${a['created_at'] ?? ''}'.compareTo('${b['created_at'] ?? ''}');
+      if (byAt != 0) return byAt;
+      final int ia = a['id'] is int ? a['id']! as int : 0;
+      final int ib = b['id'] is int ? b['id']! as int : 0;
+      return ia.compareTo(ib);
+    });
+    return out;
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// 静默重载：先走每日计划（跨天结算 / 首进今天排一次），再读 dashboard，
+  /// 这样 KPI/复盘结论/今天的任务都是结算后的同一份事实。
   Future<void> _reload() async {
     try {
-      final TutorDashboard next = await TutorSnapshotService.load();
+      final DateTime at = DateTime.now();
+      await TutorDailyPlan.ensureTodayPlan(now: at, source: _dash.source);
+      final TutorDashboard next = await TutorSnapshotService.load(now: at);
       if (!mounted) return;
       setState(() {
         _dash = next;
-        _tasks = next.todayTasks;
+        _tasks = _sortedTasks(next.todayTasks);
+        _planBusy = false;
       });
     } catch (_) {
       // 刷新失败保留旧数据(页面不至于变空)
+      if (mounted) setState(() => _planBusy = false);
     }
     await widget.onChanged?.call();
+  }
+
+  /// 「换一批」：删今天未完成 auto、保留自建/已完成；按当前数据重排（≤5 条）。
+  Future<void> _refreshPlan() async {
+    if (_planBusy) return;
+    setState(() => _planBusy = true);
+    try {
+      final TutorPlanOutcome out = await TutorDailyPlan.refreshTodayPlan(
+        now: DateTime.now(),
+        source: _dash.source,
+      );
+      if (!mounted) return;
+      await _reload();
+      if (!mounted) return;
+      if (out.inserted == 0 && out.deleted > 0) {
+        _snack('已移除旧未完成 ${out.deleted} 条；当前数据下没有可排的新建议');
+      } else if (out.inserted > 0) {
+        _snack('已换一批：新排 ${out.inserted} 条'
+            '${out.deleted > 0 ? '（旧未完成 ${out.deleted} 条已移除）' : ''}');
+      } else {
+        _snack('已按最新数据刷新：数据没变，今天的建议还是这批');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _planBusy = false);
+      _snack('换一批失败：$e');
+    }
+  }
+
+  /// 「清空」：今天未完成（auto/custom）记为跳过（复盘可见），已完成保留；
+  /// 今天不再自动回填（与首页同一服务、同一确认口径）。
+  Future<void> _clearPlan() async {
+    if (_planBusy) return;
+    final int openCount =
+        _tasks.where((Map<String, Object?> r) => isOpenTutorTaskRow(r)).length;
+    if (openCount == 0) return;
+    final bool ok = await showRfConfirm(
+      context,
+      title: '清空今天的任务？',
+      message: '未完成的 $openCount 条会记为「跳过」（复盘里看得到），已完成的保留；'
+          '今天不会再自动排任务，想重排就点「换一批」或回首页自己加一条。',
+      confirmLabel: '清空',
+      cancelLabel: '取消',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _planBusy = true);
+    try {
+      final TutorPlanOutcome out =
+          await TutorDailyPlan.clearTodayPlan(now: DateTime.now());
+      if (!mounted) return;
+      await _reload();
+      if (!mounted) return;
+      _snack(out.skipped > 0
+          ? '已清空今天：${out.skipped} 条记为跳过（复盘可查）'
+          : '今天没有未完成的任务');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _planBusy = false);
+      _snack('清空失败：$e');
+    }
   }
 
   Future<void> _openTask(Map<String, Object?> row) async {
@@ -273,8 +368,8 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
               ),
             ),
 
-            // ── 04 今天任务 ──
-            const DashSectionTitle(index: '04', title: '今天的任务'),
+            // ── 04 今天任务（同一批数据；与首页同一服务：换一批 / 清空）──
+            _todaySectionHead(d),
             DashCard(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Column(
@@ -283,7 +378,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Text(
-                        '今天还没有任务,回首页自己加。',
+                        _emptyTodayText(),
                         style: AppFont.bodyStyle.copyWith(
                           fontSize: 12,
                           height: 1.6,
@@ -304,6 +399,66 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
         ),
       ),
     );
+  }
+
+  /// 04 今天的任务 · 段头（带显眼的「换一批 / 清空」，与首页同一服务同一口径）。
+  Widget _todaySectionHead(DashTheme d) {
+    final bool hasOpen =
+        _tasks.any((Map<String, Object?> r) => isOpenTutorTaskRow(r));
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 10),
+      child: Row(
+        children: <Widget>[
+          Text(
+            '04',
+            style: AppFont.tagStyle.copyWith(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+              color: d.accent,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '今天的任务',
+            style: AppFont.headingStyle.copyWith(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w800,
+              color: d.ink,
+            ),
+          ),
+          const Spacer(),
+          RfSecondaryButton(
+            label: '换一批',
+            icon: Icons.refresh_rounded,
+            height: 32,
+            onPressed: _planBusy ? null : _refreshPlan,
+          ),
+          const SizedBox(width: 6),
+          RfSecondaryButton(
+            label: '清空',
+            icon: Icons.delete_sweep_outlined,
+            height: 32,
+            onPressed: _planBusy || !hasOpen ? null : _clearPlan,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 复盘页空态文案：区分清空过 / 都做完了 / 还没排（与首页口径一致）。
+  String _emptyTodayText() {
+    final bool hasSkipped =
+        _tasks.any((Map<String, Object?> r) => '${r['status'] ?? ''}' == 'skipped');
+    final bool hasDone =
+        _tasks.any((Map<String, Object?> r) => '${r['status'] ?? ''}' == 'done');
+    if (hasSkipped) {
+      return '今天已清空（未完成的记为跳过）；点「换一批」重新排，或回首页自己加一条。';
+    }
+    if (hasDone) {
+      return '今天的任务都完成了；想加练点「换一批」，或回首页自己加一条。';
+    }
+    return '今天还没有任务；点「换一批」按当前数据排今天的任务，或回首页自己加一条。';
   }
 
   Widget _insightRow(BuildContext context, DashTheme d, TutorInsight insight) {

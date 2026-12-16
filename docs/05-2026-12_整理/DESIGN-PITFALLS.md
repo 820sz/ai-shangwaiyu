@@ -1,4 +1,4 @@
-# 前端坑账本 · DESIGN-PITFALLS（2026-12-14 建；2026-12-16 v2.39 补充 L9-L12 / T10-T13 / D1-D3）
+# 前端坑账本 · DESIGN-PITFALLS（2026-12-14 建；2026-12-16 v2.39 补充 L9-L12 / T10-T13 / D1-D3；v2.40 补 L13-L18 / T14-T18 / D5-D6）
 
 > 为什么有这页：用户 12-14 明确说「设计的原则、bug 经验这些也要注意收集，因为后面要让你开发
 > 几套主题，到时候就不能再重复犯前端这些坑」。
@@ -20,6 +20,12 @@
 | L10 | B 纸面皮肤正文滚到屏幕底部，从悬浮玻璃工具坞下透出来 | 工具坞里看到正文残影，字和图标打架 | 底部铺一层 `page → 透明` 的**纸色渐隐**（高约 104 + 安全区）盖住正文；列表底部 padding 留够 `84 + 安全区`。全玻璃皮肤靠玻璃纸卡自己裁边，不需要 |
 | L11 | 悬浮玻璃工具坞用整条不透明顶条来"不压字" | 顶条厚、和 Rf 语言不一致 | 顶栏改成几枚玻璃圆钮浮在页面底上（返回 / 进度胶囊 / Aa），正文从顶栏 Row 下面开始滚；工具坞同理（悬浮、底部留 ~10px） |
 | L12 | 段落小标/译文小标沿用旧 C 的 8.5/10.5 号 | 小字发虚、和全局字阶不一致 | 阅读器小标也守 Rf 最小 12（badge 11）：chunk 小标 12、译文小标 10.5+；正文默认 17/1.8（对齐方案稿 A/B） |
+| L13 | 顶栏做成叠层但**没有底色** | 下滑后正文从顶栏按钮下面穿过：返回/进度/Aa 直接压在字上（v2.40 第一次渲染实拍） | 叠层顶栏必须带**渐隐底**（玻璃皮肤 = `alphaBlend(s.glass, pageBg)`，纸面 = `p.page`；顶部不透明、向下 10px 渐隐到透明），正文初始顶部让出 `顶栏高 + 间距`。收起时整块（含渐隐）一起滑走 |
+| L14 | 程序化跳转（进度菜单「跳到底部」/目录/「查看」）也按"下滑"处理 | 跳到底后顶栏被收掉，用户想再点胶囊回顶时找不到按钮（v2.39 进度测试失败） | 程序化 `jumpTo/animateTo` 期间 `_suppressTopBarHide=true`：跳的过程保持顶栏可见，跳完恢复；只有**用户手滑**向下才收起。跳完下一帧重置 `_lastScrollOffset`，避免下一次手滑被当成反方向 |
+| L15 | 悬浮 SnackBar 默认贴底，阅读器有底部工具坞 | 提示条压在工具坞上/被挡住，「查看/重试」点不到（v2.40 richform 测试实拍） | 阅读器里的 SnackBar 统一 `margin: fromLTRB(16,0,16, 96 + 底部安全区)`，抬到工具坞上方；开始/完成/失败都走同一个 `_showGenerationSnack` |
+| L16 | 译文卡用「左标签竖列 + 正文 + 右菜单列」的三列 Row | 390dp 宽下中文被挤成细长条、一屏放不下几句（用户 2026-12-16 截图） | 译文用**整宽卡**：头部一行放 `中译` + 追问/重翻小图标（只占 2 个 32px 位），正文 15 号/1.72 占满整宽；不要再给标签/菜单各留一列 |
+| L17 | `showDialog` 返回后立刻 `dispose()` 两个 `TextEditingController` | 弹窗退场动画还在 build `TextField` → `A TextEditingController was used after being disposed`，后续刷新被异常打断（v2.40 加自定义任务的真实 bug；测试里表现为「加进去的任务不出现」） | 弹窗做成 `StatefulWidget`，controller 归它自己持有、在它的 `dispose()` 释放；`Navigator.pop` 回结果 record，由调用方落库/刷新。不要在调用方法里手动 dispose 对话框里的 controller |
+| L18 | Hero 的 `meta` 只给一行 | 助理页「今天」建议被截成「…从下面任意一件小事开始，做…」（用户：显示了一点点后面就省略，UI 利用率低） | `RfHeroCard` 加可选 `metaMaxLines`（默认 1，兼容其它页）；助理 Hero 传 2~3 行，并让文案本身简短；标题/任务行同样不要用单行 `RfListRow` 硬塞长文案 |
 
 ## 二、材质 / 视觉
 
@@ -41,6 +47,8 @@
 | D2 | 快照只存不刷新（无 TTL） | `MaterialChannelStore.loadSnapshot` 无过期判断 → 用户永远看到旧结果；TTL（12h）过期要**自动替换刷新**（保留旧结果直到新一批到，失败如实保留），下拉刷新要真的联网 |
 | D3 | 打开候选时写死 `sourceId:'npr'` | 加多源后 gutenberg/arxiv 等会走错抓取器；候选数据必须带 `sourceId` 并在 `OriginalHit` 里原样传 |
 | D4 | 今日精读候选池只有 2 个源 + 书架 | 书架未读完那几篇天天在池里 → 看起来"不更新"；扩到实测可达的多源（npr/nasa/sciencedaily/gutenberg/arxiv）、按发布时间新→旧 + 当日缓存 TTL + 换一批真换 |
+| D5 | 「按方向找」把泛英文词（`science technology news`）交给官方搜索 | 搜回来的是官网**栏目/索引页**（`Nature News & Comment` + 站点简介），不是文章；卡片又没有中文标题，还叠 snippet/覆盖率/B2/权威度 → 用户说"文字一塌糊涂"。正解：按方向映射**实测可达的公开源 feed**（NPR 主题/ScienceDaily/Phys.org/Smithsonian/Ars/Verge/WIRED/Fast Company/Gutenberg/arXiv），只收文章级条目；标题清洗 + 批量中文译名（Hive 缓存）+ 只留来源/日期；需求走独立的「找材料」 |
+| D6 | 用扩展名判断 RSS 图片（`itunes:image`） | NPR 的 `itunes:image href` 是 `brightspotcdn.com/dims3/...format/jpg/?url=<S3>`，**没有 `.jpg` 结尾** → `FeedParser.imageOf` 整条丢掉 → 播放页只有耳机。正确：`itunes:image`/`media:thumbnail` 的 href/url 只要是 http(s) 就收（`media:content` 才看 type/扩展名）；CDN 包装 URL 解 `url=` 拿 S3 直链并下载字节本地缓存；RSS 有图也后台升级原文 `og:image`/正文图；日期走 `parseFeedPublished`+`materialDateFormatDay`，绝不裸显 RFC822 |
 
 ## 四、测试（这一条最贵，2026-12-13 一晚返工两次）
 
@@ -59,6 +67,11 @@
 | T11 | 用初始 `maxScrollExtent` 断言「跳到底部」 | `ListView.builder` 的 max 是**估算值**，滚到末段会被修正（初值 2913、真实 2263）→ 断言"pixels ≈ maxScrollExtent"会先过冲再回落；正确写法：多推几帧（pump+runAsync 轮转）等稳定，再断言 `pixels ≈ maxScrollExtent` 与徽标 99% |
 | T12 | `find.text('目录')` / `'工具箱'` 断言唯一 | 工具坞标签与弹层标题同名 → `findsNWidgets(2)` 失败；用 `findsWidgets`，或用弹层独有文案（`共 6 节` / `阅读设置`）或 Key 断言 |
 | T13 | 模态底部弹层只 pump 360+160ms 就截图/断言 | Flutter 3.44 的 M3 底部弹层动画比 520ms 长：截图里 sheet 还在半路、最后一组行被屏底裁掉（当时以为是布局 bug）。改为连推 `4 × 300ms`（`settleSheet`），并加断言「最后一组行 bottom ≤ 屏高」 |
+| T14 | 渲染图里 SnackBar / `RichText` 的中文变成方块（Ahem） | v2.40 实拍：`AppTheme.snackBarTheme.contentTextStyle` 是裸 `TextStyle`（不继承 `textTheme.apply`），`RichText` 也不继承 `DefaultTextStyle` → 真实测试字体下掉到 Ahem。修法：①`waiting.dart` 的 RichText 显式带 `DefaultTextStyle.of(context).style.fontFamily/Fallback`（顺带修真机自定义字体）；②渲染测试 theme 给 `snackBarTheme.contentTextStyle` 补 `fontFamily: _cjk` + `fontFamilyFallback: ['Roboto']`。真机系统字体能兜底，但渲染验收必须让字出来 |
+| T15 | 提示条刚出现就 `tap` 它的动作 | `hideCurrentSnackBar` + 新 `showSnackBar` 有退场/入场动画；`find.text('查看')` 已经找到但还在动画里，tap 命中别处（v2.40 richform 测试）。文字出现后再 `pump 400~500ms` 等动画结束再点；不要用 `warnIfMissed:false` 骗过 |
+| T16 | 给「进程级 in-flight 合并」的服务在 `tester.runAsync` 里再调一次 | `TutorDailyPlan._ensureInFlight` 合并了前一次（fake zone 发起、尚未完成）的 future；测试又在 `runAsync` 里 `await` 它，而 runAsync 内不能 `pump` → 续体永不推进，挂到超时（v2.40 clear 测试）。写法：在测试区先启动 `final f = ensureTodayPlan(...)`，用 `settleTutor` 交替 `pump`+`runAsync` 推进，再 `await f`；或 `@visibleForTesting` 等待 in-flight 清空。服务本身不用改 |
+| T17 | widget 测试里 `Image.file` 直接进页面 + 上一用例 dispose 的 fire-and-forget 写盘 | 假时钟下读盘 future 挂住；上一用例退出落盘的 Hive 写与下一用例 `runAsync(Hive.put)` 抢队列 → 随机挂死（听力封面/播放页测试）。修法：先 `runAsync(precacheImage)` 再 pump 页面；预置缓存挪到 `setUpAll` 一次写完，别在每用例里跟退出写盘抢 |
+| T18 | 测试期望凭记忆写建议标题/数量 | 真实 `suggestTutorTasks` 的标题是 `写一段:中译英回译或写 3 句`、`先复习 30 个到期词`；`refresh` 只按「同标题/同 kind+标题」去重，已完成旧标题不会挡住当前新标题 → 期望 2 条实际 3 条。测试要么引用 `dailySuggestions(source)` 的真实输出，要么先确认口径；不要为让测试绿去改生产去重规则 |
 
 ## 五、发布
 

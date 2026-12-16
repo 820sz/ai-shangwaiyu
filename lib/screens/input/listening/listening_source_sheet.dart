@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 
 import '../../../config/v4_theme.dart';
 import '../../../services/listening/listening_catalog.dart';
+import '../../../services/listening/listening_display.dart';
 import '../../../services/listening/listening_probe.dart';
 import '../../../services/listening/listening_source.dart';
 import '../../../widgets/rf/rf.dart';
@@ -240,9 +241,11 @@ class _ListeningSourceSheetBodyState extends State<ListeningSourceSheetBody> {
         for (int i = 0; i < eps.length; i++)
           RfListRow(
             title: eps[i].title,
-            subtitle: (eps[i].published ?? '').isEmpty
-                ? '点开收听'
-                : eps[i].published,
+            // v2.40:不直接显示 RFC822 原始串；统一成 今天/昨天/MM-DD 口径
+            subtitle: () {
+              final String day = listeningPublishedLabel(eps[i].published);
+              return day.isEmpty ? '点开收听' : day;
+            }(),
             icon: Icons.play_circle_outline_rounded,
             tintIndex: i % 4,
             // v2.35:域名进过失败账本的单集先标灰,别让用户点进去才失望

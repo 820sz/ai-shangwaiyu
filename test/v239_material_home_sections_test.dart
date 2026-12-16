@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:readflow/config/theme.dart';
 import 'package:readflow/screens/input/material_hub/material_hub_home_view.dart';
-import 'package:readflow/services/material_daily.dart';
 import 'package:readflow/services/material_need.dart';
 import 'package:readflow/services/material_taxonomy.dart';
 
@@ -130,17 +129,25 @@ void main() {
   testWidgets('卡片动作：开始阅读 / 换一篇 / 原文链接 / 不感兴趣 各走各的回调', (tester) async {
     final _Recorder r = await pumpHub(tester);
 
-    expect(find.text('开始阅读'), findsOneWidget);
-    await tapVisible(tester, find.text('开始阅读'));
+    // v2.40 轮播：第 2 张邻卡也会被 build；用 hitTestable 取当前这一张的动作。
+    // 卡片在首屏直接可见，用 tap 即可 —— 别对 PageView 里的按钮调 ensureVisible：
+    // 那会让 PageView 的 Scrollable 把按钮滚到视口左缘，邻卡的按钮也跟着可点。
+    Future<void> tapCard(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pump(const Duration(milliseconds: 140));
+    }
+
+    expect(find.text('开始阅读').hitTestable(), findsOneWidget);
+    await tapCard(find.text('开始阅读').hitTestable());
     expect(r.opened, <String>['Alpha story']);
 
-    await tapVisible(tester, find.text('换一篇'));
+    await tapCard(find.text('换一篇').hitTestable());
     expect(r.shuffle, 1);
 
-    await tapVisible(tester, find.text('原文链接'));
+    await tapCard(find.text('原文链接').hitTestable());
     expect(r.originals, <String>['https://example.com/alpha']);
 
-    await tapVisible(tester, find.byTooltip('不感兴趣'));
+    await tapCard(find.byTooltip('不感兴趣').hitTestable());
     expect(r.hidden, <String>['https://example.com/alpha']);
     expect(tester.takeException(), isNull);
   });

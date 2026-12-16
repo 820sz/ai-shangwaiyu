@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart' show IconData, Icons;
 
 import 'api_endpoint.dart';
@@ -712,6 +713,19 @@ String buildUserPrompt(MaterialBlockKind kind, String text, {int chunkIndex = -1
   return '$at请把下面这段原文整理成「${kind.label}」:\n\n"""\n${text.trim()}\n"""';
 }
 
+/// 仅测试用:替换真正生成(不联网)。[generateBlocks] 开头检查;测试结束清回 null。
+///
+/// 为什么需要:阅读器要验「点丰富形式 → 立刻看到正在生成 → 完成提示」这两拍,
+/// 但真实生成要调模型。注入假生成器后,测试验的仍是生产 UI 的同一段提示代码。
+@visibleForTesting
+Future<MaterialBlocksResult> Function({
+  required int materialId,
+  required String text,
+  required MaterialBlockKind kind,
+  String? title,
+  int chunkIndex,
+})? debugGenerateBlocksOverride;
+
 /// 让 AI 把 [text] 整理成 [kind],**解析成功后落库**,返回结果。
 ///
 /// 全链路不抛异常:未配置 Key / 网络失败 / JSON 读不懂 / 结构不对,
@@ -723,6 +737,16 @@ Future<MaterialBlocksResult> generateBlocks({
   String? title,
   int chunkIndex = -1,
 }) async {
+  final override = debugGenerateBlocksOverride;
+  if (override != null) {
+    return override(
+      materialId: materialId,
+      text: text,
+      kind: kind,
+      title: title,
+      chunkIndex: chunkIndex,
+    );
+  }
   final api = DeepseekBlocksApi();
   if (!api.isConfigured) {
     return MaterialBlocksResult(

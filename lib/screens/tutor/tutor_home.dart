@@ -10,6 +10,7 @@ import '../../providers/vocab_provider.dart';
 import '../../services/database.dart';
 import '../../services/learner_model_store.dart';
 import '../../services/tutor_briefing.dart';
+import '../../services/tutor_daily_plan_store.dart';
 import '../../services/tutor_engine.dart';
 import '../../services/tutor_insights.dart';
 import '../../services/tutor_snapshot.dart';
@@ -62,6 +63,9 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
   String _lastChatLine = '';
   bool _loading = true;
 
+  /// 「换一批 / 清空」进行中（按钮置灰 + 服务层还有进程级并发保护）
+  bool _planBusy = false;
+
   @override
   void initState() {
     super.initState();
@@ -92,37 +96,23 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
       );
       final LearnerSnapshot snap = dash.snapshot;
 
-      // 今日任务:没有就按五维建议落库一次(每天一份,不覆盖已有)
-      List<Map<String, Object?>> rows = dash.todayTasks;
-      if (rows.isEmpty && dash.suggestions.isNotEmpty) {
-        for (final TaskSuggestion s in dash.suggestions) {
-          await DatabaseService.insertTutorTask(
-            planDate: snap.now,
-            kind: s.action,
-            title: s.title,
-            targetMinutes: s.minutes,
-            origin: 'auto',
-            goalTag: s.goalTag,
-            payload: <String, Object?>{
-              'reason': s.reason,
-              'jump': s.action,
-              'jumpArg': null,
-            },
-          );
-        }
-        rows = await DatabaseService.listTutorTasks(
-          planDate: _dateKey(snap.now),
-          limit: 30,
-        );
-      }
+      // v2.40 每日计划：首次进今天最多自动排一次（已有今天任务/已清空不回填；
+      // 跨天旧 pending/active 在 ensure 里结算为 expired，旧实现会永久堆积）。
+      final TutorPlanOutcome plan = await TutorDailyPlan.ensureTodayPlan(
+        now: snap.now,
+        source: dash.source,
+      );
+      final TutorDashboard withToday =
+          TutorDailyPlan.withTodayTasks(dash, plan.todayTasks);
 
       final List<Map<String, Object?>> msgs =
           await DatabaseService.getTutorMessages(limit: 20);
       if (!mounted) return;
       setState(() {
-        _dash = dash;
+        _dash = withToday;
         _snapshot = snap;
-        _taskRows = rows;
+        _taskRows = plan.todayTasks;
+        _planBusy = false;
         _lastChatLine =
             msgs.isEmpty ? '' : '${msgs.last['content'] ?? ''}'.replaceAll('\n', ' ');
         _loading = false;
@@ -136,11 +126,6 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
         SnackBar(content: Text('诊断数据读取失败:$e')),
       );
     }
-  }
-
-  static String _dateKey(DateTime at) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${at.year}-${two(at.month)}-${two(at.day)}';
   }
 
   // ── 跳转 ──────────────────────────────────────────────────────────
@@ -331,56 +316,108 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
     }
   }
 
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// 「换一批」：按当前真实数据重排今天（删旧未完成 auto；保留自建/已完成；
+  /// 跨天旧任务照常结算；同一时间只跑一次由服务层并发保护兜底）。
+  Future<void> _refreshPlan() async {
+    final TutorDashboard? dash = _dash;
+    final LearnerSnapshot? snap = _snapshot;
+    if (dash == null || snap == null || _planBusy) return;
+    final List<String> beforeOpen =
+        _todayList().map((BriefToday t) => t.title).toList();
+    setState(() => _planBusy = true);
+    try {
+      final TutorPlanOutcome out = await TutorDailyPlan.refreshTodayPlan(
+        now: snap.now,
+        source: dash.source,
+      );
+      if (!mounted) return;
+      setState(() {
+        _planBusy = false;
+        _taskRows = out.todayTasks;
+        _dash = TutorDailyPlan.withTodayTasks(dash, out.todayTasks);
+      });
+      final List<String> afterOpen =
+          _todayList().map((BriefToday t) => t.title).toList();
+      final bool same = beforeOpen.join('\u0000') == afterOpen.join('\u0000');
+      if (out.inserted == 0 && out.deleted > 0) {
+        _snack('已移除旧未完成 ${out.deleted} 条；当前数据下没有可排的新建议');
+      } else if (same) {
+        _snack('已按最新数据刷新：数据没变，今天的建议还是这批');
+      } else {
+        _snack('已换一批：新排 ${out.inserted} 条'
+            '${out.deleted > 0 ? '（旧未完成 ${out.deleted} 条已移除）' : ''}');
+      }
+      WidgetService.sync();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _planBusy = false);
+      _snack('换一批失败：$e');
+    }
+  }
+
+  /// 「清空」：未完成（auto/custom）记为跳过（复盘可见），已完成保留；
+  /// 今天不再自动回填；只有换一批 / 自己加一条才会重新有任务。
+  Future<void> _clearPlan() async {
+    final TutorDashboard? dash = _dash;
+    final LearnerSnapshot? snap = _snapshot;
+    if (dash == null || snap == null || _planBusy) return;
+    final int openCount = _todayList().length;
+    if (openCount == 0) return;
+    final bool ok = await showRfConfirm(
+      context,
+      title: '清空今天的任务？',
+      message: '未完成的 $openCount 条会记为「跳过」（复盘里看得到），已完成的保留；'
+          '今天不会再自动排任务，想重排就点「换一批」或自己加一条。',
+      confirmLabel: '清空',
+      cancelLabel: '取消',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _planBusy = true);
+    try {
+      final TutorPlanOutcome out =
+          await TutorDailyPlan.clearTodayPlan(now: snap.now);
+      if (!mounted) return;
+      setState(() {
+        _planBusy = false;
+        _taskRows = out.todayTasks;
+        _dash = TutorDailyPlan.withTodayTasks(dash, out.todayTasks);
+      });
+      _snack(out.skipped > 0
+          ? '已清空今天：${out.skipped} 条记为跳过（可在复盘里看）'
+          : '今天没有未完成的任务');
+      WidgetService.sync();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _planBusy = false);
+      _snack('清空失败：$e');
+    }
+  }
+
   /// 自定义任务(用户说了算)
   Future<void> _addCustomTask() async {
-    final TextEditingController titleCtrl = TextEditingController();
-    final TextEditingController minCtrl = TextEditingController(text: '15');
-    final bool? ok = await showDialog<bool>(
+    // v2.40 修：输入框 controller 归 `_AddCustomTaskDialog` 自己持有/释放 —— 旧实现
+    // 在 `showDialog` 返回后立刻 dispose，退场动画还在 build TextField 就抛
+    // "A TextEditingController was used after being disposed"，打断后面的刷新。
+    final ({String title, int minutes})? result =
+        await showDialog<({String title, int minutes})>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('加一条自己的任务'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextField(
-              controller: titleCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '做什么',
-                hintText: '例如:把昨天的作文重写一遍',
-              ),
-            ),
-            const SizedBox(height: RfGap.xs),
-            TextField(
-              controller: minCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '预计分钟'),
-            ),
-          ],
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('加入今天'),
-          ),
-        ],
-      ),
+      builder: (BuildContext ctx) => const _AddCustomTaskDialog(),
     );
-    final String title = titleCtrl.text.trim();
-    final int minutes = int.tryParse(minCtrl.text.trim()) ?? 15;
-    titleCtrl.dispose();
-    minCtrl.dispose();
-    if (ok != true || title.isEmpty) return;
+    if (result == null || result.title.isEmpty || !mounted) return;
     try {
       await DatabaseService.insertTutorTask(
         planDate: DateTime.now(),
         kind: 'custom',
-        title: title,
-        targetMinutes: minutes.clamp(1, 600),
+        title: result.title,
+        targetMinutes: result.minutes.clamp(1, 600),
         origin: 'custom',
         status: 'pending',
       );
@@ -444,8 +481,9 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
       dailyLogs: logs.cast(),
       now: snap.now,
     );
-    final List<BriefToday> today = _todayList(b);
+    final List<BriefToday> today = _todayList();
     final int totalMinutes = _totalMinutes(today);
+    final _EmptyToday empty = _emptyToday(today);
     final Map<String, num> metrics = dash.review.metrics;
     final int planned = (metrics['planned'] ?? 0).toInt();
     final int done = (metrics['done'] ?? 0).toInt();
@@ -468,13 +506,12 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
             RfHeroCard(
               eyebrow: '今天',
               title: today.isEmpty
-                  ? '今天还没有排任务'
+                  ? empty.heroTitle
                   : '今天有 ${today.length} 件事 · 约 $totalMinutes 分钟',
-              meta: today.isEmpty
-                  ? (b.dueWords > 0
-                      ? '有 ${b.dueWords} 个到期词，先清一件。'
-                      : '在「更多」里加一条自己的任务，或先做一次速测。')
-                  : b.lead,
+              meta: today.isEmpty ? empty.heroMeta : b.lead,
+              // v2.40：Hero 的建议句是给人看的完整一句（旧默认 maxLines:1 在 390dp 上
+              // 被截成「…从下面任意一件小事开始，做…」，和任务标题被截同一类问题）。
+              metaMaxLines: 2,
               trailingValue: b.dueWords > 0 ? '${b.dueWords}' : null,
               trailingLabel: b.dueWords > 0 ? '个到期词' : null,
             ),
@@ -483,25 +520,69 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
               RfNotice(text: b.reminder!),
             ],
 
-            // ── 01 今天做什么:3~5 条（标题 / 时长 / 开始）──
-            const RfSectionTitle(index: '01', title: '今天做什么'),
+            // ── 01 今天做什么:至多 5 条（自定义行：标题完整换行 / 理由 2 行）──
+            // v2.40：段头右侧显眼「换一批」「清空」（清空有确认，未完成记跳过；
+            // 今日计划走 TutorDailyPlan 同一服务，不在页面里自己插建议）。
+            RfSectionTitle(
+              index: '01',
+              title: '今天做什么',
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  RfSecondaryButton(
+                    label: '换一批',
+                    icon: Icons.refresh_rounded,
+                    height: 34,
+                    onPressed: _planBusy ? null : _refreshPlan,
+                  ),
+                  const SizedBox(width: 6),
+                  RfSecondaryButton(
+                    label: '清空',
+                    icon: Icons.delete_sweep_outlined,
+                    height: 34,
+                    onPressed: _planBusy || today.isEmpty ? null : _clearPlan,
+                  ),
+                ],
+              ),
+            ),
             RfCard(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
               child: today.isEmpty
                   ? RfEmptyState(
                       compact: true,
-                      icon: Icons.event_available_outlined,
-                      title: '今天还没有任务',
-                      hint: '助理还没排建议；也可以自己加一条。',
-                      action: RfSecondaryButton(
-                        label: '自己加一条',
-                        onPressed: _addCustomTask,
+                      icon: empty.icon,
+                      title: empty.stateTitle,
+                      hint: empty.stateHint,
+                      action: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          RfSecondaryButton(
+                            label: '换一批',
+                            icon: Icons.refresh_rounded,
+                            height: 38,
+                            onPressed: _planBusy ? null : _refreshPlan,
+                          ),
+                          const SizedBox(width: 8),
+                          RfSecondaryButton(
+                            label: '自己加一条',
+                            icon: Icons.add_rounded,
+                            height: 38,
+                            onPressed: _addCustomTask,
+                          ),
+                        ],
                       ),
                     )
                   : Column(
                       children: <Widget>[
-                        for (var i = 0; i < today.length; i++)
-                          _taskRow(today[i], i, today.length),
+                        for (var i = 0; i < today.length; i++) ...<Widget>[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              thickness: 0.8,
+                              color: RfGlass.hairline(V4Skin.of(context)),
+                            ),
+                          _taskRow(context, today[i], i),
+                        ],
                       ],
                     ),
             ),
@@ -588,22 +669,110 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
     );
   }
 
-  /// 今天任务的一行:标题 / 副标(依据) / 时长 / 开始。
-  Widget _taskRow(BriefToday item, int index, int total) {
-    return RfListRow(
-      title: item.title,
-      subtitle: item.detail.isEmpty ? _statusText(item.status) : item.detail,
-      icon: _iconOf(item.status),
-      tintIndex: index % 4,
-      trailingText: _minutesOfItem(item) > 0 ? '${_minutesOfItem(item)} 分钟' : null,
-      trailing: RfPillButton(
-        label: item.status == 'active' ? '继续' : (item.rawId == null ? '加进今天' : '开始'),
-        icon: item.rawId == null ? Icons.add_rounded : Icons.play_arrow_rounded,
-        onTap: () => _startToday(item),
-      ),
-      showChevron: false,
-      last: index == total - 1,
+  /// 今天任务的一行（v2.40 自定义行，不再用单行截断的 `RfListRow`）。
+  ///
+  /// 用户 2026-12-16 下午：「『今天做什么』的显示也很烂，字体显示了一点点后面就
+  /// 省略了，ui 利用率很低。」旧 `RfListRow` 标题/副标都 `maxLines: 1`，右侧还要
+  /// 塞分钟 + 开始按钮 → 390dp 宽下标题只剩几个字。
+  /// 现在：图标底座 + 标题**完整换行**（最多 3 行，长自定义标题才省略）+ 右侧
+  /// 「开始/继续」；理由整行 2 行（不挤标题）；分钟/进行中另起一行贴在标题下。
+  Widget _taskRow(BuildContext context, BriefToday item, int index) {
+    final V4Skin s = V4Skin.of(context);
+    final bool active = item.status == 'active';
+    final int minutes = _minutesOfItem(item);
+    final String reason = item.detail.trim();
+    return RfTapScale(
       onTap: () => _openTaskDetail(item),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: 34,
+                  height: 34,
+                  margin: const EdgeInsets.only(top: 1),
+                  decoration: BoxDecoration(
+                    gradient: RfGlass.tileGradient(s, index % 4),
+                    borderRadius: BorderRadius.circular(RfRadius.tile),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    active
+                        ? Icons.play_circle_outline_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 18,
+                    color: s.ink,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    item.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: RfType.rowTitle(s).copyWith(
+                      fontSize: 15.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                RfPillButton(
+                  label: active ? '继续' : '开始',
+                  icon: Icons.play_arrow_rounded,
+                  onTap: () => _startToday(item),
+                ),
+              ],
+            ),
+            if (reason.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(left: 44),
+                child: Text(
+                  reason,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: RfType.meta(s).copyWith(height: 1.5),
+                ),
+              ),
+            ],
+            if (minutes > 0 || active) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.only(left: 44),
+                child: Row(
+                  children: <Widget>[
+                    if (minutes > 0) ...<Widget>[
+                      Icon(Icons.schedule_rounded, size: 13, color: s.inkFaint),
+                      const SizedBox(width: 4),
+                      Text('约 $minutes 分钟', style: RfType.meta(s)),
+                    ],
+                    if (minutes > 0 && active) const SizedBox(width: 10),
+                    if (active)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: s.accent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(RfRadius.pill),
+                        ),
+                        child: Text(
+                          '进行中',
+                          style: RfType.badge(s).copyWith(color: s.accent),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -689,15 +858,16 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
 
   // ── 简报 → 展示模型 ────────────────────────────────────────────────
 
-  /// 今天任务:优先取落库任务(最多 5 条),一条都没有时退回简报里的建议。
+  /// 今天任务：只从**落库的今天任务**里取未完成（pending/active），最多 5 条。
   ///
-  /// 简报侧 `Briefing.today` 只保留 3 条(它服务"一句话标题"),首页列表要
-  /// 3~5 条,所以这里按同一份 `todayTasks` 重新取、不查库。
-  List<BriefToday> _todayList(Briefing b) {
+  /// v2.40：不再在为空时退回 `b.today`（简报里的建议行）—— 清空后必须真的是空态，
+  /// 不能一边写着"今天已清空"一边又把建议当任务摆出来；只有换一批/自己加一条才会
+  /// 重新出现任务。已完成/已跳过/已过期不在今日列表显示（复盘里仍能看）。
+  List<BriefToday> _todayList() {
     final List<BriefToday> out = <BriefToday>[];
     for (final Map<String, Object?> row in _taskRows) {
       final String status = _statusOf(row);
-      if (status == 'done' || status == 'skipped') continue;
+      if (status != 'pending' && status != 'active') continue;
       if (out.length >= 5) break;
       final Object? payload = row['payload'];
       final String reason = payload is Map ? '${payload['reason'] ?? ''}'.trim() : '';
@@ -716,7 +886,41 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
         ),
       );
     }
-    return out.isEmpty ? b.today : out;
+    return out;
+  }
+
+  /// 空列表时的口径（hero / 空态文案）：区分「清空过」「今天的都做完了」「还没排」。
+  _EmptyToday _emptyToday(List<BriefToday> today) {
+    if (today.isNotEmpty) return const _EmptyToday('', '', '', '', Icons.event_available_outlined);
+    final bool hasSkipped =
+        _taskRows.any((Map<String, Object?> r) => _statusOf(r) == 'skipped');
+    final bool hasDone =
+        _taskRows.any((Map<String, Object?> r) => _statusOf(r) == 'done');
+    if (hasSkipped) {
+      return const _EmptyToday(
+        '今天已清空',
+        '未完成的记为跳过（复盘里看得到）；点「换一批」重新排，或自己加一条。',
+        '今天已清空',
+        '不想做的已记为跳过，复盘里能看到；换一批或自己加一条才会重新有任务。',
+        Icons.clear_all_rounded,
+      );
+    }
+    if (hasDone) {
+      return const _EmptyToday(
+        '今天的任务已完成',
+        '想加练就点「换一批」，或自己加一条。',
+        '今天的任务已完成',
+        '换一批会按当前数据重排；也可以自己加一条。',
+        Icons.task_alt_rounded,
+      );
+    }
+    return const _EmptyToday(
+      '今天还没有排任务',
+      '点「换一批」按当前数据排今天的任务，或自己加一条。',
+      '今天还没有任务',
+      '点「换一批」按当前数据排今天的任务，或自己加一条。',
+      Icons.event_available_outlined,
+    );
   }
 
   static String _statusOf(Map<String, Object?> row) =>
@@ -728,12 +932,6 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
         'active' => '进行中',
         'suggestion' => '助理建议',
         _ => '待做',
-      };
-
-  static IconData _iconOf(String status) => switch (status) {
-        'active' => Icons.play_circle_outline_rounded,
-        'suggestion' => Icons.lightbulb_outline_rounded,
-        _ => Icons.radio_button_unchecked_rounded,
       };
 
   static int _minutesOfItem(BriefToday item) {
@@ -767,6 +965,88 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
   }
 }
 
+/// 「加一条自己的任务」弹窗：两个 `TextEditingController` 归弹窗自己持有，
+/// 在它自己的 `dispose` 里释放（退场动画期间 TextField 还会再 build 一次）。
+/// 关闭时回 `(title, minutes)`（取消回 null），由调用方落库后刷新。
+class _AddCustomTaskDialog extends StatefulWidget {
+  const _AddCustomTaskDialog();
+
+  @override
+  State<_AddCustomTaskDialog> createState() => _AddCustomTaskDialogState();
+}
+
+class _AddCustomTaskDialogState extends State<_AddCustomTaskDialog> {
+  final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _minCtrl = TextEditingController(text: '15');
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _minCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final String title = _titleCtrl.text.trim();
+    final int minutes = int.tryParse(_minCtrl.text.trim()) ?? 15;
+    Navigator.of(context).pop((title: title, minutes: minutes));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('加一条自己的任务'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          TextField(
+            controller: _titleCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '做什么',
+              hintText: '例如:把昨天的作文重写一遍',
+            ),
+          ),
+          const SizedBox(height: RfGap.xs),
+          TextField(
+            controller: _minCtrl,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: '预计分钟'),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('加入今天'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 今天没有未完成任务时的口径（hero 标题/说明 + 空态卡片文案/图标）。
+class _EmptyToday {
+  final String heroTitle;
+  final String heroMeta;
+  final String stateTitle;
+  final String stateHint;
+  final IconData icon;
+
+  const _EmptyToday(
+    this.heroTitle,
+    this.heroMeta,
+    this.stateTitle,
+    this.stateHint,
+    this.icon,
+  );
+}
+
 /// 复盘跳转的中间壳:首页已经持有 dashboard,但跳转是从语义 id 触发的,
 /// 这里用 StatefulWidget 包一层保证能拿到最新 dashboard —— 传 null 时自己加载。
 class _ReviewEntryPoint extends StatefulWidget {
@@ -790,9 +1070,16 @@ class _ReviewEntryPointState extends State<_ReviewEntryPoint> {
   Future<void> _load() async {
     try {
       final TutorDashboard dash = await TutorSnapshotService.load();
+      // 复盘入口也走同一套每日计划（首进今天自动排一次 / 跨天旧任务结算）
+      final TutorPlanOutcome plan = await TutorDailyPlan.ensureTodayPlan(
+        now: dash.snapshot.now,
+        source: dash.source,
+      );
+      final TutorDashboard merged =
+          TutorDailyPlan.withTodayTasks(dash, plan.todayTasks);
       if (!mounted) return;
       setState(() {
-        _dash = dash;
+        _dash = merged;
         _loading = false;
       });
     } catch (e) {

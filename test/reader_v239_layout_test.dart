@@ -75,12 +75,16 @@ void main() {
         reason: 'A 皮肤正文列 = 390 - 16*2(卡片外边距) - 18*2(卡内边距)');
     expect(passage.width, greaterThan(315));
 
-    // ⑤ 顶部：返回 / 进度胶囊 / Aa 都在屏内、在正文之上
+    // ⑤ 顶部：返回 / 进度胶囊 / Aa 叠在正文上、都在屏内（v2.40 顶栏是浮层，
+    // 卡片从安全区顶开始；首屏正文从顶栏下方开始，不压字）
     final badge = tester.getRect(
         find.byKey(const ValueKey<String>('reader-rail-percent')));
-    expect(badge.top, lessThan(card.top));
+    expect(card.top, lessThanOrEqualTo(badge.top));
+    expect(badge.top, lessThan(80));
     expect(find.byKey(const ValueKey<String>('reader-top-back')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('reader-top-aa')), findsOneWidget);
+    expect(passage.top, greaterThan(badge.bottom),
+        reason: '首屏正文要在顶栏下方开始，不能被顶栏按钮压住');
 
     await disposeReader(tester);
   });

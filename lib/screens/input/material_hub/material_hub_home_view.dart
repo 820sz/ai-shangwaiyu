@@ -99,6 +99,10 @@ class MaterialHubHomeView extends StatelessWidget {
     final DateTime current = now ?? DateTime.now();
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification n) {
+        // v2.40 修：只认**外层纵向列表**的滚动。今日精读轮播是 PageView（横向，
+        // depth=1），横滑它会冒泡出 ScrollUpdateNotification —— 不滤掉的话
+        // 翻一张轮播就会把顶部大页头收走（紧凑条误出现，实测于 v240 page2 实图）。
+        if (n.depth != 0) return false;
         if (n is ScrollUpdateNotification || n is ScrollEndNotification) {
           onScrollOffset?.call(n.metrics.pixels);
         }

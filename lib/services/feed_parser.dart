@@ -163,8 +163,16 @@ class FeedParser {
       final u = HtmlText.decodeEntities(url ?? '').trim();
       if (u.isEmpty) continue;
       if (!u.startsWith('http')) continue;
+      if (_isTrackingPixel(u, tag)) continue;
       final t = (_attr(tag, 'type') ?? '').toLowerCase();
-      if (t.contains('image') || _imageExt.hasMatch(u)) return u;
+      // v2.40(NPR 实测):`itunes:image` 是 `.../format/jpg/?url=...`,不以 `.jpg`
+      // 结尾 —— 旧逻辑只靠扩展名判定,把封面整个丢掉,播放页只剩耳机占位。
+      // `itunes:image` / `media:thumbnail` 本身就是图片标签,href/url 是
+      // http(s) 即收,不再看扩展名;`media:content` 仍按 type=image/* 或扩展名。
+      final String lowerTag = tag.toLowerCase();
+      final bool imageTag = lowerTag.startsWith('<itunes:image') ||
+          lowerTag.startsWith('<media:thumbnail');
+      if (imageTag || t.contains('image') || _imageExt.hasMatch(u)) return u;
     }
     // 有些源把配图放在 enclosure 里(type=image/jpeg)
     for (final m in _enclosureTag.allMatches(itemXml)) {

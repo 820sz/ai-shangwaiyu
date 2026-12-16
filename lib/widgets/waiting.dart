@@ -115,6 +115,13 @@ class _AiWaitingTimelineState extends State<AiWaitingTimeline>
                     child: RichText(
                       text: TextSpan(
                         style: TextStyle(
+                          // RichText 不继承 DefaultTextStyle:显式带上字体族,
+                          // 否则在自定义字体/中文环境下会掉回默认字体(渲染出方块)。
+                          fontFamily:
+                              DefaultTextStyle.of(context).style.fontFamily,
+                          fontFamilyFallback: DefaultTextStyle.of(context)
+                              .style
+                              .fontFamilyFallback,
                           fontSize: widget.compact ? 11.5 : 12.5,
                           height: 1.4,
                           color: widget.steps[i].state == AiStepState.running
@@ -224,18 +231,20 @@ class _SkeletonLinesState extends State<SkeletonLines>
     vsync: this,
     duration: const Duration(milliseconds: 1300),
   );
+  Timer? _startTimer;
 
   @override
   void initState() {
     super.initState();
     // 错开起始:同一屏多张骨架不会像呼吸灯一样整齐闪
-    Timer(Duration(milliseconds: (widget.seed % 5) * 90), () {
+    _startTimer = Timer(Duration(milliseconds: (widget.seed % 5) * 90), () {
       if (mounted) _c.repeat(reverse: true);
     });
   }
 
   @override
   void dispose() {
+    _startTimer?.cancel();
     _c.dispose();
     super.dispose();
   }
