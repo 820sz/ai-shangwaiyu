@@ -5,7 +5,7 @@
 ## v2.41 已发布（2026-12-17 · 最终 2.41.1+120）
 
 - `HANDOVER-2026-12-17-v2.41.md`：**v2.41 最新交接**（真机反馈批：阅读器内容体检/墨夜可读/正文封面、方向旧快照+封面+AI 全网选材、找材料与按我的情况找、全 App 去 slop、听力缩略图+AI 转写；发布记录/落点/验证/限制/下一批）
-- 发布记录：tag `v2.41.1`，[Release v2.41.1](https://github.com/820sz/ai-shangwaiyu/releases/tag/v2.41.1)（最终包；v2.41.0 初版 `1083eb7` 发布后模拟机复核发现听力缩略图首帧前空白，已由 `v2.41.1` 补丁修；请只发/装 2.41.1）
+- 发布记录：tag `v2.41.1`（`035ab4b`），[Release v2.41.1](https://github.com/820sz/ai-shangwaiyu/releases/tag/v2.41.1)（最终包；v2.41.0 初版 `1083eb7` 发布后模拟机复核发现听力缩略图首帧前空白，已由 `v2.41.1` 补丁修；请只发/装 2.41.1）
 - `RELEASE-2026-12-17-v2.41.1.md`：v2.41 用户版更新说明（**大白话**：发生了什么变化/怎么试/真机确认项 + v2.41.1 补丁说明）
 - `PLAN-v2.41-2026-12-17.md` + `BRIEF-v241-{reader,material-direction,find-need,listening,copy-slop,qa-release}.md`：v2.41 计划与分工
 - `MATERIAL-DIRECTION-v241.md`：方向找旧快照失效/封面回归/AI 全网选材与费用口径
