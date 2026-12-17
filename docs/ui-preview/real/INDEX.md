@@ -4,6 +4,20 @@
 > 看设计稿请用 `docs/ui-preview/real/*`；`build/ui_real/` 是测试运行时写出的临时副本（build/ 不入库）。
 > 方案稿（拍板用）在 `docs/ui-preview/plan/`。
 
+## v2.41（真机反馈修复：阅读器体检/墨夜/正文封面 · 方向旧快照+封面+AI 选材 · 找材料重做 · 去 slop · 听力缩略图/AI 转写）
+
+| 文件 | 内容 |
+|---|---|
+| `v241-direction-{discover,mine,upgrade,empty,error}-{light,dark}.png` | 方向页 10 张：104px 真封面+中文主标题/英文副题+`按质量与发布时间排序`；我的带真封面；旧 v2.39 快照→不显示旧垃圾→自动重拉新文章；空/错态去重（封面为本地照片 fixture，生产走网络） |
+| `v241-find-entry-{light,dark}.png` / `v241-find-entry-scale13.png` | 找材料入口：两张大卡「自由搜 / 按我的情况找」完整不截断、一句说明、无旧 chips/底部长解释 |
+| `v241-need-result-{light,dark}.png` / `-scale13` / `-scrolled-light.png` | 按我的情况找：两行「你的情况」摘要卡+主按钮+费用说明；中文主标题+英文副题、来源站名/类型/日期+一句人话理由；无内部字段/raw 摘要；卡间 12px；真图才缩略 |
+| `v241-free-result-{light,dark}.png` | 自由搜共用 clean 卡（无封面不占位、无灰块） |
+| `v241-listening-list-cover-{light,dark}.png` / `v241-listening-saved-cover-{light,dark}.png` | 源单集弹层/收藏弹层缩略图：缓存大图→RSS 解 S3 网络图→耳机占位（不批量抓页） |
+| `v241-listening-ai-{confirm,progress,transcript}-{light,dark}.png` | 无公开文稿+配 Key：AI 转写说明（按用量 ¥0.12–0.23/集，0.39–0.78 元/小时）+「用 AI 转写这集」→ 转写进度/取消 → 来源标「AI 转写」+高亮；**渲染注入「已配 Key」态，下方无 Key 文案是注入 artifact** |
+
+> 实截证据（模拟机 `rigong_test`，1080×2400）见 `docs/ui-preview/emu/README.md` + `emu/v241/`；用户原图 `emu/v240-feedback/`。
+> v2.41 渲染源码：方向 `test/material_channel_render_test.dart`；找材料/按需 `test/v241_find_need_render_test.dart`；听力 `test/v241_listening_list_cover_render_test.dart` / `v241_listening_ai_render_test.dart`。
+
 ## v2.40（阅读器顶栏收起/整宽译文/丰富形式提示 · 按方向找重做 · 今日精读横滑轮播 · 助理每日任务 · 听力同步文稿+大图）
 
 | 文件 | 内容 |

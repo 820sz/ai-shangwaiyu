@@ -49,10 +49,23 @@ class MaterialChannel {
 ///
 /// 不存正文的原因:正文动辄几十 KB/篇,一频道几十条会把 settings box 撑大,
 /// 且快照的用途只是"下次进频道先显示上次结果",点开时再按 url 抓。
+/// 方向页（按题材/按形式/按场景）快照**结构版本**（v2.41）。
+///
+/// 为什么需要：v2.39/v2.40 的方向快照没有版本号，里面可能是旧「按关键词搜索」
+/// 的栏目页/站点简介/`DeepSeek 搜索 · …` 来源（用户图3 的 `Nature News & Comment`）。
+/// v2.41 方向快照统一写 `schema: 2`（带封面/新来源名/文章级校验）；读侧用
+/// `loadSnapshot(minSchema: kDirectionSnapshotSchema)`，旧于它的快照当**没有快照**
+/// 并删旧 key → 首次进方向页直接重新拉新，而不是把旧垃圾当结果或当"0 篇空快照"。
+/// `need` 方向不传 minSchema（默认 0）→ 旧按需快照照常可用。
+const int kDirectionSnapshotSchema = 2;
+
 class ChannelRunSnapshot {
   /// 每条字段:title,url,sourceLabel,kind,snippet,imageUrl,authority,
-  /// date(ISO8601 字符串),fromSearchApi
+  /// date(ISO8601 字符串),fromSearchApi（+ v2.40 `titleCn`）
   final List<Map<String, Object?>> items;
+
+  /// 快照结构版本（v2.41）；旧快照没有这个字段 → 0。
+  final int schema;
 
   /// 这次快照的更新时间(UI 用来显示"上次更新 · N 分钟前")
   final DateTime updatedAt;
@@ -69,6 +82,7 @@ class ChannelRunSnapshot {
   const ChannelRunSnapshot({
     required this.items,
     required this.updatedAt,
+    this.schema = 0,
     this.apiRequests = 0,
     this.costCny = 0,
     this.queriesUsed = const <String>[],
@@ -78,6 +92,7 @@ class ChannelRunSnapshot {
 
   Map<String, Object?> toJson() => <String, Object?>{
         'items': items,
+        'schema': schema,
         'updated_at': updatedAt.toIso8601String(),
         'api_requests': apiRequests,
         'cost_cny': costCny,
@@ -233,6 +248,10 @@ ChannelRunSnapshot? channelSnapshotFromJson(Object? raw) {
     return ChannelRunSnapshot(
       items: items,
       updatedAt: updatedAt,
+      schema: _intOf(
+        _pick(map, const <String>['schema', 'schema_version', 'version']),
+        0,
+      ),
       apiRequests: _intOf(_pick(map, const <String>['api_requests', 'apiRequests']), 0),
       costCny: _doubleOf(_pick(map, const <String>['cost_cny', 'costCny'])),
       queriesUsed: _stringListOf(
@@ -283,11 +302,30 @@ class MaterialChannelStore {
       '$boxKeyPrefix$channelId$_hiddenSuffix';
 
   /// 读某个频道的上次发现结果;没有/脏数据 → null(不抛)。
-  static Future<ChannelRunSnapshot?> loadSnapshot(String channelId) async {
+  ///
+  /// [minSchema] > 0 时（方向页）：版本低于它（含旧快照无 `schema`）或脏快照
+  /// 一律当**没有快照**，并顺手删掉这个旧 key（只删发现快照；`@@saved`/`@@hidden`
+  /// 关系、材料库、译名缓存都不碰），保证不会把旧垃圾再读出来。
+  static Future<ChannelRunSnapshot?> loadSnapshot(
+    String channelId, {
+    int minSchema = 0,
+  }) async {
     try {
-      final raw = _box.get(_snapshotKey(channelId));
+      final key = _snapshotKey(channelId);
+      final raw = _box.get(key);
       if (raw == null) return null;
-      return channelSnapshotFromJson(raw);
+      final snapshot = channelSnapshotFromJson(raw);
+      if (snapshot == null || snapshot.schema < minSchema) {
+        if (minSchema > 0) {
+          try {
+            await _box.delete(key);
+          } catch (e) {
+            debugPrint('ReadFlow 清理旧版频道快照失败($channelId): $e');
+          }
+        }
+        return null;
+      }
+      return snapshot;
     } catch (e) {
       debugPrint('ReadFlow 读取频道快照失败($channelId): $e');
       return null;
@@ -310,6 +348,7 @@ class MaterialChannelStore {
     required double costCny,
     required List<String> queriesUsed,
     bool append = false,
+    int schema = 0,
   }) async {
     try {
       final incoming = _normalizeItems(items);
@@ -337,6 +376,7 @@ class MaterialChannelStore {
         snapshot = ChannelRunSnapshot(
           items: capped,
           updatedAt: DateTime.now(),
+          schema: schema,
           apiRequests: (old?.apiRequests ?? 0) + apiRequests,
           costCny: (old?.costCny ?? 0) + costCny,
           queriesUsed: _mergeQueries(
@@ -348,6 +388,7 @@ class MaterialChannelStore {
         snapshot = ChannelRunSnapshot(
           items: incoming,
           updatedAt: DateTime.now(),
+          schema: schema,
           apiRequests: apiRequests,
           costCny: costCny,
           queriesUsed: _mergeQueries(const <String>[], queriesUsed),

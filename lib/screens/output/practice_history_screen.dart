@@ -188,7 +188,7 @@ class _PracticeHistoryScreenState extends State<PracticeHistoryScreen> {
           title: '题库',
           subtitle: _sets.isEmpty
               ? '做完一组练习就会留在这里。'
-              : '共 ${_sets.length} 组 · 点开可重练',
+              : '共 ${_sets.length} 组',
         ),
         const SizedBox(height: Gap.md),
         // P0-2:等级筛选(数据层已支持 examType 过滤)

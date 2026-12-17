@@ -174,7 +174,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
     // 反馈在下方、按钮在底部：不回编辑区的话用户只觉得"这按钮没用"
     _revealAfterFrame(_editorKey);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('上一版已填回编辑区，改完再点一次底部按钮')),
+      const SnackBar(content: Text('上一版已填回编辑区')),
     );
   }
 
@@ -259,10 +259,10 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
   bool get _canSubmit =>
       !_busy && (_ctrl.text.trim().isNotEmpty || _images.isNotEmpty);
 
-  /// 编辑区底下那行小字:不是字数要求,只是让人知道写了多少
+  /// 编辑区底下那行计数:没写时不占文字,只让人知道写了多少
   String get _countLabel {
     final int n = freeWriteWordCount(_ctrl.text);
-    if (n == 0) return '没有字数要求，写一句也行';
+    if (n == 0) return '';
     return '已写 $n 字词';
   }
 
@@ -282,7 +282,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
       back: true,
       eyebrow: '不用题目 · 不打分',
       title: '自由写',
-      subtitle: '随便写，写完我给你人话反馈',
+      subtitle: '写完给你人话反馈',
       actions: <Widget>[
         RfHeaderAction(
           icon: Icons.refresh_rounded,
@@ -305,7 +305,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
       children: <Widget>[
         const RfNotice(
           icon: Icons.chat_bubble_outline_rounded,
-          text: '反馈只有三件事：意思到没到、哪里不自然、更好的说法。写多写少、中英混写都行。',
+          text: '反馈只有三件事：意思到没到、哪里不自然、更好的说法。',
         ),
 
         // ── 01 话题起头(可跳过)────────────────────────────────────
@@ -338,7 +338,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
         // ── 02 编辑区 ───────────────────────────────────────────────
         RfSectionTitle(
           index: '02',
-          title: _revising ? '改一版：上一版已填回来' : '写在这里',
+          title: _revising ? '改一版' : '写在这里',
         ),
         RfCard(key: _editorKey, child: _editor(context)),
 
@@ -359,7 +359,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
             children: <Widget>[
               RfSectionTitle(
                 index: '03',
-                title: _revising ? '上一版的反馈（照着改）' : '这一版的人话反馈',
+                title: _revising ? '上一版的反馈' : '这一版的人话反馈',
                 action: _revising
                     ? RfTertiaryButton(
                         label: '换回原稿',
@@ -401,7 +401,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
             keyboardType: TextInputType.multiline,
             style: RfType.body(s).copyWith(height: 1.7),
             decoration: InputDecoration(
-              hintText: _topic?.example ?? '今天发生的一件小事、一句吐槽、一段读后感 —— 写多写少都行。',
+              hintText: _topic?.example ?? '今天发生的一件小事、一句吐槽、一段读后感。',
               // 编辑区是"纸面":卡里再套一层描边框会让留白变成格子。
               // AppTheme 默认给了 OutlineInputBorder,这里逐个 border 关掉(只关 border 关不住)。
               filled: false,
@@ -444,7 +444,7 @@ class _FreeWriteScreenState extends State<FreeWriteScreen> {
         AnswerImageInput(
           images: _images,
           enabled: !_busy,
-          hint: '手写稿/截图也行 —— 先转成文字，再按同一套给反馈',
+          hint: '',
           onChanged: (List<File> next) => setState(() {
             _images
               ..clear()

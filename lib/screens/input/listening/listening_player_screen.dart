@@ -40,6 +40,7 @@ import 'package:flutter/material.dart';
 import '../../../config/v4_theme.dart';
 import '../../../services/audio_service.dart';
 import '../../../services/external_link.dart';
+import '../../../services/listening/listening_ai_transcript.dart';
 import '../../../services/listening/listening_artwork.dart';
 import '../../../services/listening/listening_audio_port.dart';
 import '../../../services/listening/listening_catalog.dart';
@@ -80,6 +81,9 @@ class ListeningPlayerScreen extends StatefulWidget {
     this.debugResolveArtwork,
     this.debugCoverImage,
     this.debugResolveTranscript,
+    this.debugAiConfigured,
+    this.debugStartAiTranscript,
+    this.debugAiCached,
   });
 
   final ListeningEpisode episode;
@@ -108,6 +112,15 @@ class ListeningPlayerScreen extends StatefulWidget {
 
   /// **仅 widget 测试用**:注入录音稿解析器(真实环境走 [ListeningTranscriptService.resolve])
   final ListeningTranscriptResolver? debugResolveTranscript;
+
+  /// **仅 widget 测试用**:覆盖「已配 DeepSeek Key」（AI 转写入口是否出现）
+  final bool? debugAiConfigured;
+
+  /// **仅 widget 测试用**:注入 AI 转写启动器（真实走 [ListeningAiTranscriptService.start]）
+  final ListeningAiTranscriptStarter? debugStartAiTranscript;
+
+  /// **仅 widget 测试用**:预置 AI 转写缓存
+  final ListeningTranscript? debugAiCached;
 
   @override
   State<ListeningPlayerScreen> createState() => _ListeningPlayerScreenState();
@@ -152,6 +165,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   /// 大图解析代次：每次进页/切集 +1，迟到的结果一律丢弃。
   int _artworkEpoch = 0;
+
+  /// v2.41：当前这一集的大图下载取消令牌（切集/退出 cancel，停掉在途下载）。
+  ListeningArtworkCancelToken? _artworkCancel;
 
   /// AI 朗读正在出声(从开始一直到这里被停/被切集/退出页面)
   bool _aiReading = false;
@@ -232,6 +248,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   void dispose() {
     // 退出页面后迟到的大图结果直接作废(再加 `mounted` 判断双保险)
     _artworkEpoch++;
+    _artworkCancel?.cancel();
+    _artworkCancel = null;
     _cancelStreams();
     // 退出页面就暂停(不 dispose 全局播放器:回列表还能接着播同一集)
     if (widget.debugLoadError == null) {
@@ -323,6 +341,10 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   /// 后台再走 [ListeningArtworkService.resolve] 抓原文大图（**RSS 有图也升级**）。
   void _startArtwork(ListeningEpisode ep) {
     final int epoch = ++_artworkEpoch;
+    // v2.41：切集/重进先取消上一张在途下载（取消不写失败缓存）
+    _artworkCancel?.cancel();
+    final ListeningArtworkCancelToken cancel = ListeningArtworkCancelToken();
+    _artworkCancel = cancel;
     final ListeningArtwork? cached = ListeningArtworkService.cached(ep.id);
     final String rss = unwrapCoverUrl(ep.imageUrl) ?? '';
     final String? cachedUrl = ListeningArtworkService.cachedUrl(ep.id);
@@ -337,15 +359,20 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     } else {
       _coverUrl = null;
     }
-    unawaited(_loadArtwork(ep, epoch));
+    unawaited(_loadArtwork(ep, epoch, cancel));
   }
 
-  Future<void> _loadArtwork(ListeningEpisode ep, int epoch) async {
+  Future<void> _loadArtwork(
+    ListeningEpisode ep,
+    int epoch,
+    ListeningArtworkCancelToken cancel,
+  ) async {
     ListeningArtwork? art;
     try {
-      final ListeningArtworkResolver resolver =
-          widget.debugResolveArtwork ?? ListeningArtworkService.resolve;
-      art = await resolver(ep);
+      final ListeningArtworkResolver? debug = widget.debugResolveArtwork;
+      art = debug != null
+          ? await debug(ep)
+          : await ListeningArtworkService.resolve(ep, cancel: cancel);
     } catch (_) {
       // 服务本身承诺不抛;这里再兜一层,解析失败绝不能影响播放页
       art = null;
@@ -386,6 +413,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       _pauseQuietly();
     }
     if (!mounted) return;
+    // 切集：取消上一集的大图在途下载（新集的在 _startArtwork 里另建令牌）
+    _artworkCancel?.cancel();
     setState(() {
       _index = next;
       _saved = ListeningStore.isSaved(_playlist[next].id);
@@ -723,6 +752,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     duration: _duration,
                     onSeek: _seekTo,
                     debugResolveTranscript: widget.debugResolveTranscript,
+                    debugAiConfigured: widget.debugAiConfigured,
+                    debugStartAiTranscript: widget.debugStartAiTranscript,
+                    debugAiCached: widget.debugAiCached,
                   ),
                   // v2.38:先中文导读、再英文原文(可展开)、再看学习全文(流式)
                   ListeningPlayerNotes(

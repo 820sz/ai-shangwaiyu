@@ -2411,6 +2411,32 @@ class DatabaseService {
     }
   }
 
+  /// 用新正文替换一份材料的全部分块（v2.41 阅读器「重新抓正文」用）。
+  ///
+  /// 先删旧块再写新块，同一事务里完成；任何一步失败回滚、旧正文保留。
+  /// 返回是否成功。不碰阅读进度、译文、生词等其它表。
+  static Future<bool> replaceMaterialChunks(
+    int materialId,
+    List<Map<String, Object?>> chunks,
+  ) async {
+    if (materialId <= 0 || chunks.isEmpty) return false;
+    try {
+      final db = await database;
+      await db.transaction<void>((txn) async {
+        await txn.delete(
+          'material_content',
+          where: 'material_id = ?',
+          whereArgs: <Object?>[materialId],
+        );
+        await _writeMaterialChunks(txn, materialId, chunks);
+      });
+      return true;
+    } catch (e) {
+      debugPrint('ReadFlow 重新抓正文写库失败($materialId): $e');
+      return false;
+    }
+  }
+
   // ── 阅读器译文(v2.16.0 / dbVersion 20)──
   //
   // 设计口径:

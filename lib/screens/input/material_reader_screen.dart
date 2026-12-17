@@ -22,6 +22,10 @@ import '../../services/deepseek_api.dart';
 import '../../services/external_link.dart';
 import '../../services/material_library.dart';
 import '../../services/material_blocks.dart' as blocks;
+import '../../services/material_content_review.dart';
+import '../../services/material_cover_backfill.dart' show usableMaterialCoverUrl;
+import '../../services/material_import.dart';
+import '../../services/material_source.dart' show MaterialDoc;
 import '../../services/reader_settings.dart';
 import '../../services/reader_units.dart';
 import '../../services/reading_quiz.dart';
@@ -31,6 +35,7 @@ import '../../widgets/audio_player_bar.dart';
 import '../../widgets/material_blocks.dart';
 import '../../widgets/reader_action_bar.dart';
 import '../../widgets/reader_console.dart';
+import '../../widgets/reader_hero_cover.dart';
 import '../../widgets/reader_paper.dart';
 import '../../widgets/reader_progress.dart';
 import '../../widgets/reader_sheets.dart';
@@ -66,10 +71,18 @@ class MaterialReaderScreen extends StatefulWidget {
   /// 默认值保持原行为,现有调用方一行都不用改;widget 测试可传 fake 子类。
   final DeepseekApiService? translateApi;
 
+  /// 仅测试/渲染用：把封面 http 图换成内存图或本地图。
+  final Widget Function(BuildContext context, String url)? heroCoverBuilder;
+
+  /// 仅测试用：拦截「重新抓正文」的抓取实现（默认真实 `MaterialImport.fromAnyUrl`）。
+  final Future<MaterialDoc> Function(String url, {String? title})? contentRefetcher;
+
   const MaterialReaderScreen({
     super.key,
     required this.materialId,
     this.translateApi,
+    this.heroCoverBuilder,
+    this.contentRefetcher,
   });
 
   @override
@@ -103,6 +116,12 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
 
   bool _loading = true;
   String? _error;
+
+  /// v2.41 正文体检：非 null 且 `isArticle == false` 时显示「这篇没抓到正文」，
+  /// 不把栏目/导航/空壳当文章读。null = 正常（或还没读）。
+  MaterialContentFinding? _contentBlocked;
+  bool _contentRefetching = false;
+  String? _contentRefetchError;
   int _lastChunkIndex = 0;
   int _lookups = 0;
   int _picked = 0;
@@ -726,7 +745,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     } else if (done == 0) {
       status = '随读随翻 · 先翻当前屏';
     } else {
-      status = '已翻 $done/$unitCount 段 · 点译文可问 AI';
+      status = '已翻 $done/$unitCount 段';
     }
     showModalBottomSheet<void>(
       context: context,
@@ -779,7 +798,6 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       isScrollControlled: true,
       builder: (_) => ReaderActionSheet(
         title: '材料',
-        note: '导出/听写/读完都会记进学习数据;原文链接用系统浏览器打开。',
         actions: <ReaderActionItem>[
           if (_chunks.isNotEmpty)
             ReaderActionItem(
@@ -929,7 +947,6 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       isScrollControlled: true,
       builder: (_) => ReaderActionSheet(
         title: '跳到',
-        note: '进度照常记录;回顶/回底只是移动视图,不会改动已读比例。',
         actions: <ReaderActionItem>[
           ReaderActionItem(
             icon: Icons.vertical_align_top,
@@ -1206,6 +1223,9 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     final wordCount = _intOf(_material?['word_count']);
     final kicker = 'READING · ${MaterialLibrary.kindLabel(kind)}'.toUpperCase();
     final author = '${_material?['author'] ?? ''}'.trim();
+    final String coverUrl = usableMaterialCoverUrl('${_material?['cover_url'] ?? ''}')
+        ? '${_material!['cover_url']}'.trim()
+        : '';
     final byline = <String>[
       if (author.isNotEmpty) author,
       if (a != null) a.cefr,
@@ -1266,6 +1286,12 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
               color: p.inkSoft,
             ),
           ),
+          if (coverUrl.isNotEmpty)
+            ReaderHeroCover(
+              url: coverUrl,
+              background: p.transBg,
+              imageBuilder: widget.heroCoverBuilder,
+            ),
           const SizedBox(height: 14),
           // v2.39:一根 1px 细线(对齐方案稿 A/B;不再用旧 C 的"刊头双线")
           Container(height: 1, color: p.hairline),
@@ -1601,6 +1627,45 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
         [for (final u in units) u.text],
       );
       if (!mounted) return;
+      // v2.41：加载时审查正文（所有入口共用）。确定结构明显不是文章 → 拦下；
+      // 只有结构可疑、用户配了文本 Key 时才再问一次 AI（超时/失败保留结构结论）。
+      final String materialTitle = '${material?['title'] ?? ''}'.trim();
+      MaterialContentFinding? contentReview;
+      if (chunks.isNotEmpty) {
+        contentReview =
+            MaterialContentReview.evaluateChunks(chunks, title: materialTitle);
+        final MaterialContentFinding firstReview = contentReview;
+        if (firstReview.isArticle &&
+            firstReview.suspicious &&
+            _api.isConfigured) {
+          final String joined = chunks
+              .map((Map<String, Object?> c) => '${c['text'] ?? ''}')
+              .where((String s) => s.trim().isNotEmpty)
+              .join('\n\n');
+          final MaterialContentFinding? byAi =
+              await MaterialContentReview.askAi(
+            title: materialTitle,
+            text: joined,
+            complete: ({
+              required String system,
+              required String user,
+            }) =>
+                _api.completeJson(
+              system: system,
+              user: user,
+              maxTokens: 220,
+              temperature: 0,
+              receiveTimeout: const Duration(seconds: 12),
+            ),
+          );
+          if (byAi != null) contentReview = byAi;
+          if (!mounted) return;
+        }
+      }
+      final MaterialContentFinding? blockedFinding =
+          (contentReview != null && !contentReview.isArticle)
+              ? contentReview
+              : null;
       setState(() {
         _material = material;
         _chunks = chunks;
@@ -1608,6 +1673,8 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
         _firstUnitOfChunk = firstUnitOfChunk;
         _analysis = analysis;
         _blockList = savedBlocks;
+        _contentBlocked = blockedFinding;
+        _contentRefetchError = null;
         // 已落库译文直接填进 _translations:这些段 _canTranslate=false →
         // **不重复翻**,也不会计入本轮进度分母(分母=本轮真正入队的段数)。
         _translations
@@ -1650,7 +1717,11 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       }
       _lastPersistAt = DateTime.now();
       // 有进度就问一句(在正文渲染之后弹,用户能看到自己读到哪)
-      if (askResume && !_resumeAsked && hasProgress && chunks.isNotEmpty) {
+      if (askResume &&
+          !_resumeAsked &&
+          hasProgress &&
+          chunks.isNotEmpty &&
+          _contentBlocked == null) {
         _resumeAsked = true;
         await _askResume(
           progress: progress,
@@ -1733,7 +1804,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     // 「读完了」是唯一允许 100% 的动作:常驻进度立刻满格,不再等滚动
     _readingPercent.value = 1.0;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已标记读完 —— 进度与用时已记入学习数据')),
+        const SnackBar(content: Text('已标记读完')),
     );
     await _startQuiz();
   }
@@ -2306,6 +2377,11 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
         onPopInvokedWithResult: (didPop, _) async {
           if (didPop) return;
           final nav = Navigator.of(context);
+          // 正文质检拦截页还没真正开始读：直接返回，不问书架、不写进度。
+          if (_contentBlocked != null) {
+            nav.pop();
+            return;
+          }
           await _askShelfOnExit();
           if (!mounted) return;
           // 让最后一笔进度先落盘,再退出
@@ -2322,7 +2398,9 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
                   ? _buildLoadingBody()
                   : _error != null
                       ? _buildErrorBody()
-                      : _buildReaderBody(title, a),
+                      : _contentBlocked != null
+                          ? _buildContentBlockedBody(title)
+                          : _buildReaderBody(title, a),
             ],
           ),
         ),
@@ -2424,6 +2502,189 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
         ],
       ),
     );
+  }
+
+  /// 正文体检拦截页（v2.41）：不把栏目/目录/空壳当文章读，给可读原因与出口。
+  Widget _buildContentBlockedBody(String title) {
+    final V4Skin s = V4Skin.of(context);
+    final p = _palette;
+    final MaterialContentFinding f = _contentBlocked!;
+    final String reason = f.reason.trim().isEmpty
+        ? '抓到的内容像是栏目或目录页，不是文章正文'
+        : f.reason;
+    final String url = '${_material?['url'] ?? ''}'.trim();
+    final bool canOpen = url.startsWith('http://') || url.startsWith('https://');
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: <Widget>[
+          SizedBox(
+            height: _topBarExtent,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: Row(
+                children: <Widget>[
+                  RfHeaderAction(
+                    key: const ValueKey<String>('reader-blocked-back'),
+                    icon: Icons.arrow_back_ios_new_rounded,
+                    tooltip: '返回',
+                    glass: true,
+                    size: 15,
+                    dimension: 30,
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                  const Spacer(),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 16 + bottomInset),
+              child: _surface(
+                s,
+                ListView(
+                  key: const ValueKey<String>('reader-content-blocked'),
+                  padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+                  children: <Widget>[
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: p.transBg,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(Icons.article_outlined, size: 22, color: p.accent),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '这篇没抓到正文',
+                      key: const ValueKey<String>('reader-blocked-title'),
+                      style: RfType.sectionTitle(s).copyWith(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: p.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      reason,
+                      key: const ValueKey<String>('reader-blocked-reason'),
+                      style: RfType.body(s).copyWith(
+                        fontSize: 14.5,
+                        height: 1.55,
+                        color: p.inkSoft,
+                      ),
+                    ),
+                    if (_contentRefetchError != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Text(
+                        _contentRefetchError!,
+                        style: RfType.meta(s).copyWith(
+                          color: p.inkSoft,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    RfPrimaryButton(
+                      key: const ValueKey<String>('reader-blocked-refetch'),
+                      label: _contentRefetching ? '正在重新抓取…' : '重新抓正文',
+                      icon: Icons.refresh_rounded,
+                      loading: _contentRefetching,
+                      onPressed: _contentRefetching ? null : _refetchContent,
+                    ),
+                    if (canOpen) ...<Widget>[
+                      const SizedBox(height: 10),
+                      RfSecondaryButton(
+                        key: const ValueKey<String>('reader-blocked-original'),
+                        label: '打开原文',
+                        icon: Icons.open_in_new_rounded,
+                        expand: true,
+                        onPressed: () => _openSourceLink(url),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Center(
+                      child: TextButton(
+                        key: const ValueKey<String>('reader-blocked-close'),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        child: Text(
+                          '返回',
+                          style: RfType.label(s).copyWith(color: p.accent),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 重新抓正文：从原文 URL 重抓 → 再过一次体检 → 通过才替换旧块并重读。
+  Future<void> _refetchContent() async {
+    if (_contentRefetching) return;
+    final String url = '${_material?['url'] ?? ''}'.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      setState(() => _contentRefetchError = '这篇没有原文链接，没法重新抓取');
+      return;
+    }
+    setState(() {
+      _contentRefetching = true;
+      _contentRefetchError = null;
+    });
+    try {
+      final String title = '${_material?['title'] ?? ''}'.trim();
+      final fetch = widget.contentRefetcher ?? MaterialImport.fromAnyUrl;
+      final doc = await fetch(url, title: title);
+      final List<Map<String, Object?>> nextChunks = <Map<String, Object?>>[
+        for (final c in doc.chunks)
+          <String, Object?>{
+            'chunk_index': c.index,
+            'title': c.title,
+            'text': c.text,
+          },
+      ];
+      final MaterialContentFinding review =
+          MaterialContentReview.evaluateChunks(nextChunks, title: title);
+      if (!review.isArticle) {
+        if (!mounted) return;
+        setState(() {
+          _contentRefetching = false;
+          _contentBlocked = review;
+          _contentRefetchError = '重新抓到的还是不像文章正文，可以打开原文看看';
+        });
+        return;
+      }
+      final bool saved =
+          await DatabaseService.replaceMaterialChunks(widget.materialId, nextChunks);
+      if (!saved) throw Exception('正文没写进本地');
+      final String cover = (doc.coverUrl ?? '').trim();
+      if (usableMaterialCoverUrl(cover)) {
+        await DatabaseService.setMaterialCover(widget.materialId, cover);
+      }
+      if (!mounted) return;
+      setState(() {
+        _contentBlocked = null;
+        _contentRefetching = false;
+        _contentRefetchError = null;
+        _loading = true;
+        _error = null;
+      });
+      await _load(askResume: false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _contentRefetching = false;
+        _contentRefetchError = '重新抓取没成功：$e';
+      });
+    }
   }
 
   /// 正文区(v2.40):叠层顶栏(随滚动收起) + 正文(玻璃纸卡 / 纸面) + 悬浮玻璃工具坞。
@@ -3092,8 +3353,7 @@ class _RichFormsSheetState extends State<_RichFormsSheet> {
               ),
               const SizedBox(height: Gap.xxs),
               Text(
-                '把第 ${widget.current + 1} 段的正文交给 AI 重新组织,'
-                '生成的内容会排在这一段下面(原文不动)。',
+                '把第 ${widget.current + 1} 段重新组织成别的形式，生成的内容排在下面。',
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: muted, height: 1.5),
               ),
@@ -3108,7 +3368,7 @@ class _RichFormsSheetState extends State<_RichFormsSheet> {
                     _showReasons ? Icons.expand_less : Icons.auto_fix_high,
                     size: 18,
                   ),
-                  label: Text(_showReasons ? '收起推荐依据' : '让 AI 推荐(先说为什么)'),
+                  label: Text(_showReasons ? '收起推荐依据' : '让 AI 推荐'),
                 ),
               ),
               if (_showReasons) ...[
@@ -3123,7 +3383,7 @@ class _RichFormsSheetState extends State<_RichFormsSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '按这一段的文字特征算出来的推荐(点一行就能生成):',
+                        '按这一段推荐：',
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: muted, height: 1.4),
                       ),

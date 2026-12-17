@@ -276,7 +276,7 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('要放弃这次测试吗?'),
-        content: const Text('退出后本次作答不会保存 —— 词汇量测试的价值就在于一次答完,中途退出会得到偏低的估计。'),
+        content: const Text('退出后本次作答不会保存。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -401,8 +401,8 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 16),
-        _bullet(theme, '凭第一反应作答', '不要为了好看而点"认识" —— 里面混了编造出来的词,'
-            '全点认识会被识别出来,估计值反而更低。'),
+        _bullet(theme, '凭第一反应作答', '里面混了编造出来的词，不要为了好看点"认识"；'
+            '全点认识会让估计值偏低。'),
         _bullet(theme, '用区间而不是单一数字', '测试给出的是"约 X 词(区间)",'
             '这个区间会用于给你挑材料和布置任务。'),
         _bullet(theme, '随时可以重测', '水平会变,隔一段时间重测一次,基线会更新。'),
@@ -808,8 +808,7 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
                   const SizedBox(height: 4),
                   Text(
                     _result!.falseAlarmRate >= 0.5
-                        ? '超过一半的"编造词"被判成了认识 —— 这通常意味着作答时在猜或者没看清题。'
-                            '为了不污染你的学习画像,这次结果不会写入模型,建议重测一次。'
+                        ? '超过一半的"编造词"被判成了认识，这次结果不会写入模型，建议重测一次。'
                         : '这次没有测出有效基线(全答"不认识"或几乎全错)。'
                             '如果确实很多词都不认识,那就从更简单的材料开始 —— 但请重测一次确认。',
                     style: theme.textTheme.bodySmall,
@@ -824,8 +823,8 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Text(
-                '有 ${(r.falseAlarmRate * 100).round()}% 的"编造词"被你判成认识 —— '
-                '这部分已从估计值里扣掉。作答越诚实,这个数字越接近 0,基线越准。',
+                '有 ${(r.falseAlarmRate * 100).round()}% 的"编造词"被你判成认识，'
+                '这部分已从估计值里扣掉。',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -884,10 +883,8 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
         const SizedBox(height: 8),
         Text(
           _saved
-              ? '已写入你的学习者模型 —— 导师与材料推荐都会用这个基线。'
-              : (_unreliable
-                  ? '本次结果未写入模型:你的旧基线(如果有)保持不变。'
-                  : '结果将用于:材料难度匹配(i+1)、复习配额、导师诊断。'),
+              ? '基线已保存，材料和任务会按它来。'
+              : (_unreliable ? '本次结果未写入，旧基线保持不变。' : '结果尚未保存。'),
           style: theme.textTheme.bodySmall?.copyWith(color: muted),
         ),
       ],

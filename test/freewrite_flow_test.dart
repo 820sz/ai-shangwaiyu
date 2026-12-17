@@ -171,7 +171,7 @@ double _offset(WidgetTester tester) {
     await tester.pump(const Duration(milliseconds: 400));
 
     // ① 标题变了（说明真的进了改稿态）
-    expect(find.textContaining('改一版：上一版已填回来'), findsOneWidget);
+    expect(find.text('改一版'), findsOneWidget);
     // ② 编辑区里填的是上一版原文
     final TextField field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text.trim(), _longAnswer);

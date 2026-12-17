@@ -280,7 +280,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
                 icon: Icons.style_rounded,
                 tintIndex: 0,
                 title: '复习模式',
-                subtitle: '按 FSRS 排期抽认',
+                subtitle: '按记忆强度排期抽认',
                 onTap: () async {
                   await Navigator.push(
                     context,

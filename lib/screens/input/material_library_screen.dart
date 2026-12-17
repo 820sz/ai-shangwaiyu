@@ -457,7 +457,7 @@ class _MaterialLibraryScreenState extends State<MaterialLibraryScreen> {
   Widget _hiddenList(List<ShelfItem> items) {
     final skin = V4Skin.of(context);
     if (items.isEmpty) {
-      return _empty('没有隐藏的材料。\n隐藏的材料会留在这里,随时能恢复。');
+      return _empty('没有隐藏的材料。');
     }
     return ListView(
       padding: const EdgeInsets.fromLTRB(Gap.page, Gap.sm, Gap.page, Gap.xl),

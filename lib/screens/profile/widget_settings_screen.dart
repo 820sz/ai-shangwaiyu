@@ -142,7 +142,7 @@ class _WidgetSettingsScreenState extends State<WidgetSettingsScreen> {
           // ── 03 添加方式 ──
           RfSectionTitle(
             index: _preview != null ? '03' : '02',
-            title: '手动添加(所有启动器都行)',
+            title: '手动添加',
           ),
           RfCard(
             child: Text(

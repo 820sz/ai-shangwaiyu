@@ -191,8 +191,10 @@ void main() {
     await _shoot(tester, 'freewrite-screen-light', const FreeWriteScreen());
     // 这页该在的东西
     expect(find.text('自由写'), findsWidgets, reason: '页头标题 + 「自由写」话题 chip');
-    expect(find.textContaining('随便写，写完我给你人话反馈'), findsOneWidget);
-    expect(find.textContaining('没有字数要求'), findsOneWidget);
+    expect(find.textContaining('写完给你人话反馈'), findsOneWidget);
+    // v2.41 去 slop：没写时不摆「没有字数要求，写一句也行」这类自明小字
+    expect(find.textContaining('没有字数要求'), findsNothing);
+    expect(find.textContaining('写一句也行'), findsNothing);
     expect(find.text('日常'), findsOneWidget);
     expect(find.text('工作'), findsOneWidget);
     expect(find.text('观点'), findsOneWidget);
@@ -244,10 +246,9 @@ void main() {
     expect(find.textContaining('比上一版'), findsOneWidget);
     expect(find.text('上一版'), findsWidgets);
     expect(find.text('这一版'), findsWidgets);
-    // ②③④ 三段反馈
-    expect(find.text('意思到没到'), findsOneWidget);
-    expect(find.text('哪里不自然'), findsOneWidget);
-    expect(find.text('更好的说法'), findsOneWidget);
+    // ②③ 内容 / 语言两块反馈（v2.37 起的真实标题；旧三段标题已下线）
+    expect(find.text('内容：说了什么'), findsOneWidget);
+    expect(find.text('语言：怎么说'), findsOneWidget);
     expect(find.textContaining('没交代是几点到家'), findsOneWidget);
     expect(find.text('「I am very tired」'), findsOneWidget);
     expect(find.textContaining('可以写成：I was completely exhausted'),
@@ -299,15 +300,14 @@ void main() {
     );
     await tester.pump();
 
-    // ① 写一段 → 提交：只出三段反馈
+    // ① 写一段 → 提交：只出内容 / 语言两块反馈
     await tester.enterText(find.byType(TextField), _before);
     await tester.pump();
     await tester.tap(find.text('写完了，看看反馈'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('意思到没到'), findsOneWidget);
-    expect(find.text('哪里不自然'), findsOneWidget);
-    expect(find.text('更好的说法'), findsOneWidget);
+    expect(find.text('内容：说了什么'), findsOneWidget);
+    expect(find.text('语言：怎么说'), findsOneWidget);
     // 底栏仍然只有 1 个主按钮，且语义变成「改一版」
     expect(find.byType(RfPrimaryButton), findsOneWidget);
     expect(find.text('改一版'), findsOneWidget);

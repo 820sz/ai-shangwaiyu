@@ -107,10 +107,9 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
       if (out.inserted == 0 && out.deleted > 0) {
         _snack('已移除旧未完成 ${out.deleted} 条；当前数据下没有可排的新建议');
       } else if (out.inserted > 0) {
-        _snack('已换一批：新排 ${out.inserted} 条'
-            '${out.deleted > 0 ? '（旧未完成 ${out.deleted} 条已移除）' : ''}');
+        _snack('已换一批：新排 ${out.inserted} 条');
       } else {
-        _snack('已按最新数据刷新：数据没变，今天的建议还是这批');
+        _snack('数据没变，今天的建议还是这批');
       }
     } catch (e) {
       if (!mounted) return;
@@ -536,7 +535,7 @@ class _TutorReviewScreenState extends State<TutorReviewScreen> {
     ].join(' · ');
     return DashListRow(
       title: '${row['title'] ?? '（未命名任务）'}',
-      subtitle: subtitle.isEmpty ? '点击看详情与操作' : subtitle,
+      subtitle: subtitle.isEmpty ? null : subtitle,
       trailingText: statusLabel,
       onTap: () => _openTask(row),
     );

@@ -15,6 +15,8 @@ import 'package:flutter/material.dart';
 
 import '../../../config/v4_theme.dart';
 import '../../../services/feed_date.dart';
+import '../../../services/material_cover_backfill.dart'
+    show usableMaterialCoverUrl;
 import '../../../widgets/rf/rf.dart';
 
 /// 「按方向找」结果卡（中文主标题 + 英文原题副题 + 来源 + 日期 + 开始读/收藏/更多）。
@@ -27,6 +29,7 @@ class MaterialDirectionArticleCard extends StatelessWidget {
     required this.kind,
     this.publishedAt,
     this.imageUrl,
+    this.coverImageProvider,
     this.saved = false,
     this.busy = false,
     this.unavailableHint,
@@ -43,7 +46,13 @@ class MaterialDirectionArticleCard extends StatelessWidget {
   final String sourceLabel;
   final String kind;
   final DateTime? publishedAt;
+
+  /// 真实封面地址（v2.41：104×104 醒目真封面；null/不可用 → 类型占位，不画假图）。
   final String? imageUrl;
+
+  /// **仅测试/真实渲染注入**的图片源（本地 fixture）；生产永远 null →
+  /// 有可用 [imageUrl] 时走 `Image.network`。
+  final ImageProvider? coverImageProvider;
   final bool saved;
 
   /// 打开正文/入库中（主按钮转圈）
@@ -67,17 +76,18 @@ class MaterialDirectionArticleCard extends StatelessWidget {
         : materialDateFormatDay(publishedAt!);
     final String hint = (unavailableHint ?? '').trim();
     return RfCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _LeadingThumb(
+              _LeadingCover(
                 imageUrl: imageUrl,
                 kind: kind,
                 title: mainTitle,
+                imageProvider: coverImageProvider,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -86,7 +96,7 @@ class MaterialDirectionArticleCard extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       mainTitle,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: RfType.cardTitle(s).copyWith(
                         fontSize: 17,
@@ -198,17 +208,28 @@ class MaterialDirectionArticleCard extends StatelessWidget {
   }
 }
 
-/// 左侧：有真实配图才画 48×48 小缩略图；抓不到/没有图 → 类型小图标底座（不画假图）。
-class _LeadingThumb extends StatelessWidget {
-  const _LeadingThumb({
+/// 左侧：v2.41 恢复**醒目真封面**（104×104 圆角方图）。
+///
+/// - 有可用真图（`imageUrl` 为 http(s)，或测试/渲染注入了本地图片源）→ 铺满
+///   裁切显示；加载中/失败回落到类型占位（不画渐变假封面图，不留破图）；
+/// - 没图 → 类型图标底座（浅/深跟随 V4Skin 渐变），保住"材料爬图"权重但不编造图。
+/// 「我的」卡封面来自 `materials.cover_url`（入库时写入同一张图）。
+class _LeadingCover extends StatelessWidget {
+  const _LeadingCover({
     required this.imageUrl,
     required this.kind,
     required this.title,
+    this.imageProvider,
   });
 
   final String? imageUrl;
   final String kind;
   final String title;
+  final ImageProvider? imageProvider;
+
+  /// 卡片封面基准尺寸（与 12px 卡内边距 + 标题列并排；393 宽下约 1/3 宽）。
+  static const double size = 104;
+  static const double radius = 18;
 
   static IconData _iconOf(String kind) => switch (kind.trim().toLowerCase()) {
         'news' => Icons.public_rounded,
@@ -230,32 +251,48 @@ class _LeadingThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
     final String url = (imageUrl ?? '').trim();
-    final Widget fallback = Container(
-      width: 48,
-      height: 48,
+    final Widget placeholder = Container(
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         gradient: RfGlass.tileGradient(s, _tintOf(kind)),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(radius),
       ),
       alignment: Alignment.center,
-      child: Icon(_iconOf(kind), size: 21, color: s.ink),
+      child: Icon(_iconOf(kind), size: 32, color: s.ink),
     );
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      return fallback;
+    final bool usable = usableMaterialCoverUrl(url);
+    final ImageProvider? provider =
+        imageProvider ?? (usable ? NetworkImage(url) : null);
+    if (provider == null) {
+      return Semantics(
+        image: false,
+        label: '$title（无配图）',
+        child: SizedBox(width: size, height: size, child: placeholder),
+      );
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: Image.network(
-        url,
-        width: 48,
-        height: 48,
-        fit: BoxFit.cover,
-        semanticLabel: title,
-        errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
-            fallback,
-        loadingBuilder: (BuildContext context, Widget child,
-                ImageChunkEvent? progress) =>
-            progress == null ? child : fallback,
+    return Semantics(
+      image: true,
+      label: title,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: Image(
+            image: provider,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            frameBuilder: (BuildContext context, Widget child, int? frame,
+                    bool wasSynchronouslyLoaded) =>
+                (wasSynchronouslyLoaded || frame != null) ? child : placeholder,
+            errorBuilder: (BuildContext context, Object error,
+                    StackTrace? stack) =>
+                placeholder,
+          ),
+        ),
       ),
     );
   }

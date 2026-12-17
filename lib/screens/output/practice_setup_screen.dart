@@ -530,7 +530,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '年份/套数只用于检索；卷面以抓到的页面为准，页面没写就不猜。',
+                      '年份/套数只用于检索，卷面以抓到的页面为准。',
                       style: AppFont.tagStyle.copyWith(
                         color: cs.onSurfaceVariant,
                         height: 1.4,
@@ -797,7 +797,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '按到期队列练（FSRS）',
+                          '按到期队列练',
                           style: AppFont.tagStyle
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
@@ -967,7 +967,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                     exam == null
                         ? '先在「我的需求」选考试目标'
                         : (_composer.examSearchAvailable
-                            ? '用官方搜索抓真题页，只基于正文出题，标注来源。'
+                            ? '从公开真题页抓正文出题。'
                             : '需 DeepSeek 官方 Key（API 设置 → 副槽位）。'),
                     style: AppFont.tagStyle.copyWith(
                       color: cs.onSurfaceVariant,

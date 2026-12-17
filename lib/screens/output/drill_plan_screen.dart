@@ -80,8 +80,7 @@ Future<void> showDrillGoalPicker(
                   Padding(
                     padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.xs),
                     child: Text(
-                      '目标决定练什么、句子多长。'
-                      '(比如同时在备六级又想过雅思)。',
+                      '可多选，比如同时在备六级又想过雅思。',
                       style: theme.textTheme.bodySmall
                           ?.copyWith(color: muted, height: 1.4),
                     ),
@@ -691,7 +690,7 @@ class _DrillPlanScreenState extends State<DrillPlanScreen> {
             ),
             const SizedBox(height: Gap.xxs),
             Text(
-              '可补一句水平说明，练习按它选材料。',
+              '练习会按这句话选材料。',
               style: Theme.of(ctx)
                   .textTheme
                   .bodySmall
@@ -811,7 +810,7 @@ class _DrillPlanScreenState extends State<DrillPlanScreen> {
           const PaperSectionHead(
             index: '01',
             title: '怎么练',
-            trailing: '三种都能用，随时可切',
+            trailing: '随时可切',
           ),
           const SizedBox(height: Gap.xs),
           for (final m in DrillPlanNote.planModes)
@@ -915,7 +914,7 @@ class _DrillPlanScreenState extends State<DrillPlanScreen> {
               children: [
                 if (goals.isEmpty)
                   Text(
-                    '点这里选目标(可多选)—— 没选时按「兴趣阅读」的强度练',
+                    '可多选；没选时按「兴趣阅读」的强度练',
                     style: theme.textTheme.bodySmall?.copyWith(color: muted),
                   )
                 else
@@ -967,7 +966,7 @@ class _DrillPlanScreenState extends State<DrillPlanScreen> {
           PaperSectionHead(
             index: '03',
             title: '当前水平',
-            trailing: '软件内数据 + 你自己补充',
+            trailing: '学习数据 + 你的补充',
             action: TextButton.icon(
               onPressed: _editLevelNote,
               icon: const Icon(Icons.edit_outlined, size: 16),
@@ -1398,10 +1397,6 @@ class _DrillPlanScreenState extends State<DrillPlanScreen> {
                         '只练到期的词',
                         style: theme.textTheme.bodyMedium
                             ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        '把复习队列里今天该复习的词全过一遍',
-                        style: TextStyle(fontSize: 11, color: muted),
                       ),
                     ],
                   ),

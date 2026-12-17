@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'content_quality.dart';
 import 'feed_date.dart';
 import 'feed_parser.dart';
+import 'material_cover_backfill.dart' show usableMaterialCoverUrl;
 import 'material_direction_catalog.dart';
 import 'material_direction_fetcher.dart';
 import 'material_direction_quality.dart';
@@ -63,6 +64,16 @@ class DirectionArticle {
   final int authority;
   final bool fromSearchApi;
 
+  /// v2.41：AI 全网选材发现的文章（官方搜索发现 + 质量闸通过）——选池时按
+  /// 质量优先单独成组（最多 [kDirectionAiMaxPicked] 条，来源名≤2，宁缺勿滥）。
+  final bool aiPicked;
+
+  /// AI 候选质量分（0~100；仅 [aiPicked] 有意义；低于 [kDirectionAiMinQuality] 不选）。
+  final double qualityScore;
+
+  /// AI 候选已抓到的正文（打开/保存时直接复用，不再重复抓；目录源为 null）。
+  final String? content;
+
   DirectionArticle({
     required this.title,
     this.titleCn = '',
@@ -75,6 +86,9 @@ class DirectionArticle {
     this.isExam = false,
     this.authority = -1,
     this.fromSearchApi = false,
+    this.aiPicked = false,
+    this.qualityScore = 0,
+    this.content,
   });
 
   DirectionArticle copyWith({String? titleCn}) => DirectionArticle(
@@ -89,8 +103,49 @@ class DirectionArticle {
         isExam: isExam,
         authority: authority,
         fromSearchApi: fromSearchApi,
+        aiPicked: aiPicked,
+        qualityScore: qualityScore,
+        content: content,
       );
 }
+
+/// v2.41：每批最多选几条 AI 全网选材（其余仍是公开源基线，合计 ≤24）。
+const int kDirectionAiMaxPicked = 4;
+
+/// AI 候选质量分下限（低于它不选：宁缺勿滥，不为凑数塞弱文章）。
+const double kDirectionAiMinQuality = 45;
+
+/// AI 全网选材的一次结果（`material_direction_ai.dart` 生产构造；测试注入 fake）。
+class DirectionAiOutcome {
+  /// 已过文章级/正文质量闸的 AI 候选（`aiPicked: true`，带 qualityScore/content）。
+  final List<DirectionArticle> articles;
+
+  /// 官方搜索返回的原始候选数（含被拒的）
+  final int rawCount;
+
+  /// 本次官方搜索/抓取成功请求数（计费口径）
+  final int requests;
+
+  /// 估算花费（元）
+  final double costCny;
+
+  /// 给用户的一句说明（AI 没找到/没成功；不刷屏）
+  final List<String> notes;
+
+  const DirectionAiOutcome({
+    this.articles = const <DirectionArticle>[],
+    this.rawCount = 0,
+    this.requests = 0,
+    this.costCny = 0,
+    this.notes = const <String>[],
+  });
+}
+
+/// 测试/界面可注入的 AI 选材执行者；入参 = 当前方向 + 已选子分类。
+typedef DirectionAiRunner = Future<DirectionAiOutcome> Function(
+  MaterialDirection direction,
+  List<String> selectedIds,
+);
 
 /// 一次聚合的结果（页面直接用于渲染 + 如实说"N 个源未连上"）。
 class DirectionFeedResult {
@@ -113,6 +168,12 @@ class DirectionFeedResult {
 
   final DirectionSelection selection;
 
+  /// v2.41：本次是否跑了 AI 全网选材；选进池的 AI 条数；成功请求数/估算花费。
+  final bool aiRan;
+  final int aiPickedCount;
+  final int aiRequests;
+  final double aiCostCny;
+
   const DirectionFeedResult({
     required this.items,
     required this.sourcesTotal,
@@ -121,12 +182,27 @@ class DirectionFeedResult {
     this.notes = const <String>[],
     this.rawCount = 0,
     required this.selection,
+    this.aiRan = false,
+    this.aiPickedCount = 0,
+    this.aiRequests = 0,
+    this.aiCostCny = 0,
   });
 }
 
 // ═══════════════════════════════════════════════════════════════════════
 // 纯函数：条目 → DirectionArticle / 去重 / 排序 / 选池
 // ═══════════════════════════════════════════════════════════════════════
+
+/// 封面地址清洗（v2.41 全链统一口径）：必须是可用 http(s)（`usableMaterialCoverUrl`：
+/// 拒 data:/file:/带空格/空串；`ContentQuality.absoluteHttpUrl` 先补协议/转义）。
+String? directionCoverUrl(String? raw) {
+  var s = (raw ?? '').trim();
+  // 协议相对地址（`//cdn.example.com/a.jpg`）补 https 再走统一校验
+  if (s.startsWith('//')) s = 'https:$s';
+  final abs = ContentQuality.absoluteHttpUrl(s);
+  if (!usableMaterialCoverUrl(abs)) return null;
+  return abs!.trim();
+}
 
 /// feed 原始条目 → 文章级 [DirectionArticle]（不合格返回 null）。
 DirectionArticle? articleFromFeedItem({
@@ -143,7 +219,7 @@ DirectionArticle? articleFromFeedItem({
     kind: source.kind,
   );
   if (reject != null) return null;
-  final String? image = ContentQuality.absoluteHttpUrl(item.imageUrl ?? '');
+  final String? image = directionCoverUrl(item.imageUrl);
   return DirectionArticle(
     title: title,
     url: url,
@@ -151,7 +227,7 @@ DirectionArticle? articleFromFeedItem({
     sourceLabel: source.label,
     kind: source.kind,
     publishedAt: parseFeedPublished(item.published),
-    imageUrl: (image ?? '').trim().isEmpty ? null : image,
+    imageUrl: image,
     isExam: false,
     authority: -1,
     fromSearchApi: false,
@@ -184,7 +260,7 @@ DirectionArticle? examArticleFromCandidate(DiscoveredCandidate c) {
     sourceLabel: label,
   );
   if (reject != null) return null;
-  final String? image = ContentQuality.absoluteHttpUrl(c.imageUrl ?? '');
+  final String? image = directionCoverUrl(c.imageUrl);
   return DirectionArticle(
     title: title,
     url: url,
@@ -192,7 +268,7 @@ DirectionArticle? examArticleFromCandidate(DiscoveredCandidate c) {
     sourceLabel: label,
     kind: 'exam',
     publishedAt: c.date,
-    imageUrl: (image ?? '').trim().isEmpty ? null : image,
+    imageUrl: image,
     isExam: true,
     authority: c.authority,
     fromSearchApi: true,
@@ -260,71 +336,114 @@ List<DirectionArticle> selectDirectionArticles({
   final bool examAsked = selection.hasExam;
   final eligible = <DirectionArticle>[
     for (final DirectionArticle a in all)
-      if (feedSourceIds.contains(a.sourceId) || (a.isExam && examAsked)) a,
+      if (a.aiPicked ||
+          feedSourceIds.contains(a.sourceId) ||
+          (a.isExam && examAsked))
+        a,
   ];
   if (eligible.isEmpty) return const <DirectionArticle>[];
-  final sorted = sortDirectionArticlesByTime(dedupeDirectionArticles(eligible));
-  final int sourceCount = feedSourceIds.length + (examAsked ? 1 : 0);
-  final int labelCount = labels.length + (examAsked ? 1 : 0);
-  final int perSourceCap = sourceCount <= 0
-      ? 1
-      : ((maxItems + sourceCount - 1) ~/ sourceCount).clamp(1, 4);
-  final int perLabelCap = labelCount <= 0
-      ? 1
-      : ((maxItems + labelCount - 1) ~/ labelCount).clamp(2, 8);
-  const int examCap = 8;
+  // 去重（URL/标题归一）+ 时间排序；AI 与目录重复时保留目录（`all` 里目录在前）。
+  final uniqueSorted = sortDirectionArticlesByTime(dedupeDirectionArticles(eligible));
 
-  final sourceCounts = <String, int>{};
-  final labelCounts = <String, int>{};
-  var examCount = 0;
-  final chosenIdx = <int>{};
-
-  bool canTake(DirectionArticle a) {
-    if (a.isExam) return examCount < examCap;
-    if ((sourceCounts[a.sourceId] ?? 0) >= perSourceCap) return false;
-    if ((labelCounts[a.sourceLabel] ?? 0) >= perLabelCap) return false;
-    return true;
+  // ── v2.41 AI 全网选材：质量优先（分高→新），最多 4 条、同来源名≤2、宁缺勿滥 ──
+  final aiPool = <DirectionArticle>[
+    for (final a in uniqueSorted)
+      if (a.aiPicked && a.qualityScore >= kDirectionAiMinQuality) a,
+  ];
+  aiPool.sort((a, b) {
+    final int byQuality = b.qualityScore.compareTo(a.qualityScore);
+    if (byQuality != 0) return byQuality;
+    final DateTime? pa = a.publishedAt;
+    final DateTime? pb = b.publishedAt;
+    if (pa == null && pb == null) return 0;
+    if (pa == null) return 1;
+    if (pb == null) return -1;
+    return pb.compareTo(pa);
+  });
+  final pickedAi = <DirectionArticle>[];
+  final aiLabelCounts = <String, int>{};
+  final int aiCap = maxItems >= 8 ? kDirectionAiMaxPicked : (maxItems ~/ 2);
+  for (final a in aiPool) {
+    if (pickedAi.length >= aiCap) break;
+    if ((aiLabelCounts[a.sourceLabel] ?? 0) >= 2) continue;
+    pickedAi.add(a);
+    aiLabelCounts[a.sourceLabel] = (aiLabelCounts[a.sourceLabel] ?? 0) + 1;
   }
 
-  void take(int i) {
-    final DirectionArticle a = sorted[i];
-    chosenIdx.add(i);
-    if (a.isExam) {
-      examCount++;
-    } else {
-      sourceCounts[a.sourceId] = (sourceCounts[a.sourceId] ?? 0) + 1;
-      labelCounts[a.sourceLabel] = (labelCounts[a.sourceLabel] ?? 0) + 1;
+  // ── 目录源基线：来源均衡 + 子分类保底 + 时间；预算 = maxItems - AI 精选 ──
+  final int budget = maxItems - pickedAi.length;
+  final sorted = <DirectionArticle>[
+    for (final a in uniqueSorted)
+      if (!a.aiPicked) a,
+  ];
+  final dirOut = <DirectionArticle>[];
+  if (budget > 0 && sorted.isNotEmpty) {
+    final int sourceCount = feedSourceIds.length + (examAsked ? 1 : 0);
+    final int labelCount = labels.length + (examAsked ? 1 : 0);
+    final int perSourceCap = sourceCount <= 0
+        ? 1
+        : ((budget + sourceCount - 1) ~/ sourceCount).clamp(1, 4);
+    final int perLabelCap = labelCount <= 0
+        ? 1
+        : ((budget + labelCount - 1) ~/ labelCount).clamp(2, 8);
+    const int examCap = 8;
+
+    final sourceCounts = <String, int>{};
+    final labelCounts = <String, int>{};
+    var examCount = 0;
+    final chosenIdx = <int>{};
+
+    bool canTake(DirectionArticle a) {
+      if (a.isExam) return examCount < examCap;
+      if ((sourceCounts[a.sourceId] ?? 0) >= perSourceCap) return false;
+      if ((labelCounts[a.sourceLabel] ?? 0) >= perLabelCap) return false;
+      return true;
     }
-  }
 
-  bool inSubtopic(DirectionArticle a, String sub) {
-    final List<String>? ids = selection.subtopicSources[sub];
-    if (ids == null) return false;
-    if (a.isExam) return ids.contains(kDirectionExamSourceId);
-    return ids.contains(a.sourceId);
-  }
-
-  final List<String> subs = selection.subtopics;
-  if (subs.length > 1 && reservePerSubtopic > 0) {
-    for (final String sub in subs) {
-      var took = 0;
-      for (int i = 0; i < sorted.length && took < reservePerSubtopic; i++) {
-        if (chosenIdx.contains(i)) continue;
-        final DirectionArticle a = sorted[i];
-        if (!inSubtopic(a, sub)) continue;
-        if (!canTake(a)) continue;
-        take(i);
-        took++;
+    void take(int i) {
+      final DirectionArticle a = sorted[i];
+      chosenIdx.add(i);
+      if (a.isExam) {
+        examCount++;
+      } else {
+        sourceCounts[a.sourceId] = (sourceCounts[a.sourceId] ?? 0) + 1;
+        labelCounts[a.sourceLabel] = (labelCounts[a.sourceLabel] ?? 0) + 1;
       }
     }
+
+    bool inSubtopic(DirectionArticle a, String sub) {
+      final List<String>? ids = selection.subtopicSources[sub];
+      if (ids == null) return false;
+      if (a.isExam) return ids.contains(kDirectionExamSourceId);
+      return ids.contains(a.sourceId);
+    }
+
+    final List<String> subs = selection.subtopics;
+    if (subs.length > 1 && reservePerSubtopic > 0) {
+      for (final String sub in subs) {
+        var took = 0;
+        for (int i = 0; i < sorted.length && took < reservePerSubtopic; i++) {
+          if (chosenIdx.contains(i)) continue;
+          final DirectionArticle a = sorted[i];
+          if (!inSubtopic(a, sub)) continue;
+          if (!canTake(a)) continue;
+          take(i);
+          took++;
+        }
+      }
+    }
+    for (int i = 0; i < sorted.length && chosenIdx.length < budget; i++) {
+      if (chosenIdx.contains(i)) continue;
+      if (!canTake(sorted[i])) continue;
+      take(i);
+    }
+    final ordered = chosenIdx.toList()..sort();
+    for (final int i in ordered) {
+      dirOut.add(sorted[i]);
+    }
   }
-  for (int i = 0; i < sorted.length && chosenIdx.length < maxItems; i++) {
-    if (chosenIdx.contains(i)) continue;
-    if (!canTake(sorted[i])) continue;
-    take(i);
-  }
-  final ordered = chosenIdx.toList()..sort();
-  final out = <DirectionArticle>[for (final int i in ordered) sorted[i]];
+  // 顺序：AI 精选（质量优先）在前 → 目录源（时间新→旧）。
+  final out = <DirectionArticle>[...pickedAi, ...dirOut];
   return out.length > maxItems ? out.sublist(0, maxItems) : out;
 }
 
@@ -353,16 +472,31 @@ class MaterialDirectionPool {
   ///
   /// [selectedIds] 为空 = 整个方向（真题子分类不自动发起搜索，防整方向自动花钱）。
   /// [examSearcher] 只在选中真题子分类时调用；为 null 且需要真题时如实记失败。
+  /// [aiRunner] **仅在用户手动刷新并选择 AI 全网选材时**传入（v2.41；付费，
+  /// 由界面先确认）；为 null = 只用公开源基线（免费）。与 feed 拉取并行。
   Future<DirectionFeedResult> load({
     required MaterialDirection direction,
     List<String> selectedIds = const <String>[],
     DirectionExamSearcher? examSearcher,
+    DirectionAiRunner? aiRunner,
     int maxItems = kDirectionMaxItems,
   }) async {
     final DirectionSelection selection = resolveDirectionSelection(
       direction: direction,
       selectedIds: selectedIds,
     );
+    final Future<DirectionAiOutcome?>? aiFuture = aiRunner == null
+        ? null
+        : () async {
+            try {
+              return await aiRunner(direction, selectedIds);
+            } catch (e) {
+              debugPrint('ReadFlow AI 全网选材失败: $e');
+              return const DirectionAiOutcome(
+                notes: <String>['AI 选材没成功，已用公开源结果'],
+              );
+            }
+          }();
     final List<_SourceOutcome> outcomes = await Future.wait(
       selection.feedSources.map((DirectionSource s) async {
         try {
@@ -417,12 +551,16 @@ class MaterialDirectionPool {
         if (examArticleFromCandidate(c) != null) examArticleFromCandidate(c)!,
     ];
     all.addAll(examArticles);
+    // AI 候选：与目录源一起进选池（AI 按质量单独成组；与目录重复的由去重保留目录）。
+    final DirectionAiOutcome? ai = aiFuture == null ? null : await aiFuture;
+    if (ai != null) all.addAll(ai.articles);
 
     final List<DirectionArticle> items = selectDirectionArticles(
       all: all,
       selection: selection,
       maxItems: maxItems,
     );
+    final int aiPicked = items.where((a) => a.aiPicked).length;
 
     final failedLabels = <String>[];
     var failedCount = 0;
@@ -453,6 +591,12 @@ class MaterialDirectionPool {
     if (items.isEmpty && notes.isEmpty) {
       notes.add('这次公开源里没有找到新的文章，点刷新再看');
     }
+    if (ai != null) {
+      if (ai.notes.isNotEmpty) notes.addAll(ai.notes);
+      if (aiPicked == 0 && ai.notes.isEmpty) {
+        notes.add('AI 没找到符合质量要求的新文章');
+      }
+    }
     return DirectionFeedResult(
       items: items,
       sourcesTotal: sourcesTotal,
@@ -461,6 +605,10 @@ class MaterialDirectionPool {
       notes: List<String>.unmodifiable(notes),
       rawCount: all.length,
       selection: selection,
+      aiRan: aiRunner != null,
+      aiPickedCount: aiPicked,
+      aiRequests: ai?.requests ?? 0,
+      aiCostCny: ai?.costCny ?? 0,
     );
   }
 }

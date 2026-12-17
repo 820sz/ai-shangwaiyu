@@ -30,7 +30,7 @@ class AnswerImageInput extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.maxImages = 6,
-    this.hint = '答案也可以拍照上传 —— AI 会先转写成文字,再按同一套标准批改',
+    this.hint = '',
   });
 
   Future<void> _pick(BuildContext context, {required bool fromCamera}) async {
@@ -160,7 +160,7 @@ class AnswerImageInput extends StatelessWidget {
             ],
           ],
         ),
-        if (images.isEmpty) ...[
+        if (images.isEmpty && hint.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
             hint,

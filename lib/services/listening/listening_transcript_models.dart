@@ -46,6 +46,7 @@ class ListeningTranscript {
     required this.sourceUrl,
     required this.fetchedAt,
     this.estimated = true,
+    this.aiGenerated = false,
   });
 
   final List<TranscriptSentence> sentences;
@@ -57,6 +58,10 @@ class ListeningTranscript {
 
   /// 时间轴是不是按朗读权重估算（来源无官方时间戳时为 true）
   final bool estimated;
+
+  /// v2.41：是不是 AI 对**本集音频**的转写（true → UI 必须标「AI 转写」，
+  /// 不能冒充公开文稿；false = 来源公开文稿）。
+  final bool aiGenerated;
 }
 
 /// 一次解析的结果：有文稿 / 无文稿 / 临时打不开（**不抛异常**）。

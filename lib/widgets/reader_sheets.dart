@@ -368,14 +368,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 ],
               ],
             ),
-          ] else
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                '全玻璃阅读的纸面颜色跟随 App 的浅色 / 深色主题；工具坞与弹层始终是玻璃。',
-                style: RfType.metaFaint(s),
-              ),
-            ),
+          ],
           const ReaderSheetLabel('字号(号数)'),
           _Segmented(
             labels: [
@@ -448,11 +441,6 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '皮肤、纸张与字号存进本机设置，下次打开还是这个样子。',
-            style: RfType.metaFaint(s),
           ),
         ],
       ),

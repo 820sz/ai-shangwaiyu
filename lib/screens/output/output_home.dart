@@ -132,7 +132,7 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
         // 首屏 Hero 自己写着「自由写 · 日常表达」，页眉不重复同一句
         OutputMode.daily => _loading ? '正在准备…' : '日常表达',
         OutputMode.workshop => '自由表达 · 批改与复盘',
-        OutputMode.exam => '可选模式 · 默认收起',
+        OutputMode.exam => '考试冲刺',
       };
 
   /// 页头副标题：目标 + 水平（v2.31 方向卡里的信息并入这里，**不可点**；
@@ -354,8 +354,8 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '跟读 · 看图描述 · 即兴回答 —— 位置留好了，功能还在做；'
-                  '现在想练表达，先用上面「自由写」+ 语音输入。',
+                  '跟读、看图描述、即兴回答，功能还在做；'
+                  '想练表达可先用「自由写」+ 语音输入。',
                   style: RfType.meta(V4Skin.of(context)),
                 ),
               ],
@@ -389,32 +389,18 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
     );
   }
 
-  /// 阶梯说明：升级路径 + 已练题数（一行，不再四格各写一遍）
+  /// 阶梯说明：已练题数（一行，不再四格各写一遍）
   Widget _ladderCaption(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
     final String? progress = _progressLine;
+    if (progress == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: RfGap.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            '升级路径：i+0 写词 → i+1 写句 → i+2 写段 → i+3 写篇',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: RfType.meta(s),
-          ),
-          if (progress != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                progress,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: RfType.metaFaint(s),
-              ),
-            ),
-        ],
+      child: Text(
+        progress,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: RfType.metaFaint(s),
       ),
     );
   }
@@ -431,7 +417,6 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const RfNotice(text: '写一段，拿到按维度的反馈，再回来复盘。不按考试也可以练。'),
         const RfSectionTitle(index: '01', title: '写译与复盘'),
         RfCard(
           padding: const EdgeInsets.symmetric(horizontal: RfGap.md, vertical: 2),
@@ -482,11 +467,6 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const RfNotice(
-          icon: Icons.flag_outlined,
-          tintIndex: 2,
-          text: '考试冲刺是可选模式：真题、考纲词、rubric 维度分都收在这里，日常首页不再让应试占 C 位。',
-        ),
         const RfSectionTitle(index: '01', title: '考试冲刺'),
         RfCard(
           padding: const EdgeInsets.symmetric(horizontal: RfGap.md, vertical: 2),

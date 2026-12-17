@@ -505,33 +505,10 @@ List<String> directionSourceLabels(DirectionSelection selection) {
   return List<String>.unmodifiable(out);
 }
 
-/// 页头一句说明（纯函数，可单测）：**页头副标题只有一行 12 号**，所以只写
-/// 「来自 N 个公开源的新文章 · 按发布时间排序」（具体来源名见
-/// [directionSourceLine]，放在范围胶囊下方一行；不在页头硬塞截断的名单）。
-String directionSourceIntro(DirectionSelection selection) {
-  final labels = directionSourceLabels(selection);
-  if (labels.isEmpty) return '按发布时间排序 · 来自公开源的最新文章';
-  if (selection.examOnly) return '只收真题文章页 · 按发布时间排序';
-  // 短版：页头副标题只有一行（12 号），名单放到范围胶囊下方的
-  // [directionSourceLine] 里，避免出现 `…Te…` 这种半截截断。
-  // 数字只出现一次（这里）；下面来源行只列 3 个名字 + 等，不重复「N 个」。
-  return '来自 ${labels.length} 个公开源 · 按发布时间排序';
-}
-
-/// 范围胶囊下方的一行「来源与标准」（纯函数，可单测）：
-/// `公开源：NPR、ScienceDaily、TechXplore 等`（排序口径与数量在页头副标题，
-/// 这里只补来源名；一行 12 号放得下，不重复数字也不折行）。
-String directionSourceLine(DirectionSelection selection) {
-  final labels = directionSourceLabels(selection);
-  if (labels.isEmpty) return '按发布时间排序 · 来自公开源的最新文章';
-  if (selection.examOnly) {
-    // 页头已说「只收真题文章页」；这里只补标准（不重复同一句）
-    return '真题候选来自官方搜索，非真题/栏目页直接丢弃';
-  }
-  final shown = labels.take(3).toList();
-  final tail = labels.length > shown.length ? ' 等' : '';
-  return '公开源：${shown.join('、')}$tail';
-}
+/// 页头副标题（纯函数，可单测）：v2.41 起**不写来源数量/名单/工程来源说明**——
+/// 目录源只是基线，还有 AI 全网选材；用户只关心质量与排序口径。
+/// 来源站名只出现在卡片上（`NPR`、`The Atlantic`…）。
+String directionSourceIntro(DirectionSelection selection) => '按质量与发布时间排序';
 
 /// 整个方向 / 多选时每子分类保底几条（防止单一子分类/单一源刷屏）。
 const int kDirectionSubtopicReserve = 2;

@@ -80,9 +80,9 @@ void main() {
     expect(find.textContaining('Climate change and coastal cities'), findsNothing);
     // 不出现内部搜索标签
     expect(find.textContaining('DeepSeek'), findsNothing);
-    // 头部副标题/来源行：说明是真题搜索、只收真题文章页（同一句只出现一次）
-    expect(find.textContaining('只收真题文章页'), findsOneWidget);
-    expect(find.textContaining('非真题/栏目页直接丢弃'), findsOneWidget);
+    // v2.41 文案：页头只讲排序口径（不再写"来源/只收真题文章页"等工程说明）
+    expect(find.text('按质量与发布时间排序'), findsOneWidget);
+    expect(find.textContaining('公开源：'), findsNothing);
 
     await finishChannel(tester);
   });

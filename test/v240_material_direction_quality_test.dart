@@ -104,30 +104,25 @@ void main() {
       expect(prod.feedSources.map((s) => s.id).toSet(), containsAll(<String>['npr_business', 'npr_economy', 'npr_tech', 'fastco', 'wired']));
     });
 
-    test('页头副标题短版（不截断）+ 范围下方来源行（一行放得下）', () {
-      final sel = resolveDirectionSelection(direction: MaterialDirection.topic);
-      expect(directionSourceIntro(sel),
-          '来自 ${directionSourceLabels(sel).length} 个公开源 · 按发布时间排序');
-      expect(directionSourceIntro(sel).length, lessThanOrEqualTo(24));
-      final line = directionSourceLine(sel);
-      // 来源名按映射顺序（sci_tech 先 NPR → ScienceDaily → TechXplore/Phys.org）
-      expect(line, '公开源：NPR、ScienceDaily、TechXplore 等');
-      // 「N 个公开源」只出现一次（在页头副标题），来源行不重复数字/排序口径
-      expect(line.contains('个'), isFalse);
-      expect(line.contains('按发布时间排序'), isFalse);
-      // 单子分类：Smithsonian + Project Gutenberg 两个（≤3 个不加「等」）
-      final travel = resolveDirectionSelection(
+    test('页头副标题只讲质量与排序（v2.41：不写「来自 N 个公开源」/来源名单，不截断）', () {
+      for (final DirectionSelection sel in <DirectionSelection>[
+        resolveDirectionSelection(direction: MaterialDirection.topic),
+        resolveDirectionSelection(
+          direction: MaterialDirection.topic,
+          selectedIds: const <String>['travel'],
+        ),
+        resolveDirectionSelection(
+          direction: MaterialDirection.form,
+          selectedIds: const <String>['exam'],
+        ),
+        resolveDirectionSelection(direction: MaterialDirection.scene),
+      ]) {
+        expect(directionSourceIntro(sel), '按质量与发布时间排序');
+      }
+      // 不再有「公开源：NPR、…」汇总行函数（来源站名只在卡片上）
+      expect(directionSourceIntro(resolveDirectionSelection(
         direction: MaterialDirection.topic,
-        selectedIds: const <String>['travel'],
-      );
-      expect(directionSourceLine(travel), '公开源：Smithsonian、Project Gutenberg');
-      // 只有真题：说明它是官方搜索、只收真题文章页
-      final exam = resolveDirectionSelection(
-        direction: MaterialDirection.form,
-        selectedIds: const <String>['exam'],
-      );
-      expect(directionSourceIntro(exam), '只收真题文章页 · 按发布时间排序');
-      expect(directionSourceLine(exam), contains('官方搜索'));
+      )).contains('公开源'), isFalse);
     });
 
     test('未知/跨方向的子分类 id 被忽略（不炸、不拉无关源）', () {

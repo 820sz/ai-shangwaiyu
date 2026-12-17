@@ -118,7 +118,7 @@ class BackTranslateCompareView extends StatelessWidget {
               if (pairs.length > shown.length) ...<Widget>[
                 const SizedBox(height: 6),
                 Text(
-                  '还有 ${pairs.length - shown.length} 句没展开（先看上面的差异分析）',
+                  '还有 ${pairs.length - shown.length} 句没展开',
                   style: RfType.metaFaint(s),
                 ),
               ],
@@ -140,7 +140,7 @@ class BackTranslateCompareView extends StatelessWidget {
         if (result.intents.isEmpty)
           RfCard(
             child: Text(
-              '这次没给「原文为什么这么写」—— 不假装有；可以再对照一次。',
+              '这次没给「原文为什么这么写」，可以再对照一次。',
               style: RfType.body(s).copyWith(fontSize: 13.5, height: 1.6),
             ),
           )
@@ -178,7 +178,7 @@ class BackTranslateCompareView extends StatelessWidget {
         if (result.pairs.isEmpty)
           RfCard(
             child: Text(
-              '这次没给逐句差异（只说"不错"不算分析）—— 可以再对照一次。',
+              '这次没给逐句差异，可以再对照一次。',
               style: RfType.body(s).copyWith(fontSize: 13.5, height: 1.6),
             ),
           )
@@ -210,7 +210,7 @@ class BackTranslateCompareView extends StatelessWidget {
         if (result.nextSteps.isEmpty)
           RfCard(
             child: Text(
-              '这次没给「下一版可以这样写」—— 先按上面 03 的 fix 改也可以。',
+              '这次没给「下一版可以这样写」，可以再对照一次。',
               style: RfType.body(s).copyWith(fontSize: 13.5, height: 1.6),
             ),
           )
@@ -248,7 +248,7 @@ class BackTranslateCompareView extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.only(top: RfGap.xs),
           child: RfNotice(
-            text: '这次模型没按结构返回，原文放在这里；下面的并排对照仍按句对齐，可以再点一次「开始对照」。',
+            text: '这次没按结构返回，下面是原始反馈；并排对照仍按句对齐，可以再点一次「开始对照」。',
           ),
         ),
       ],

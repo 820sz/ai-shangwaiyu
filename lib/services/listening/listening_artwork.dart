@@ -27,14 +27,15 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../config/constants.dart';
-import '../material_cover_backfill.dart'
-    show kCoverFetchUserAgent, usableMaterialCoverUrl;
+import '../material_cover_backfill.dart' show usableMaterialCoverUrl;
 import 'listening_artwork_cache.dart';
+import 'listening_artwork_fetch.dart';
 import 'listening_artwork_parse.dart';
 import 'listening_catalog.dart';
 import 'listening_cover.dart' show ListeningCoverService;
 
 export 'listening_artwork_cache.dart';
+export 'listening_artwork_fetch.dart';
 export 'listening_artwork_parse.dart'
     show
         artworkCandidatesFromPage,
@@ -53,6 +54,36 @@ typedef ListeningArtworkResolver = Future<ListeningArtwork?> Function(
   ListeningEpisode episode,
 );
 
+/// 单次下载总超时（整张图字节，不只是块间空闲）；v2.41。
+const Duration kListeningArtworkDownloadTimeout = Duration(seconds: 45);
+
+/// 每个候选图「下载失败（null/超时/网络错）」时的尝试次数（含首次）；v2.41。
+const int kListeningArtworkAttempts = 2;
+
+/// 重试前短暂等待（避免立刻打同一个失败请求）。
+const Duration kListeningArtworkRetryDelay = Duration(milliseconds: 400);
+
+/// 本地文件缓存上限：超出按 mtime 删最旧（约 40 × 1.7MB ≈ 68MB 封顶）；v2.41。
+const int kListeningArtworkMaxFiles = 40;
+
+/// 取消令牌：切集/退出时 cancel。默认下载把内部 `CancelToken` 传给 Dio，尽量
+/// 停掉在途请求；**取消不写失败缓存/不算冷却**（同一集马上再进还能正常抓）。
+class ListeningArtworkCancelToken {
+  final CancelToken _dio = CancelToken();
+  bool _local = false;
+
+  bool get isCancelled => _local || _dio.isCancelled;
+
+  /// 供同库的默认下载使用（Dio CancelToken）。
+  CancelToken get dioToken => _dio;
+
+  void cancel() {
+    if (_local) return;
+    _local = true;
+    if (!_dio.isCancelled) _dio.cancel('cancelled');
+  }
+}
+
 class ListeningArtworkService {
   ListeningArtworkService._();
 
@@ -63,11 +94,6 @@ class ListeningArtworkService {
   @visibleForTesting
   static bool debugDisableWrites = false;
 
-  static Dio? _dio;
-
-  /// 测试注入直连 Dio 替身（默认下载/抓页不联网）。
-  @visibleForTesting
-  static void debugInjectDio(Dio? dio) => _dio = dio;
 
   static Box<dynamic>? get _box {
     try {
@@ -140,9 +166,14 @@ class ListeningArtworkService {
     Directory? cacheDir,
     DateTime? now,
     Duration timeout = kListeningArtworkFetchTimeout,
+    Duration downloadTimeout = kListeningArtworkDownloadTimeout,
+    int attempts = kListeningArtworkAttempts,
+    Duration retryDelay = kListeningArtworkRetryDelay,
+    ListeningArtworkCancelToken? cancel,
     bool force = false,
   }) async {
     try {
+      if (cancel?.isCancelled ?? false) return null;
       final String key = cacheKeyOf(ep.id);
       final DateTime at = now ?? DateTime.now();
       if (key.isNotEmpty && !force) {
@@ -175,6 +206,10 @@ class ListeningArtworkService {
         cacheDir: cacheDir,
         at: at,
         timeout: timeout,
+        downloadTimeout: downloadTimeout,
+        attempts: attempts < 1 ? 1 : attempts,
+        retryDelay: retryDelay,
+        cancel: cancel,
       );
       if (key.isEmpty) return await job;
       _inFlight[key] = job;
@@ -197,6 +232,10 @@ class ListeningArtworkService {
     required Directory? cacheDir,
     required DateTime at,
     required Duration timeout,
+    required Duration downloadTimeout,
+    required int attempts,
+    required Duration retryDelay,
+    required ListeningArtworkCancelToken? cancel,
   }) async {
     final String pageUrl = ep.link.trim();
     final bool canTryPage = usableMaterialCoverUrl(pageUrl);
@@ -229,6 +268,7 @@ class ListeningArtworkService {
     // v2.39 封面 URL 缓存（兼容老缓存：没有本地文件时至少能回退/下载）
     add(ListeningCoverService.cachedUrl(ep.id), 'cache');
 
+    if (cancel?.isCancelled ?? false) return null;
     if (candidates.isEmpty) {
       if (!canTryPage) return null; // 没 link 也没图：没东西可试，不写失败缓存
       final ListeningArtworkFailure f = pageReachable
@@ -239,13 +279,34 @@ class ListeningArtworkService {
     }
 
     final Directory? dir = cacheDir ?? await _defaultArtworkDir();
+    if (cancel?.isCancelled ?? false) return null;
     bool attempted = false;
     for (final ({String url, String source}) c in candidates.take(6)) {
       attempted = true;
-      final List<int>? bytes = await _downloadBytes(download, c.url, timeout);
+      List<int>? bytes;
+      // v2.41：下载失败（null/超时/网络错）短暂重试；超时/坏字节不重试
+      for (int attempt = 0; attempt < attempts; attempt++) {
+        if (cancel?.isCancelled ?? false) return null;
+        bytes = await _downloadBytes(
+          download,
+          c.url,
+          timeout,
+          downloadTimeout: downloadTimeout,
+          cancel: cancel,
+        );
+        if (cancel?.isCancelled ?? false) return null;
+        if (bytes != null && bytes.isNotEmpty) break;
+        if (attempt + 1 < attempts) {
+          if (retryDelay > Duration.zero) {
+            await Future<void>.delayed(retryDelay);
+          }
+          if (cancel?.isCancelled ?? false) return null;
+        }
+      }
       if (bytes == null || bytes.isEmpty) continue;
       if (bytes.length > kListeningArtworkMaxBytes) continue;
       if (!looksLikeImageBytes(bytes)) continue;
+      if (cancel?.isCancelled ?? false) return null;
       if (dir == null || debugDisableWrites) {
         // 不能落盘（目录拿不到/测试关写盘）：仍把可用 URL 交给界面做网络回退
         return ListeningArtwork(url: c.url, source: c.source);
@@ -258,6 +319,7 @@ class ListeningArtworkService {
         );
         await f.writeAsBytes(bytes, flush: true);
         filePath = f.path;
+        pruneArtworkFiles(dir, keepPath: filePath);
       } catch (e) {
         debugPrint('ReadFlow 写听力大图文件失败(回退网络图): $e');
         filePath = null;
@@ -278,10 +340,47 @@ class ListeningArtworkService {
         source: c.source,
       );
     }
+    if (cancel?.isCancelled ?? false) return null;
     if (attempted) {
       await _writeFailure(key, ListeningArtworkFailure.imageRejected, at);
     }
     return null;
+  }
+
+  /// 本地文件缓存上限（v2.41）：把 [dir] 里 `.bin` 按 mtime 从旧到新删到
+  /// `maxFiles` 个以内（[keepPath] 永远保留）。只删本服务写的 `art_*.bin`；
+  /// 删除失败/目录不可读不抛（下次重进按"文件不在"重抓）。
+  static void pruneArtworkFiles(
+    Directory dir, {
+    required String keepPath,
+    int maxFiles = kListeningArtworkMaxFiles,
+  }) {
+    try {
+      if (maxFiles < 1 || !dir.existsSync()) return;
+      final List<File> files = dir
+          .listSync()
+          .whereType<File>()
+          .where((File f) =>
+              f.path.endsWith('.bin') &&
+              f.path.split(Platform.pathSeparator).last.startsWith('art_'))
+          .toList();
+      if (files.length <= maxFiles) return;
+      files.sort((File a, File b) {
+        final int t = a.lastModifiedSync().compareTo(b.lastModifiedSync());
+        return t != 0 ? t : a.path.compareTo(b.path);
+      });
+      int excess = files.length - maxFiles;
+      for (final File f in files) {
+        if (excess <= 0) break;
+        if (f.path == keepPath) continue;
+        try {
+          f.deleteSync();
+          excess--;
+        } catch (_) {}
+      }
+    } catch (_) {
+      // 清理是尽力而为，绝不拖垮本次大图返回
+    }
   }
 
   static String _fileNameFor(String url) {
@@ -311,13 +410,25 @@ class ListeningArtworkService {
   static Future<List<int>?> _downloadBytes(
     ListeningArtworkDownloader? download,
     String url,
-    Duration timeout,
-  ) async {
+    Duration ioTimeout, {
+    Duration? downloadTimeout,
+    ListeningArtworkCancelToken? cancel,
+  }) async {
+    final Duration cap = downloadTimeout ?? ioTimeout;
     try {
+      if (cancel?.isCancelled ?? false) return null;
       if (download != null) {
-        return await download(url).timeout(timeout);
+        return await download(url).timeout(cap);
       }
-      return await defaultArtworkDownload(url, timeout: timeout);
+      return await defaultArtworkDownload(
+        url,
+        timeout: ioTimeout,
+        totalTimeout: cap,
+        cancelToken: cancel?.dioToken,
+      );
+    } on TimeoutException {
+      debugPrint('ReadFlow 下载听力大图超时($url)');
+      return null;
     } catch (e) {
       debugPrint('ReadFlow 下载听力大图失败($url): ${_short(e)}');
       return null;
@@ -383,97 +494,10 @@ class ListeningArtworkService {
     }
   }
 
-  /// 默认抓单集页 HTML（浏览器 UA、跟随重定向、12s、只认 2xx 非空）。
-  static Future<String?> defaultArtworkPageFetch(String url) async {
-    try {
-      final Response<String> resp = await _client().get<String>(
-        url,
-        options: Options(
-          responseType: ResponseType.plain,
-          followRedirects: true,
-          maxRedirects: 5,
-          headers: <String, String>{
-            'User-Agent': kCoverFetchUserAgent,
-            'Accept':
-                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en,zh-CN;q=0.8',
-          },
-          sendTimeout: kListeningArtworkFetchTimeout,
-          receiveTimeout: kListeningArtworkFetchTimeout,
-          validateStatus: (int? s) => s != null && s >= 200 && s < 300,
-        ),
-      );
-      final String? data = resp.data;
-      return (data == null || data.trim().isEmpty) ? null : data;
-    } catch (e) {
-      debugPrint('ReadFlow 抓单集页大图失败($url): ${_short(e)}');
-      return null;
-    }
-  }
-
-  /// 默认下载图片字节：浏览器 UA、跟随重定向、content-type 必须 image/*
-  /// （octet-stream 放行，靠 magic bytes 兜底）、体积 ≤6MB；失败返回 null。
-  static Future<List<int>?> defaultArtworkDownload(
-    String url, {
-    Duration timeout = kListeningArtworkFetchTimeout,
-  }) async {
-    try {
-      final Response<List<int>> resp = await _client().get<List<int>>(
-        url,
-        options: Options(
-          responseType: ResponseType.bytes,
-          followRedirects: true,
-          maxRedirects: 5,
-          headers: <String, String>{
-            'User-Agent': kCoverFetchUserAgent,
-            'Accept': 'image/*,*/*;q=0.8',
-          },
-          sendTimeout: timeout,
-          receiveTimeout: timeout,
-          validateStatus: (int? s) => s != null && s >= 200 && s < 300,
-        ),
-      );
-      final String type = (resp.headers.value(Headers.contentTypeHeader) ?? '')
-          .toLowerCase()
-          .trim();
-      if (type.isNotEmpty &&
-          !type.startsWith('image/') &&
-          !type.contains('octet-stream')) {
-        return null;
-      }
-      final int? len = int.tryParse(
-        (resp.headers.value(Headers.contentLengthHeader) ?? '').trim(),
-      );
-      if (len != null && len > kListeningArtworkMaxBytes) return null;
-      final List<int>? data = resp.data;
-      if (data == null || data.isEmpty) return null;
-      if (data.length > kListeningArtworkMaxBytes) return null;
-      return data;
-    } catch (e) {
-      debugPrint('ReadFlow 下载听力大图失败($url): ${_short(e)}');
-      return null;
-    }
-  }
-
-  static Dio _client() {
-    final Dio? injected = _dio;
-    if (injected != null) return injected;
-    _dio = Dio(
-      BaseOptions(
-        connectTimeout: kListeningArtworkFetchTimeout,
-        receiveTimeout: kListeningArtworkFetchTimeout,
-        followRedirects: true,
-        maxRedirects: 5,
-      ),
-    );
-    return _dio!;
-  }
-
   /// 测试专用：清缓存/在途表/注入的 Dio。
   @visibleForTesting
   static Future<void> clearAllForTest() async {
     _inFlight.clear();
-    _dio = null;
     final Box<dynamic>? box = _box;
     if (box == null) return;
     try {

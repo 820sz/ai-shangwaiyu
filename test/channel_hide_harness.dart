@@ -14,7 +14,10 @@ import 'package:readflow/screens/input/material_channel_screen.dart';
 import 'package:readflow/services/database.dart';
 import 'package:readflow/services/feed_parser.dart';
 import 'package:readflow/services/material_channel.dart';
+import 'package:readflow/services/material_cover_backfill.dart'
+    show CoverFetchFailure, CoverFetchResult;
 import 'package:readflow/services/material_direction_catalog.dart';
+import 'package:readflow/services/material_direction_covers.dart';
 import 'package:readflow/services/material_direction_pool.dart';
 import 'package:readflow/services/material_discovery.dart';
 import 'package:readflow/services/material_hide_ledger.dart';
@@ -70,6 +73,7 @@ Map<String, Object?> channelCard(
   String url, {
   String? date,
   String? titleCn,
+  String? imageUrl,
   String sourceLabel = 'NPR',
   String kind = 'news',
 }) =>
@@ -77,6 +81,7 @@ Map<String, Object?> channelCard(
       'title': title,
       'titleCn': titleCn,
       'url': url,
+      'imageUrl': imageUrl,
       'sourceLabel': sourceLabel,
       'kind': kind,
       'snippet': '',
@@ -129,6 +134,7 @@ Future<void> seedChannel(
         apiRequests: 1,
         costCny: 0.005,
         queriesUsed: const <String>['climate'],
+        schema: kDirectionSnapshotSchema,
       );
       return;
     }
@@ -136,6 +142,8 @@ Future<void> seedChannel(
       '${MaterialChannelStore.boxKeyPrefix}$channelId',
       jsonEncode(<String, Object?>{
         'items': list,
+        // v2.41 方向快照带 schema；旧版无 schema 会被方向页当无快照。
+        'schema': kDirectionSnapshotSchema,
         'updated_at': updatedAt.toIso8601String(),
         'api_requests': 1,
         'cost_cny': 0.005,
@@ -144,6 +152,13 @@ Future<void> seedChannel(
     );
   });
 }
+
+/// 默认测试封面补抓替身：立即返回"页面没有配图"（不联网、不拖慢；失败表照记）。
+Future<CoverFetchResult> _noCoverFetcher(String url) async =>
+    const CoverFetchResult.failed(
+      CoverFetchFailure.pageNoImage,
+      '测试默认无图',
+    );
 
 /// 假 feed 抓取器：按源 id 返回固定条目；[failing] 里的源抛错模拟未连上；
 /// [calls] 记录每个源被拉了几次（验证"每源一次"与"不循环重跑"）。
@@ -198,6 +213,9 @@ Future<void> pumpChannel(
   String? initialSubtopic,
   bool waitForIdle = true,
   Key? key,
+  DirectionCoverFetcher? coverFetcher,
+  ImageProvider? Function(String url)? coverImageProvider,
+  DirectionAiRunner? aiResearcher,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -223,6 +241,10 @@ Future<void> pumpChannel(
           debugTitleTranslation: translation ?? fakeTitleTranslation(),
           debugFetchContent: fetchContent,
           debugReaderBuilder: readerBuilder,
+          debugCoverFetcher: coverFetcher ?? _noCoverFetcher,
+          debugCoverImageProvider: coverImageProvider,
+          debugSkipCoverBackfill: coverFetcher == null,
+          debugAiResearcher: aiResearcher,
         ),
       ),
     ),

@@ -6,7 +6,8 @@
 ///    落本地文件 + Hive `{file,url,at}`；下次命中缓存不再联网；
 /// 2. 无 RSS 图：抓单集页 og:image/JSON-LD/正文图 → 解包装 → 下载；
 /// 3. **RSS 有图也后台升级原文大图**（页面候选优先，失败再回退 RSS）；
-/// 4. 失败：页面打不开 24h / 页面无图 30d / 图片被拒 24h；下载失败不写坏文件；
+/// 4. 失败：页面打不开 15min / 页面无图 30d / 图片被拒 15min；下载失败不写坏文件；
+///    v2.41 加：下载总超时/重试/取消/文件缓存上限/短冷却与过期重试；
 /// 5. 文件被清 → 重抓；30 天过期；并发合并；脏数据/封顶；不写盘开关。
 library;
 
@@ -227,24 +228,24 @@ void main() {
       expect(artDir.existsSync() && artDir.listSync().isNotEmpty, isFalse,
           reason: 'HTML 不能当图落盘');
 
-      // 24h 冷却内不再抓
+      // 15 分钟冷却内不再抓
       await ListeningArtworkService.resolve(
         _ep(id: 'ep-art-bad', imageUrl: rss),
         fetchPage: page,
         download: badDownload,
         cacheDir: artDir,
-        now: t0.add(const Duration(hours: 2)),
+        now: t0.add(const Duration(minutes: 5)),
       );
       expect(pageCalls, 1);
       expect(downloads, 2);
 
-      // 25h 后可重试（这次下载到真图）
+      // 16 分钟后可重试（这次下载到真图）
       final ListeningArtwork? retry = await ListeningArtworkService.resolve(
         _ep(id: 'ep-art-bad', imageUrl: rss),
         fetchPage: page,
         download: (_) async => _jpeg,
         cacheDir: artDir,
-        now: t0.add(const Duration(hours: 25)),
+        now: t0.add(const Duration(minutes: 16)),
       );
       expect(retry, isNotNull);
       expect(ListeningArtworkService.failureOf('ep-art-bad'), isNull);
@@ -252,7 +253,7 @@ void main() {
   });
 
   group('失败分类 / 冷却 / 重抓', () {
-    test('页面打不开且无 RSS：pageUnreachable 24h 冷却；25h 后重试成功', () async {
+    test('页面打不开且无 RSS：pageUnreachable 15min 冷却；16min 后重试成功', () async {
       int pageCalls = 0;
       bool fail = true;
       Future<String?> page(String url) async {
@@ -282,9 +283,9 @@ void main() {
         fetchPage: page,
         download: (_) async => _jpeg,
         cacheDir: artDir,
-        now: t0.add(const Duration(hours: 2)),
+        now: t0.add(const Duration(minutes: 5)),
       );
-      expect(pageCalls, 1, reason: '24h 冷却内不重试');
+      expect(pageCalls, 1, reason: '15min 冷却内不重试');
 
       fail = false;
       final ListeningArtwork? ok = await ListeningArtworkService.resolve(
@@ -292,7 +293,7 @@ void main() {
         fetchPage: page,
         download: (_) async => _jpeg,
         cacheDir: artDir,
-        now: t0.add(const Duration(hours: 25)),
+        now: t0.add(const Duration(minutes: 16)),
       );
       expect(ok, isNotNull);
       expect(pageCalls, 2);

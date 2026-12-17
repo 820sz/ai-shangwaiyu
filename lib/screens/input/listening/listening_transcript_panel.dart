@@ -12,17 +12,29 @@
 /// - 加载骨架 / 无文稿如实说 / 失败人话 + 重试（绕过冷却）；
 /// - 切集由父级 `ValueKey('transcript_<episode.id>')` 重建，旧状态不串。
 ///
-/// 来源声明：只显示**公开文稿**原文，不拿 AI 扩写冒充逐字稿（无文稿就如实说）。
+/// 来源声明：公开文稿优先；确实没有公开文稿时，v2.41 才允许用 **DeepSeek 官方
+/// 语音识别对本集音频做 AI 转写**（必须用户点确认、不静默扣费、明确标「AI 转写」，
+/// 不冒充公开文稿、不拿 AI 扩写充数）；无 Key 保持如实无文稿。
 library;
 
 import 'package:flutter/material.dart';
 
 import '../../../config/v4_theme.dart';
+import '../../../services/listening/listening_ai_transcript.dart';
 import '../../../services/listening/listening_catalog.dart';
 import '../../../services/listening/listening_transcript.dart';
 import '../../../widgets/rf/rf.dart';
+import 'listening_ai_transcript_block.dart';
+import 'listening_ai_transcript_controller.dart';
 import 'listening_transcript_row.dart';
 import 'listening_transcript_sheet.dart';
+
+export 'listening_ai_transcript_block.dart'
+    show
+        kTranscriptAiCancelKey,
+        kTranscriptAiProgressKey,
+        kTranscriptAiRetryKey,
+        kTranscriptAiStartKey;
 
 export 'listening_transcript_row.dart' show TranscriptSkeleton;
 export 'listening_transcript_sheet.dart'
@@ -67,6 +79,9 @@ class ListeningTranscriptPanel extends StatefulWidget {
     required this.duration,
     required this.onSeek,
     this.debugResolveTranscript,
+    this.debugAiConfigured,
+    this.debugStartAiTranscript,
+    this.debugAiCached,
   });
 
   final ListeningEpisode episode;
@@ -83,6 +98,15 @@ class ListeningTranscriptPanel extends StatefulWidget {
   /// **仅 widget 测试用**：注入文稿解析器（真实走 [ListeningTranscriptService.resolve]）
   final ListeningTranscriptResolver? debugResolveTranscript;
 
+  /// **仅 widget 测试用**：覆盖「已配 DeepSeek Key」（AI 转写入口是否出现）
+  final bool? debugAiConfigured;
+
+  /// **仅 widget 测试用**：注入 AI 转写启动器（真实走 [ListeningAiTranscriptService.start]）
+  final ListeningAiTranscriptStarter? debugStartAiTranscript;
+
+  /// **仅 widget 测试用**：预置 AI 转写缓存（否则读 Hive）
+  final ListeningTranscript? debugAiCached;
+
   @override
   State<ListeningTranscriptPanel> createState() =>
       _ListeningTranscriptPanelState();
@@ -96,6 +120,9 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
   int _epoch = 0;
   int _lastActive = -1;
 
+  /// v2.41 AI 转写状态机（仅公开文稿 noTranscript 时出现；状态在 controller 里）。
+  late final ListeningAiTranscriptController _ai;
+
   final ScrollController _scroll = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   final Map<int, GlobalKey> _rowKeys = <int, GlobalKey>{};
@@ -108,6 +135,13 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
   void initState() {
     super.initState();
     _pos.value = widget.position;
+    _ai = ListeningAiTranscriptController(
+      episode: widget.episode,
+      onResolved: _onAiResolved,
+      debugConfigured: widget.debugAiConfigured,
+      debugStarter: widget.debugStartAiTranscript,
+      debugCached: widget.debugAiCached,
+    )..addListener(_onAiChanged);
     _load();
   }
 
@@ -130,6 +164,8 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
   @override
   void dispose() {
     _epoch++;
+    _ai.removeListener(_onAiChanged);
+    _ai.dispose();
     _scroll.dispose();
     _pos.dispose();
     super.dispose();
@@ -141,6 +177,7 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
     _loading = true;
     _lastActive = -1;
     _rowKeys.clear();
+    _ai.update(widget.episode);
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
@@ -168,13 +205,25 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
       r = const ListeningTranscriptResult.unreachable();
     }
     if (!mounted || epoch != _epoch) return;
-    final ListeningTranscript? got = r.ok ? r.transcript : null;
+    ListeningTranscript? got = r.ok ? r.transcript : null;
+    ListeningTranscriptFailure? fail = got == null
+        ? (r.failure ?? ListeningTranscriptFailure.unreachable)
+        : null;
+    // v2.41：公开文稿确实没有 → 看有没有已转写好的 AI 缓存（不再扣费）；
+    // 没有缓存才按有没有配 DeepSeek Key 决定要不要出轻确认入口。
+    if (got == null && fail == ListeningTranscriptFailure.noTranscript) {
+      final ListeningTranscript? aiCached = _ai.prepare();
+      if (aiCached != null) {
+        got = aiCached;
+        fail = null;
+      }
+    } else {
+      _ai.clear();
+    }
     setState(() {
       _loading = false;
       _transcript = got;
-      _failure = got == null
-          ? (r.failure ?? ListeningTranscriptFailure.unreachable)
-          : null;
+      _failure = fail;
       if (got != null) {
         _rowKeys
           ..clear()
@@ -193,6 +242,28 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
     bool force = false,
   }) =>
       ListeningTranscriptService.resolve(episode, force: force);
+
+  void _onAiChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// AI 转写成功（controller 回调）：换成「AI 转写」来源并重建高亮键。
+  void _onAiResolved(ListeningTranscript t) {
+    if (!mounted) return;
+    setState(() {
+      _transcript = t;
+      _failure = null;
+      _rowKeys
+        ..clear()
+        ..addEntries(<MapEntry<int, GlobalKey>>[
+          for (int i = 0; i < t.sentences.length; i++)
+            MapEntry<int, GlobalKey>(i, GlobalKey()),
+        ]);
+    });
+    _lastActive = _activeIndex;
+    _followActiveSoon();
+  }
+
 
   void _followActiveSoon() {
     if (!_follow || _transcript == null) return;
@@ -253,6 +324,7 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
     await showListeningTranscriptSheet(
       context: context,
       transcript: t,
+      sourceLabel: t.aiGenerated ? 'AI 转写' : '来源公开文稿',
       position: _pos,
       duration: widget.duration,
       onSeek: (Duration d) {
@@ -325,6 +397,16 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
               '只有节目简介，没有可同步的原文录音稿；不会用 AI 文字冒充逐字稿。',
               style: RfType.meta(s),
             ),
+            ListeningAiTranscriptBlock(
+              configured: _ai.configured,
+              running: _ai.running,
+              progress: _ai.progress,
+              error: _ai.error,
+              duration: widget.duration,
+              onStart: () => _ai.start(duration: widget.duration),
+              onCancel: _ai.cancel,
+              onRetry: () => _ai.start(force: true, duration: widget.duration),
+            ),
           ],
         );
       }
@@ -366,12 +448,14 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
       );
     }
 
+    final bool isAi = t.aiGenerated;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Row(
           children: <Widget>[
-            Text('来源公开文稿', style: RfType.badgeAccent(s)),
+            Text(isAi ? 'AI 转写' : '来源公开文稿',
+                style: RfType.badgeAccent(s)),
             const Spacer(),
             RfPillButton(
               key: kTranscriptFullKey,
@@ -391,7 +475,9 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
         ),
         const SizedBox(height: 4),
         Text(
-          '随播放高亮 · 点句跳转 · 非 AI 生成 · 时间按朗读节奏估算',
+          isAi
+              ? '来自本集音频 · 随播放高亮 · 点句跳转 · 时间按朗读节奏估算'
+              : '随播放高亮 · 点句跳转 · 非 AI 生成 · 时间按朗读节奏估算',
           style: RfType.metaFaint(s),
         ),
         const SizedBox(height: 8),

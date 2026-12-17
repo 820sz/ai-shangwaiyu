@@ -328,7 +328,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Text(
-                '自动规则：优先最近读过的那篇；某一篇 7 天没有新进度，就顺延到下一篇。',
+                '优先最近读过的那篇；7 天没新进度就顺延下一篇。',
                 style: TextStyle(fontSize: 11, height: 1.5, color: s.inkFaint),
               ),
             ),
@@ -770,7 +770,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     await showRfSheet<void>(
       context: context,
       title: '我想读多难？',
-      subtitle: '会同步到推荐与练习，随时可改。',
+      subtitle: '会同步到推荐与练习。',
       body: (ctx) {
         sheetCtx = ctx;
         return StatefulBuilder(
@@ -848,7 +848,6 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     await showRfSheet<void>(
       context: context,
       title: '上传材料',
-      subtitle: '五种方式最后都进同一个材料库',
       body: (ctx) => Column(
         children: <Widget>[
           RfListRow(
@@ -873,7 +872,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
           ),
           RfListRow(
             title: '粘贴文本',
-            subtitle: '直接贴英文正文,最快',
+            subtitle: '直接贴英文正文',
             icon: Icons.content_paste_go_outlined,
             tintIndex: 2,
             onTap: () {
@@ -893,7 +892,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
           ),
           RfListRow(
             title: '从链接导入',
-            subtitle: '论文页 / 期刊 / 新闻 / 博客 —— 抓正文在软件内读',
+            subtitle: '论文页 / 期刊 / 新闻 / 博客',
             icon: Icons.link_rounded,
             tintIndex: 1,
             onTap: () {

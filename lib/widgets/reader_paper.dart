@@ -120,25 +120,29 @@ ReaderPalette glassPalette(V4Skin s) {
 ReaderPalette paperPalette(ReaderPaper paper, V4Skin s) {
   final Color surface = paperSurfaceOf(paper);
   final bool dark = paper == ReaderPaper.night;
+  // 纸面自成一套明暗：纸白/米黄在深色 App 主题下仍是浅纸深字，墨夜在浅色
+  // App 下仍是深纸浅字。不能拿当前 App 的 s.ink/s.accent（用户真机图4：
+  // 浅色 App + 墨夜纸 → 深字叠深底看不见）。这里的 token 只按纸张明暗取。
+  final V4Skin paperSkin = dark ? V4Skin.jellyDark : V4Skin.jellyLight;
   final Color ink;
   final Color inkSoft;
   final Color inkFaint;
   switch (paper) {
     case ReaderPaper.white:
-      ink = s.ink;
-      inkSoft = s.inkSoft;
-      inkFaint = s.inkFaint;
+      ink = paperSkin.ink;
+      inkSoft = paperSkin.inkSoft;
+      inkFaint = paperSkin.inkFaint;
     case ReaderPaper.beige:
       ink = const Color(0xFF26221B);
       inkSoft = const Color(0xFF665F52);
       inkFaint = const Color(0xFF978F7F);
     case ReaderPaper.night:
-      ink = s.ink;
-      inkSoft = s.inkSoft;
-      inkFaint = s.inkFaint;
+      ink = paperSkin.ink;
+      inkSoft = paperSkin.inkSoft;
+      inkFaint = paperSkin.inkFaint;
   }
   final Color hairline = dark
-      ? s.hairline
+      ? paperSkin.hairline
       : Color.alphaBlend(ink.withValues(alpha: 0.12), surface);
   return ReaderPalette(
     paper: paper,
@@ -149,14 +153,14 @@ ReaderPalette paperPalette(ReaderPaper paper, V4Skin s) {
     inkSoft: inkSoft,
     inkFaint: inkFaint,
     hairline: hairline,
-    accent: s.accent,
-    onAccent: s.onAccent,
+    accent: paperSkin.accent,
+    onAccent: paperSkin.onAccent,
     transBg: Color.alphaBlend(
-      s.accent.withValues(alpha: dark ? 0.16 : 0.07),
+      paperSkin.accent.withValues(alpha: dark ? 0.16 : 0.07),
       surface,
     ),
     selectedBg: Color.alphaBlend(
-      s.accent.withValues(alpha: dark ? 0.22 : 0.08),
+      paperSkin.accent.withValues(alpha: dark ? 0.22 : 0.08),
       surface,
     ),
   );

@@ -406,7 +406,7 @@ class _PracticeFlowScreenState extends State<PracticeFlowScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '已批改 $_scoredCount/$total 题 · 点题号跳转',
+                      '已批改 $_scoredCount/$total 题',
                       style: AppFont.tagStyle.copyWith(
                         color: skin.inkSoft,
                         fontSize: 10.5,

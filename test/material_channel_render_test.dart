@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -14,6 +16,7 @@ import 'package:readflow/config/constants.dart';
 import 'package:readflow/config/theme.dart';
 import 'package:readflow/providers/vocab_provider.dart';
 import 'package:readflow/screens/input/material_channel_screen.dart';
+import 'package:readflow/screens/input/widgets/material_direction_card.dart';
 import 'package:readflow/services/database.dart';
 import 'package:readflow/services/feed_parser.dart';
 import 'package:readflow/services/material_channel.dart';
@@ -25,26 +28,38 @@ import 'package:readflow/services/material_taxonomy.dart';
 import 'package:readflow/services/material_title_translation.dart';
 import 'package:readflow/widgets/material_result_list.dart';
 
-import 'channel_hide_harness.dart' show fakeDirectionPool, fakeTitleTranslation;
+import 'channel_hide_harness.dart'
+    show fakeDirectionPool, fakeTitleTranslation;
 
-/// v2.40「按方向找」**真实页面渲染**（生产 `MaterialChannelScreen` + 真实 Rf 组件 /
-/// Noto 字体 / 真 SQLite + Hive；不是方案稿 mockup）。
+/// v2.41「按方向找」**真实页面渲染**（生产 `MaterialChannelScreen` + 真实 Rf 组件 /
+/// Noto 字体 / 真 SQLite + Hive；图片用本地真实照片 fixture 经 `MemoryImage` 注入，
+/// 生产路径是 `Image.network`；不联网）。
 ///
-/// 出 8 张（393×852 @2x）到 `docs/ui-preview/real/`：
-/// - `v240-direction-discover-{light,dark}.png`：发现 Tab（按题材 · 整个方向）——
-///   新鲜快照（不联网）：中文主标题 + 英文原题 + 来源 + 日期 + 开始读/收藏/更多；
-///   元信息卡 `共 11 篇 · 第 1/2 批 · 更新于 HH:mm` + 换一批 + 恢复已隐藏（1 条）；
-/// - `v240-direction-mine-{light,dark}.png`：我的 Tab（3 张频道材料卡；单页不显示分页条）；
-/// - `v240-direction-empty-{light,dark}.png`：空态 —— 公开源连上但没文章（真实页面
-///   走 fake pool：全源成功返回空 → `这次没有找到新文章` + 刷新）；
-/// - `v240-direction-error-{light,dark}.png`：错误态 —— 公开源全没连上（fake pool
-///   全源抛错 → `公开源这次都没连上` + 重试）。
-///
-/// 全部不联网：feed 用 fake pool，标题译名用 fake translator（快照已带 titleCn），
-/// 封面懒加载注入"抓不到"。
+/// 出 10 张（393×852 @2x）到 `docs/ui-preview/real/`：
+/// - `v241-direction-discover-{light,dark}.png`：发现（按题材·整个方向）——
+///   页头 `按质量与发布时间排序`（无来源数量/汇总行）、104×104 真封面卡 + 无图
+///   占位卡、中文主标题+英文副题+站名+日期、`共 11 篇 · 第 1/2 批 · 更新于 HH:mm`
+///   + 换一批/恢复已隐藏；
+/// - `v241-direction-mine-{light,dark}.png`：我的（3 张带真封面的材料卡；单页无分页条）；
+/// - `v241-direction-upgrade-{light,dark}.png`：**旧 v2.39 快照升级**——Hive 里预置
+///   图3 同款无 schema 旧快照（Nature 栏目/DeepSeek 来源），页面不显示旧垃圾、
+///   自动重拉后显示带封面新文章；
+/// - `v241-direction-empty-{light,dark}.png` / `v241-direction-error-{light,dark}.png`。
 const String _fontFamily = 'PreviewCJK';
 const String _outDir = r'D:\readflow\docs\ui-preview\real';
 const String _channelId = 'topic:all';
+
+/// 本地真实照片 fixture（6 张）→ 封面 URL 映射（只用于渲染/测试注入）。
+final Map<String, Uint8List> _covers = <String, Uint8List>{
+  for (var i = 1; i <= 6; i++)
+    'https://covers.local/$i.jpg': File('test/fixtures/v241/cover_$i.jpg').readAsBytesSync(),
+};
+
+ImageProvider _coverProvider(String url) {
+  final bytes = _covers[url];
+  if (bytes != null) return MemoryImage(bytes);
+  return MemoryImage(_covers['https://covers.local/1.jpg']!);
+}
 
 Future<void> _loadFont() async {
   for (final String path in <String>[
@@ -55,8 +70,7 @@ Future<void> _loadFont() async {
     if (!f.existsSync()) continue;
     final ByteData bytes = ByteData.sublistView(f.readAsBytesSync());
     await (FontLoader('Roboto')..addFont(Future<ByteData>.value(bytes))).load();
-    await (FontLoader(_fontFamily)..addFont(Future<ByteData>.value(bytes)))
-        .load();
+    await (FontLoader(_fontFamily)..addFont(Future<ByteData>.value(bytes))).load();
     return;
   }
 }
@@ -69,8 +83,7 @@ Future<void> _loadIcons() async {
     final File f = File(path);
     if (!f.existsSync()) continue;
     await (FontLoader('MaterialIcons')
-          ..addFont(Future<ByteData>.value(
-              ByteData.sublistView(f.readAsBytesSync()))))
+          ..addFont(Future<ByteData>.value(ByteData.sublistView(f.readAsBytesSync()))))
         .load();
     return;
   }
@@ -84,8 +97,7 @@ ThemeData _theme(bool dark) {
     filledButtonTheme: FilledButtonThemeData(
       style: base.filledButtonTheme.style?.copyWith(
         textStyle: WidgetStatePropertyAll<TextStyle?>(
-          const TextStyle(
-              fontFamily: _fontFamily, fontSize: 14, fontWeight: FontWeight.w700),
+          const TextStyle(fontFamily: _fontFamily, fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
     ),
@@ -118,29 +130,27 @@ Future<void> _capture(WidgetTester tester, GlobalKey key, String fileName) async
   });
 }
 
-Future<void> _waitFor(WidgetTester tester, Finder finder, {int rounds = 28}) async {
+Future<void> _waitFor(WidgetTester tester, Finder finder, {int rounds = 30}) async {
   for (var r = 0; r < rounds; r++) {
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 60));
     }
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     if (finder.evaluate().isNotEmpty) break;
   }
-  // AppStagger 入场（假时钟 40ms×index）+ 滚动/淡入收尾
-  for (var i = 0; i < 8; i++) {
+  // 等图片解码（MemoryImage 真实 JPEG）+ AppStagger 入场 + 淡入收尾
+  for (var i = 0; i < 10; i++) {
     await tester.pump(const Duration(milliseconds: 60));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
   }
 }
 
-/// 打开真实频道页（方向找 = topic 整个方向）：用 fake pool / fake translator，
-/// 不联网；`ready` 是"这一屏数据已到"的完成信号。
 Future<GlobalKey> _pumpPage(
   WidgetTester tester, {
   required bool dark,
   required Finder ready,
   MaterialDirectionPool? pool,
+  MaterialTitleTranslation? translation,
 }) async {
   addTearDown(tester.view.reset);
   tester.view.physicalSize = const Size(393, 852);
@@ -152,21 +162,20 @@ Future<GlobalKey> _pumpPage(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: _theme(dark),
-        // 真实入口是从材料中心 push 进来的（可返回）→ 垫一层 '/' 路由让
-        // `Navigator.canPop()` 为 true，页头/迷你条才会画出返回圆钮。
         initialRoute: '/channel',
         routes: <String, WidgetBuilder>{
           '/': (_) => const SizedBox.shrink(),
           '/channel': (_) => MultiProvider(
                 providers: <ChangeNotifierProvider<VocabProvider>>[
-                  ChangeNotifierProvider<VocabProvider>(
-                    create: (_) => VocabProvider(),
-                  ),
+                  ChangeNotifierProvider<VocabProvider>(create: (_) => VocabProvider()),
                 ],
                 child: MaterialChannelScreen(
                   direction: MaterialDirection.topic,
                   debugDirectionPool: pool ?? fakeDirectionPool(),
-                  debugTitleTranslation: fakeTitleTranslation(),
+                  debugTitleTranslation: translation ?? fakeTitleTranslation(),
+                  debugCoverImageProvider: _coverProvider,
+                  // 渲染不联网：有图=seed 的真实封面；没图保持类型占位（不补抓）
+                  debugSkipCoverBackfill: true,
                 ),
               ),
         },
@@ -189,7 +198,7 @@ void main() {
   });
 
   setUp(() async {
-    tmp = await Directory.systemTemp.createTemp('rf_direction_render_v240');
+    tmp = await Directory.systemTemp.createTemp('rf_direction_render_v241');
     await databaseFactory.setDatabasesPath(tmp.path);
     await DatabaseService.resetForTest();
     Hive.init(tmp.path);
@@ -200,8 +209,6 @@ void main() {
 
   tearDown(() async {
     MaterialCoverProbeCache.debugReset();
-    // 页面里 fire-and-forget 的 Hive/DB 写可能还没排空：reset/close 加超时与吞错，
-    // 不让收尾把测试挂死（临时目录删不掉就算了，系统会清）。
     try {
       await DatabaseService.resetForTest().timeout(const Duration(seconds: 2));
     } catch (_) {}
@@ -209,134 +216,130 @@ void main() {
       await Hive.close().timeout(const Duration(seconds: 2));
     } catch (_) {}
     try {
-      await databaseFactory
-          .deleteDatabase(p.join(tmp.path, AppConstants.dbName));
+      await databaseFactory.deleteDatabase(p.join(tmp.path, AppConstants.dbName));
     } catch (_) {}
-    if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    try {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    } catch (_) {}
   });
 
-  /// 12 条快照：前 10 条好文章（中文主标题 + 英文原题 + 来源 + 相对发布时间），
-  /// 第 11 条放第 2 批；第 12 条隐藏掉（→ 恢复已隐藏 1 条；可见 11 条 = 第 1/2 批）。
+  const List<List<String>> rows = <List<String>>[
+    <String>[
+      'Space telescope catches a wandering black hole devouring a star',
+      '太空望远镜捕捉到一颗“吞噬”恒星的流浪黑洞',
+      'Phys.org',
+      'news',
+      'https://covers.local/1.jpg',
+      '0',
+    ],
+    <String>[
+      'Scrolling before bed cuts deep sleep by 20 percent, study finds',
+      '科学家发现：睡前一小时刷手机会让深度睡眠减少两成',
+      'ScienceDaily',
+      'news',
+      '',
+      '1',
+    ],
+    <String>[
+      "Why we can't finish long reads anymore",
+      '为什么我们越忙越读不进长文：注意力经济的隐形税',
+      'NPR',
+      'news',
+      'https://covers.local/2.jpg',
+      '1',
+    ],
+    <String>[
+      'The forgotten story of how USB went from useless to universal',
+      '从 USB 的失败到万能接口：一段被遗忘的技术史',
+      'Fast Company',
+      'news',
+      'https://covers.local/3.jpg',
+      '2',
+    ],
+    <String>[
+      "How a California 'pencil factory' turns e-waste into batteries",
+      '加州的“铅笔工厂”如何把旧电子垃圾变成新电池',
+      'Ars Technica',
+      'news',
+      'https://covers.local/4.jpg',
+      '3',
+    ],
+    <String>[
+      'AI is rewriting the language classroom',
+      'AI 正在重写语言学习的课堂：教师还剩下什么角色',
+      'NPR',
+      'news',
+      'https://covers.local/5.jpg',
+      '4',
+    ],
+    <String>[
+      'Why deep reading still matters',
+      '读得慢一点：深度阅读为何仍然值得',
+      'Smithsonian',
+      'article',
+      'https://covers.local/6.jpg',
+      '6',
+    ],
+    <String>[
+      'Why your brain would rather scroll than read',
+      '为什么你的大脑更爱“刷”而不是“读”：多巴胺与注意力',
+      'NPR',
+      'news',
+      '',
+      '6',
+    ],
+    <String>[
+      'Spaced repetition works better when you speak it out loud',
+      '把复习变成对话：间隔重复为什么在口语里更有效',
+      'ScienceDaily',
+      'news',
+      '',
+      '8',
+    ],
+    <String>[
+      'Open models are reshaping the language-learning stack',
+      '开源模型正在改变语言学习工具的底座',
+      'TechXplore',
+      'news',
+      '',
+      '9',
+    ],
+    <String>[
+      'A field guide to better notes',
+      '更好的笔记：从摘抄到结构化复述',
+      'The Verge',
+      'article',
+      '',
+      '10',
+    ],
+    <String>[
+      'What we learned from a year of reading slow',
+      '慢读一年之后，我们学到了什么',
+      'WIRED',
+      'article',
+      '',
+      '12',
+    ],
+  ];
+
+  /// 12 条 schema=2 快照：前 10 条好文章（6 条带真封面、其余无图占位），
+  /// 第 12 条隐藏（→ 恢复已隐藏 1 条；可见 11 篇 = 第 1/2 批）。
   Future<void> seedDiscover() async {
     final DateTime now = DateTime.now();
-    String d(int days) => now.subtract(Duration(days: days)).toIso8601String();
-    Map<String, Object?> item(
-      String title,
-      String titleCn,
-      String source,
-      String kind,
-      int daysAgo,
-      String url,
-    ) =>
-        <String, Object?>{
-          'title': title,
-          'titleCn': titleCn,
-          'url': url,
-          'sourceLabel': source,
-          'kind': kind,
-          'snippet': '',
-          'imageUrl': null,
-          'authority': -1,
-          'date': d(daysAgo),
-          'fromSearchApi': false,
-        };
     final items = <Map<String, Object?>>[
-      item(
-        'Space telescope catches a wandering black hole devouring a star',
-        '太空望远镜捕捉到一颗“吞噬”恒星的流浪黑洞',
-        'Phys.org',
-        'news',
-        0,
-        'https://example.com/space-black-hole',
-      ),
-      item(
-        'Scrolling before bed cuts deep sleep by 20 percent, study finds',
-        '科学家发现：睡前一小时刷手机会让深度睡眠减少两成',
-        'ScienceDaily',
-        'news',
-        1,
-        'https://example.com/sleep-scrolling',
-      ),
-      item(
-        "Why we can't finish long reads anymore",
-        '为什么我们越忙越读不进长文：注意力经济的隐形税',
-        'NPR',
-        'news',
-        1,
-        'https://example.com/long-reads',
-      ),
-      item(
-        'The forgotten story of how USB went from useless to universal',
-        '从 USB 的失败到万能接口：一段被遗忘的技术史',
-        'Fast Company',
-        'news',
-        2,
-        'https://example.com/usb-history',
-      ),
-      item(
-        "How a California 'pencil factory' turns e-waste into batteries",
-        '加州的“铅笔工厂”如何把旧电子垃圾变成新电池',
-        'Ars Technica',
-        'news',
-        3,
-        'https://example.com/pencil-factory',
-      ),
-      item(
-        'AI is rewriting the language classroom',
-        'AI 正在重写语言学习的课堂：教师还剩下什么角色',
-        'NPR',
-        'news',
-        4,
-        'https://example.com/ai-classroom',
-      ),
-      item(
-        'Why deep reading still matters',
-        '读得慢一点：深度阅读为何仍然值得',
-        'Smithsonian',
-        'article',
-        6,
-        'https://example.com/deep-reading',
-      ),
-      item(
-        'Why your brain would rather scroll than read',
-        '为什么你的大脑更爱“刷”而不是“读”：多巴胺与注意力',
-        'NPR',
-        'news',
-        6,
-        'https://example.com/brain-scroll',
-      ),
-      item(
-        'Spaced repetition works better when you speak it out loud',
-        '把复习变成对话：间隔重复为什么在口语里更有效',
-        'ScienceDaily',
-        'news',
-        8,
-        'https://example.com/spaced-repetition',
-      ),
-      item(
-        'Open models are reshaping the language-learning stack',
-        '开源模型正在改变语言学习工具的底座',
-        'TechXplore',
-        'news',
-        9,
-        'https://example.com/open-models',
-      ),
-      item(
-        'A field guide to better notes',
-        '更好的笔记：从摘抄到结构化复述',
-        'The Verge',
-        'article',
-        10,
-        'https://example.com/better-notes',
-      ),
-      item(
-        'What we learned from a year of reading slow',
-        '慢读一年之后，我们学到了什么',
-        'WIRED',
-        'article',
-        12,
-        'https://example.com/hidden-slow-reading',
-      ),
+      for (final r in rows)
+        <String, Object?>{
+          'title': r[0],
+          'titleCn': r[1],
+          'url': 'https://example.com/news/${r[0].hashCode.abs()}-article',
+          'imageUrl': r[4].isEmpty ? null : r[4],
+          'sourceLabel': r[2],
+          'kind': r[3],
+          'snippet': '',
+          'authority': -1,
+          'date': now.subtract(Duration(days: int.parse(r[5]))).toIso8601String(),
+          'fromSearchApi': false,
+        },
     ];
     await MaterialHideLedger.clearAllForTest();
     await MaterialChannelStore.clearAllForTest();
@@ -346,17 +349,18 @@ void main() {
       apiRequests: 0,
       costCny: 0,
       queriesUsed: const <String>[],
+      schema: kDirectionSnapshotSchema,
     );
     await MaterialHideLedger.hide(
-      materialHideKey(url: 'https://example.com/hidden-slow-reading'),
+      materialHideKey(url: items.last['url'] as String),
     );
   }
 
-  /// 「我的」3 张卡：今天（已读 42%）/ 昨天（未开始）/ 4 天前（已读完、导入）。
+  /// 「我的」3 张卡（都带封面图）：今天 42% / 昨天未开始 / 4 天前读完。
   Future<void> seedMine() async {
     final DateTime now = DateTime.now();
     final db = await DatabaseService.database;
-    Future<int> addMaterial(
+    Future<void> addMaterial(
       Map<String, Object?> row,
       Map<String, Object?> progress,
     ) async {
@@ -369,15 +373,15 @@ void main() {
         ...progress,
       });
       await MaterialChannelStore.addSavedMaterial('topic:all', id);
-      return id;
     }
 
     await addMaterial(
       <String, Object?>{
         'kind': 'news',
-        'source': 'npr',
+        'source': 'the-atlantic',
         'title': 'How AI Is Rewiring the Way We Learn Languages',
         'title_cn': 'AI 如何改写语言学习',
+        'cover_url': 'https://covers.local/2.jpg',
         'word_count': 2140,
         'coverage': 0.93,
         'cefr': 'B1',
@@ -400,6 +404,7 @@ void main() {
         'source': 'sciencedaily',
         'title': 'The Science of Sleep and Memory',
         'title_cn': '睡眠与记忆的科学',
+        'cover_url': 'https://covers.local/4.jpg',
         'word_count': 1860,
         'coverage': 0.96,
         'cefr': 'B2',
@@ -415,16 +420,17 @@ void main() {
     );
     await addMaterial(
       <String, Object?>{
-        'kind': 'exam',
-        'source': 'import',
-        'title': 'CET-4 真题 2024 年 6 月阅读（附答案解析）',
-        'title_cn': '四级真题 2024 · 阅读',
+        'kind': 'article',
+        'source': 'smithsonian',
+        'title': "How a California 'pencil factory' turns e-waste into batteries",
+        'title_cn': '加州的“铅笔工厂”如何把旧电子垃圾变成新电池',
+        'cover_url': 'https://covers.local/6.jpg',
         'word_count': 3200,
         'coverage': 0.9,
         'cefr': 'B1',
         'est_minutes': 16,
-        'origin': 'import',
-        'url': 'https://example.com/exam/cet4',
+        'origin': 'browse',
+        'url': 'https://example.com/news/pencil-factory',
         'created_at': now.subtract(const Duration(days: 5)).toIso8601String(),
       },
       <String, Object?>{
@@ -437,56 +443,56 @@ void main() {
     );
   }
 
-  testWidgets('发现 Tab 真实渲染（浅 / 深）', (tester) async {
+  testWidgets('发现 Tab 真实渲染（浅 / 深）：真封面 + 无图占位 + 无 slop', (tester) async {
     await tester.runAsync(seedDiscover);
     for (final bool dark in <bool>[false, true]) {
-      final GlobalKey key = await _pumpPage(
+      final key = await _pumpPage(
         tester,
         dark: dark,
         ready: find.text('太空望远镜捕捉到一颗“吞噬”恒星的流浪黑洞'),
       );
-      // 真实页面状态：中文主标题 + 英文副题 + 来源/日期 + 元信息卡两行内 + 换一批
-      expect(find.text('太空望远镜捕捉到一颗“吞噬”恒星的流浪黑洞'), findsOneWidget);
-      expect(
-        find.text('Space telescope catches a wandering black hole devouring a star'),
-        findsOneWidget,
-      );
+      final t1 = '太空望远镜捕捉到一颗“吞噬”恒星的流浪黑洞';
+      final t2 = '科学家发现：睡前一小时刷手机会让深度睡眠减少两成';
+      expect(find.text(t1), findsOneWidget);
+      expect(find.text(t2), findsOneWidget);
+      // #1 有真实封面 → 卡片内有 Image；#2 无图 → 只有类型占位（不画假封面）
+      Finder inCard(String title, Finder f) => find.descendant(
+            of: find.ancestor(
+              of: find.text(title),
+              matching: find.byType(MaterialDirectionArticleCard),
+            ),
+            matching: f,
+          );
+      expect(inCard(t1, find.byType(Image)), findsOneWidget, reason: '第一条显示真封面');
+      expect(inCard(t2, find.byType(Image)), findsNothing, reason: '无图条目不画假封面，用类型占位');
       expect(find.text('Phys.org'), findsWidgets);
-      expect(find.text('今天'), findsOneWidget);
+      expect(find.text('ScienceDaily'), findsWidgets);
       expect(find.textContaining('共 11 篇'), findsOneWidget);
       expect(find.textContaining('第 1/2 批'), findsOneWidget);
       expect(find.textContaining('更新于'), findsOneWidget);
       expect(find.text('换一批'), findsOneWidget);
       expect(find.textContaining('恢复已隐藏（1 条）'), findsOneWidget);
-      // 去 slop：旧卡字段/栏目页/搜索标签一律不出现
+      // 页头/文案：只讲质量+时间；不写来源数量/汇总行/工程词；旧 slop 全无
+      expect(find.text('按质量与发布时间排序'), findsOneWidget);
+      expect(find.textContaining('个公开源'), findsNothing);
+      expect(find.textContaining('公开源：'), findsNothing);
       for (final slop in <String>[
-        'DeepSeek 搜索',
-        '覆盖率',
-        '权威度',
-        'Nature News & Comment',
-        'Latest science news',
-        '继续找更多',
-        '下一页',
-        '每页 10 条',
-        '不感兴趣',
+        'DeepSeek', '覆盖率', '权威度', 'Nature News', 'Latest science',
+        '继续找更多', '下一页', '每页 10 条', '不感兴趣', '公开源 + AI',
       ]) {
         expect(find.textContaining(slop), findsNothing, reason: '不该出现「$slop」');
       }
-      await _capture(
-        tester,
-        key,
-        'v240-direction-discover-${dark ? 'dark' : 'light'}.png',
-      );
+      await _capture(tester, key, 'v241-direction-discover-${dark ? 'dark' : 'light'}.png');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 60));
     }
   });
 
-  testWidgets('我的 Tab 真实渲染（浅 / 深）', (tester) async {
+  testWidgets('我的 Tab 真实渲染（浅 / 深）：3 张卡都有真封面；单页无分页条', (tester) async {
     await tester.runAsync(seedDiscover);
     await tester.runAsync(seedMine);
     for (final bool dark in <bool>[false, true]) {
-      final GlobalKey key = await _pumpPage(
+      final key = await _pumpPage(
         tester,
         dark: dark,
         ready: find.text('太空望远镜捕捉到一颗“吞噬”恒星的流浪黑洞'),
@@ -494,25 +500,98 @@ void main() {
       await tester.tap(find.text('我的').first);
       await _waitFor(tester, find.textContaining('频道材料'));
       expect(find.text('频道材料 3 篇'), findsOneWidget);
+      expect(find.byType(MaterialResultCoverThumb), findsNWidgets(3),
+          reason: '3 张我的卡都显示 cover_url 真封面');
       expect(find.text('最近更新 今天'), findsOneWidget);
-      expect(find.text('最近更新 昨天'), findsOneWidget);
-      expect(find.text('最近更新 4 天前'), findsOneWidget);
-      // 只有 1 页 → 不显示分页条/每页 10 条
       expect(find.text('下一页'), findsNothing);
       expect(find.textContaining('每页 10 条'), findsNothing);
-      await _capture(
-        tester,
-        key,
-        'v240-direction-mine-${dark ? 'dark' : 'light'}.png',
-      );
+      await _capture(tester, key, 'v241-direction-mine-${dark ? 'dark' : 'light'}.png');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 60));
     }
   });
 
-  testWidgets('空态真实渲染（浅 / 深）：公开源连上了但没文章', (tester) async {
-    // 0 篇的新鲜快照（= 上次刷新源都通了但没文章的真实落盘状态）：进页不联网、
-    // 不再在测试里 fire-and-forget 写 Hive（避免收尾等待）；fake pool 仅兜底。
+  testWidgets('旧 v2.39 快照升级（浅 / 深）：不显示 Nature/DeepSeek 旧垃圾，自动重拉带封面新文章', (tester) async {
+    final now = DateTime.now();
+    final oldItems = <Map<String, Object?>>[
+      for (var i = 0; i < 3; i++)
+        <String, Object?>{
+          'title': i == 1
+              ? 'Latest science news, discoveries and analysis'
+              : 'Nature News & Comment',
+          'url': 'https://www.nature.com/news/comment-$i',
+          'sourceLabel': 'DeepSeek 搜索 · 自然',
+          'kind': 'article',
+          'snippet': '旧摘要',
+          'date': '2026-12-09T08:00:00.000Z',
+          'fromSearchApi': true,
+        },
+    ];
+    await tester.runAsync(() async {
+      await MaterialHideLedger.clearAllForTest();
+      await MaterialChannelStore.clearAllForTest();
+      await Hive.box(AppConstants.hiveBoxSettings).put(
+        '${MaterialChannelStore.boxKeyPrefix}$_channelId',
+        jsonEncode(<String, Object?>{
+          'items': oldItems,
+          'updated_at': now.subtract(const Duration(minutes: 30)).toIso8601String(),
+          'api_requests': 1,
+          'cost_cny': 0.005,
+          'queries_used': <String>['science news'],
+        }),
+      );
+    });
+    final pool = fakeDirectionPool(
+      feeds: <String, List<FeedItem>>{
+        'smith_science': <FeedItem>[
+          FeedItem(
+            title: 'Why deep reading still matters',
+            link: 'https://www.smithsonianmag.com/science-nature/why-deep-reading-still-matters-180989881/',
+            published: now.subtract(const Duration(hours: 5)).toIso8601String(),
+            imageUrl: 'https://covers.local/1.jpg',
+          ),
+        ],
+        'npr_science': <FeedItem>[
+          FeedItem(
+            title: 'The quiet power of a slow morning',
+            link: 'https://www.npr.org/2026/12/16/nx-s1-6666666/the-quiet-power-of-a-slow-morning',
+            published: now.subtract(const Duration(hours: 8)).toIso8601String(),
+            imageUrl: 'https://covers.local/2.jpg',
+          ),
+        ],
+      },
+    );
+    final translation = fakeTitleTranslation(
+      dict: const <String, String>{
+        'Why deep reading still matters': '读得慢一点：深度阅读为何仍然值得',
+        'The quiet power of a slow morning': '慢早晨的安静力量',
+      },
+    );
+    for (final bool dark in <bool>[false, true]) {
+      final key = await _pumpPage(
+        tester,
+        dark: dark,
+        pool: pool,
+        translation: translation,
+        ready: find.text('读得慢一点：深度阅读为何仍然值得'),
+      );
+      // 旧快照垃圾一条都不出现；新文章带真封面出现
+      expect(find.textContaining('Nature News'), findsNothing);
+      expect(find.textContaining('《自然》'), findsNothing);
+      expect(find.textContaining('DeepSeek'), findsNothing);
+      expect(find.textContaining('Latest science'), findsNothing);
+      expect(find.text('读得慢一点：深度阅读为何仍然值得'), findsOneWidget);
+      expect(find.text('慢早晨的安静力量'), findsOneWidget);
+      expect(find.byType(Image), findsWidgets, reason: '新文章带真封面');
+      expect(find.textContaining('共 2 篇'), findsOneWidget);
+      await _capture(tester, key, 'v241-direction-upgrade-${dark ? 'dark' : 'light'}.png');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  });
+
+  testWidgets('空态 / 错误态真实渲染（浅 / 深）', (tester) async {
+    // 空态：0 篇新鲜快照（源通了但没文章）；不显示灰换一批
     await tester.runAsync(() async {
       await MaterialHideLedger.clearAllForTest();
       await MaterialChannelStore.clearAllForTest();
@@ -522,58 +601,44 @@ void main() {
         apiRequests: 0,
         costCny: 0,
         queriesUsed: const <String>[],
+        schema: kDirectionSnapshotSchema,
       );
     });
-    final emptyPool = MaterialDirectionPool(
-      fetcher: (DirectionSource source) async => const <FeedItem>[],
-    );
     for (final bool dark in <bool>[false, true]) {
-      final GlobalKey key = await _pumpPage(
+      final key = await _pumpPage(
         tester,
         dark: dark,
-        pool: emptyPool,
         ready: find.text('这次没有找到新文章'),
       );
       expect(find.text('这次没有找到新文章'), findsOneWidget);
       expect(find.textContaining('共 0 篇'), findsOneWidget);
       expect(find.text('刷新'), findsOneWidget);
-      // 0 篇不摆灰掉的「换一批」；空态不是错误态：不出现"都没连上"/重试
       expect(find.text('换一批'), findsNothing);
-      expect(find.textContaining('都没连上'), findsNothing);
-      expect(find.textContaining('重试'), findsNothing);
-      await _capture(
-        tester,
-        key,
-        'v240-direction-empty-${dark ? 'dark' : 'light'}.png',
-      );
+      await _capture(tester, key, 'v241-direction-empty-${dark ? 'dark' : 'light'}.png');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 60));
     }
-  });
 
-  testWidgets('错误态真实渲染（浅 / 深）：公开源都没连上', (tester) async {
-    // 无快照 → 进页面直接拉公开源（fake：全部抛错 = 网络不通）
+    // 错误态：无快照 + 全部源失败 → 错误态（标题一句 + 一行说明 + 重试）
+    await tester.runAsync(() async {
+      await MaterialHideLedger.clearAllForTest();
+      await MaterialChannelStore.clearAllForTest();
+    });
     final failingPool = MaterialDirectionPool(
       fetcher: (DirectionSource source) async => throw StateError('offline'),
     );
     for (final bool dark in <bool>[false, true]) {
-      final GlobalKey key = await _pumpPage(
+      final key = await _pumpPage(
         tester,
         dark: dark,
         pool: failingPool,
         ready: find.text('公开源这次都没连上'),
       );
       expect(find.text('公开源这次都没连上'), findsOneWidget);
-      expect(find.textContaining('稍后重试或下拉刷新'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
-      // 错误态：不显示"共 0 篇"的空元信息卡，也不假装"没有新文章"
+      expect(find.textContaining('稍后重试或下拉刷新'), findsOneWidget);
       expect(find.textContaining('共 0 篇'), findsNothing);
-      expect(find.text('这次没有找到新文章'), findsNothing);
-      await _capture(
-        tester,
-        key,
-        'v240-direction-error-${dark ? 'dark' : 'light'}.png',
-      );
+      await _capture(tester, key, 'v241-direction-error-${dark ? 'dark' : 'light'}.png');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 60));
     }

@@ -1,0 +1,157 @@
+{
+  "ok": true,
+  "jobId": "probe_1797445062383",
+  "inputBytes": 14741034,
+  "elapsedMs": 82307,
+  "chunkSeconds": 105,
+  "code": null,
+  "message": null,
+  "codec": "audio/mpeg",
+  "totalDurationSec": 921.3126875,
+  "chunks": [
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_000.wav",
+      "startSec": 0.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_001.wav",
+      "startSec": 105.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_002.wav",
+      "startSec": 210.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_003.wav",
+      "startSec": 315.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_004.wav",
+      "startSec": 420.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_005.wav",
+      "startSec": 525.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_006.wav",
+      "startSec": 630.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_007.wav",
+      "startSec": 735.0,
+      "durationSec": 105.0,
+      "bytes": 3360044,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 3360000,
+        "durationSec": 105.0
+      }
+    },
+    {
+      "path": "/data/user/0/com.readflow.readflow/cache/transcode_probe/probe_1797445062383_chunk_008.wav",
+      "startSec": 840.0,
+      "durationSec": 81.3126875,
+      "bytes": 2602050,
+      "exists": true,
+      "wav": {
+        "valid": true,
+        "audioFormat": 1,
+        "channels": 1,
+        "sampleRate": 16000,
+        "bits": 16,
+        "dataBytes": 2602006,
+        "durationSec": 81.3126875
+      }
+    }
+  ]
+}

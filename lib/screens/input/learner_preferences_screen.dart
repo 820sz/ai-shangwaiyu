@@ -339,8 +339,7 @@ class _LearnerPreferencesScreenState extends State<LearnerPreferencesScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '复习优先:到期的词先占用时间预算,剩下的容量才用来加新词。'
-                  '这两个数字决定学习助理每天给你派多少任务、复习队列放多少个新词。',
+                  '复习优先:到期的词先占用时间预算,剩下的容量才用来加新词。',
                   style: AppFont.tagStyle.copyWith(color: muted, height: 1.5),
                 ),
                 const SizedBox(height: Gap.sm),
@@ -433,8 +432,7 @@ class _LearnerPreferencesScreenState extends State<LearnerPreferencesScreen> {
           Padding(
             padding: const EdgeInsets.only(top: Gap.xs),
             child: Text(
-              '当前:${ttsAccentLabel(_accent)}。词条会同时显示英式/美式音标,'
-              '想听另一种口音随时切换。',
+              '当前:${ttsAccentLabel(_accent)}。词条会同时显示英式/美式音标。',
               style: AppFont.tagStyle.copyWith(color: muted, height: 1.4),
             ),
           ),

@@ -346,12 +346,16 @@ class MaterialChannelMineCard extends StatelessWidget {
     required this.saved,
     required this.onTap,
     required this.onManage,
+    this.coverImageProvider,
   });
 
   final ShelfItem item;
   final bool saved;
   final VoidCallback onTap;
   final VoidCallback onManage;
+
+  /// **仅测试/真实渲染用**的本地封面源（生产 null → `Image.network(item.coverUrl)`）。
+  final ImageProvider? coverImageProvider;
 
   @override
   Widget build(BuildContext context) {
@@ -387,6 +391,7 @@ class MaterialChannelMineCard extends StatelessWidget {
               width: 58,
               height: 76,
               radius: 12,
+              imageProvider: coverImageProvider,
             ),
             const SizedBox(width: RfGap.sm),
           ],

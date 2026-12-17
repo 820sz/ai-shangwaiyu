@@ -218,8 +218,7 @@ class _WordBankDrillScreenState extends State<WordBankDrillScreen> {
               if (_revealed && !correct) ...[
                 const SizedBox(height: 4),
                 Text(
-                  '刚才写的是「${_answerCtrl.text.trim()}」—— 这个词错了会记进错误档案，'
-                  '之后复习和助理分析都会带上它。',
+                  '刚才写的是「${_answerCtrl.text.trim()}」',
                   style: AppFont.tagStyle.copyWith(
                     color: cs.onSurfaceVariant,
                     height: 1.4,

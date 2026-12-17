@@ -281,7 +281,7 @@ class _StatsPageScreenState extends State<StatsPageScreen> {
               children: [
                 const AppSectionTitle(
                   title: '每日新增词汇',
-                  subtitle: '近 30 天 · 来自每日学习日志',
+                  subtitle: '近 30 天',
                 ),
                 const SizedBox(height: Gap.md),
                 LearningCurveChart(dailyLogs: stats.dailyLogs),
@@ -473,8 +473,7 @@ class _ReadingInProgressCardState extends State<_ReadingInProgressCard> {
         children: [
           AppSectionTitle(
             title: '最近在读',
-            subtitle: '在读写均 $avgPercent% · 已读 $totalMinutes 分钟'
-                '(进度由阅读器自动保存)',
+            subtitle: '在读写均 $avgPercent% · 已读 $totalMinutes 分钟',
             trailing: AppProgressRing(
               value: (avgPercent / 100).clamp(0.0, 1.0),
               centerText: '$avgPercent%',
@@ -515,12 +514,6 @@ class _ReadingInProgressCardState extends State<_ReadingInProgressCard> {
             ),
             const SizedBox(height: Gap.sm),
           ],
-          Text(
-            '退出也不用记进度。',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppFont.metaStyle.copyWith(fontSize: 12, color: muted),
-          ),
         ],
       ),
     );

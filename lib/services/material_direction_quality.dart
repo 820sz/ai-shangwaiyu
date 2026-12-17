@@ -235,6 +235,9 @@ String? rejectDirectionUrl(
   String url, {
   String kind = 'article',
   bool isExam = false,
+  /// 快照读侧复检传 false：仍拒首页/栏目根/标签/搜索/订阅等**确定不是文章**的
+  /// 路径，但放宽 slug 长度（旧条目/短链接不只因 slug 短被误杀）。
+  bool requireArticleSlug = true,
 }) {
   final raw = url.trim();
   if (raw.isEmpty) return '没有链接';
@@ -255,8 +258,11 @@ String? rejectDirectionUrl(
       lowerPath.endsWith('/rss')) {
     return '链接是订阅源';
   }
+  // 注意：`archive` 不作为「任意位置禁用词」——很多真实媒体文章 URL 形如
+  // `theatlantic.com/ideas/archive/2026/12/slug/123456/`（archive 是栏目段而非
+  // 归档列表页）。只有它**是最后一段**（/archive 或 /ideas/archive）才拒。
   const bannedSegments = <String>{
-    'search', 'archive', 'tag', 'tags', 'category', 'categories', 'author',
+    'search', 'tag', 'tags', 'category', 'categories', 'author',
     'authors', 'subscribe', 'newsletter', 'sitemap', 'about', 'contact',
     'privacy', 'terms', 'login', 'signin', 'register', 'account', 'shop',
     'cart', 'checkout',
@@ -270,6 +276,7 @@ String? rejectDirectionUrl(
   for (final seg in segs) {
     if (bannedSegments.contains(seg)) return '链接是$seg页（不是文章）';
   }
+  if (last == 'archive' || last == 'archives') return '链接是归档列表页';
   if (last == 'index.html' ||
       last == 'index.htm' ||
       last == 'default.aspx' ||
@@ -280,6 +287,7 @@ String? rejectDirectionUrl(
       ? last.substring(0, last.lastIndexOf('.'))
       : last;
   if (_columnTitles.contains(lastStem)) return '链接是栏目根';
+  if (!requireArticleSlug) return null;
   // 书籍：Gutenberg /ebooks/<id>；论文：arxiv /abs/<id>；真题放宽到"有 slug/数字"
   if (kind == 'book') {
     if (RegExp(r'\d{2,}').hasMatch(last)) return null;
@@ -325,6 +333,41 @@ String? rejectDirectionCandidate({
     return '没有真题信号';
   }
   return null;
+}
+
+/// **快照读侧复检**（v2.41）：从 Hive 快照取出的条目，即使快照本身被手改/来自
+/// 旧版本，也不能把「栏目页/站点简介/DeepSeek 搜索标签」当文章显示。
+/// 通过返回 null；否则返回原因（纯函数，可单测）。
+///
+/// 只拦**确定的垃圾特征**：空标题/标题=链接、`DeepSeek 搜索` 内部来源标签、
+/// 栏目名/站点名/tagline/促销/非英文标题（`exam` 真题中文除外）、首页/栏目根/
+/// 标签/搜索/订阅 URL。不重新要求 slug 长度（见 [rejectDirectionUrl]）。
+String? rejectDirectionSnapshotItem({
+  required String title,
+  required String url,
+  String kind = 'article',
+  String sourceLabel = '',
+}) {
+  final t = title.trim();
+  final u = url.trim();
+  if (t.isEmpty) return '快照条目没有标题';
+  if (t == u) return '标题只是链接';
+  if (sourceLabel.trim().startsWith('DeepSeek 搜索')) return '来源是旧搜索标签';
+  final k = kind.trim().isEmpty ? 'article' : kind.trim();
+  final bool allowCjk = k == 'exam';
+  final titleReason = rejectDirectionTitle(
+    t,
+    sourceLabel: sourceLabel,
+    kind: k,
+    allowCjk: allowCjk,
+  );
+  if (titleReason != null) return titleReason;
+  return rejectDirectionUrl(
+    u,
+    kind: k,
+    isExam: allowCjk,
+    requireArticleSlug: false,
+  );
 }
 
 /// 是否像「文章级条目」（纯函数）。

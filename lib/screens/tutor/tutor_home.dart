@@ -349,10 +349,9 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
       if (out.inserted == 0 && out.deleted > 0) {
         _snack('已移除旧未完成 ${out.deleted} 条；当前数据下没有可排的新建议');
       } else if (same) {
-        _snack('已按最新数据刷新：数据没变，今天的建议还是这批');
+        _snack('数据没变，今天的建议还是这批');
       } else {
-        _snack('已换一批：新排 ${out.inserted} 条'
-            '${out.deleted > 0 ? '（旧未完成 ${out.deleted} 条已移除）' : ''}');
+        _snack('已换一批：新排 ${out.inserted} 条');
       }
       WidgetService.sync();
     } catch (e) {
@@ -630,7 +629,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                     title: '学习访谈',
                     subtitle: (snap.model.extras['interview_at'] as String?) == null
                         ? '还没聊过 · 6 个问题 1 分钟'
-                        : '目标 / 时长 / 题材，随时可改',
+                        : '目标 · 时长 · 题材',
                     icon: Icons.record_voice_over_outlined,
                     tintIndex: 2,
                     onTap: _openInterview,
@@ -638,7 +637,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                   RfListRow(
                     title: _lastChatLine.isEmpty ? '与 AI 聊聊' : '继续上次的对话',
                     subtitle: _lastChatLine.isEmpty
-                        ? '聊卡点与计划，会记进长期记忆'
+                        ? '聊卡点与计划'
                         : _clip(_lastChatLine, 40),
                     icon: Icons.chat_bubble_outline_rounded,
                     tintIndex: 3,
@@ -653,7 +652,6 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
                   ),
                   RfListRow(
                     title: '加一条自己的任务',
-                    subtitle: '自己定标题与预计时长',
                     icon: Icons.add_task_rounded,
                     tintIndex: 0,
                     last: true,
@@ -899,9 +897,9 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
     if (hasSkipped) {
       return const _EmptyToday(
         '今天已清空',
-        '未完成的记为跳过（复盘里看得到）；点「换一批」重新排，或自己加一条。',
+        '不想做的已记为跳过，复盘里能看到。',
         '今天已清空',
-        '不想做的已记为跳过，复盘里能看到；换一批或自己加一条才会重新有任务。',
+        '点「换一批」重新排，或自己加一条。',
         Icons.clear_all_rounded,
       );
     }
@@ -910,15 +908,15 @@ class _TutorHomeScreenState extends State<TutorHomeScreen> {
         '今天的任务已完成',
         '想加练就点「换一批」，或自己加一条。',
         '今天的任务已完成',
-        '换一批会按当前数据重排；也可以自己加一条。',
+        '换一批会按当前数据重排。',
         Icons.task_alt_rounded,
       );
     }
     return const _EmptyToday(
       '今天还没有排任务',
-      '点「换一批」按当前数据排今天的任务，或自己加一条。',
+      '点「换一批」生成今天的任务。',
       '今天还没有任务',
-      '点「换一批」按当前数据排今天的任务，或自己加一条。',
+      '也可以自己加一条。',
       Icons.event_available_outlined,
     );
   }

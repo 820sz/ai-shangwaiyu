@@ -17,8 +17,11 @@ const int kListeningArtworkCacheMax = 200;
 /// 成功缓存有效期（封面 URL 可能换；30 天后重抓）。
 const Duration kListeningArtworkTtl = Duration(days: 30);
 
-/// 临时失败冷却（页面打不开 / 图片被拒）。
-const Duration kListeningArtworkTransientRetry = Duration(hours: 24);
+/// 临时失败冷却（页面打不开 / 图片被拒 / 超时）。
+///
+/// v2.41：24h 太长（慢网一次超时一整天看不到大图，只能等）→ 缩到 15 分钟，
+/// 过期后重进播放页自动重试；仍不是"每次进页都白等"（15 分钟内不重试）。
+const Duration kListeningArtworkTransientRetry = Duration(minutes: 15);
 
 /// 页面可达但没有可用图 → 长期记住（30 天后再试）。
 const Duration kListeningArtworkNoImageRetry = Duration(days: 30);

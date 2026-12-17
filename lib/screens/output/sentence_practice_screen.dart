@@ -673,7 +673,7 @@ class _SentencePracticeScreenState extends State<SentencePracticeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '把词块按正确顺序点成一句话（标点跟着词走）',
+                '把词块按正确顺序点成一句话',
                 style: AppFont.tagStyle.copyWith(
                   color: cs.onSurfaceVariant,
                   height: 1.4,
@@ -851,16 +851,16 @@ class _SentencePracticeScreenState extends State<SentencePracticeScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _isRewrite && _rewriteTasks.isEmpty
-                              ? '离线对照模式：没有评分，只做思路对照'
-                              : '错题与改写记录已进输出统计/错误档案',
-                          style: AppFont.tagStyle.copyWith(
-                            color: cs.onSurfaceVariant,
-                            height: 1.35,
+                        if (_isRewrite && _rewriteTasks.isEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '离线对照模式：没有评分，只做思路对照',
+                            style: AppFont.tagStyle.copyWith(
+                              color: cs.onSurfaceVariant,
+                              height: 1.35,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

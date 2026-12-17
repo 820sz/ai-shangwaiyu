@@ -25,6 +25,7 @@ import '../../../services/listening/listening_reachability.dart';
 import '../../../services/listening/listening_source.dart';
 import '../../../services/listening/listening_store.dart';
 import '../../../widgets/rf/rf.dart';
+import 'listening_episode_row.dart';
 import 'listening_player_screen.dart';
 import 'listening_source_sheet.dart';
 
@@ -245,20 +246,39 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text('继续听', style: RfType.badgeAccent(s)),
-                const SizedBox(height: RfGap.xxs),
-                Text(
-                  _progress!.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: RfType.cardTitle(s),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${resumeSource.label} · 已听 ${AudioDuration.text(_progress!.position)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RfType.meta(s),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    // v2.41:与播放页同一份大图缓存 → 听过/抓过的集这里直接出小图
+                    ListeningEpisodeThumb(
+                      episode: resume,
+                      size: 56,
+                      tintIndex: 1,
+                    ),
+                    const SizedBox(width: RfGap.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text('继续听', style: RfType.badgeAccent(s)),
+                          const SizedBox(height: RfGap.xxs),
+                          Text(
+                            _progress!.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: RfType.cardTitle(s),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${resumeSource.label} · 已听 ${AudioDuration.text(_progress!.position)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: RfType.meta(s),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: RfGap.sm),
                 RfPrimaryButton(
@@ -558,11 +578,10 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
       body: (BuildContext ctx) => Column(
         children: <Widget>[
           for (int i = 0; i < _savedList.length; i++)
-            RfListRow(
-              title: _savedList[i].title,
+            ListeningEpisodeRow(
+              episode: _savedList[i],
               subtitle: ListeningSources.byId(_savedList[i].sourceId)?.label ??
                   '我的订阅',
-              icon: Icons.bookmark_rounded,
               tintIndex: i % 4,
               trailing: ListeningBadDomains.contains(_savedList[i].audioUrl)
                   ? const RfTag(label: '可能打不开', tintIndex: 0)

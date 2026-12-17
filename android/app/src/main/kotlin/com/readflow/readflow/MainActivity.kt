@@ -28,6 +28,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // v2.41 听力 AI 转写:MP3/M4A → 16k mono WAV 分块(MediaExtractor+MediaCodec,零依赖)
+        ListeningTranscodeChannel.register(flutterEngine.dartExecutor.binaryMessenger)
         // 自写安装通道:替代 open_filex(它部分路径下不回调 result,
         // 导致 Dart 端 await 永久挂起——用户看到"正在打开安装器"卡死)。
         // 同步返回成功或带错误信息的失败,Dart 端可快速感知并兜底超时。

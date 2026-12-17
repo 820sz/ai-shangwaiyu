@@ -75,7 +75,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('全文翻译已复制(${text.length} 字),可到微信/备忘录粘贴'),
+        content: Text('全文翻译已复制(${text.length} 字)'),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
       ),

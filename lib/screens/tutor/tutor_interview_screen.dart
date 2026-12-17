@@ -44,7 +44,7 @@ class _TutorInterviewScreenState extends State<TutorInterviewScreen> {
   static const List<_Step> _steps = [
     _Step(
       question: '你学英语,最主要想用它做什么?(可多选)',
-      why: '这决定我给你排什么材料、练什么题型 —— 需求可以不止一个',
+      why: '用来决定推荐什么材料、练什么题型',
       options: ['四六级', '考研', '雅思/托福', '出国生活', '工作/学术', '兴趣阅读', '看剧看视频'],
       // v3 批 4(用户 11/01):"需求询问不支持多选'四六级''兴趣阅读'——
       // 这些要支持多选呀,学习者又不是只有一个需求"。
@@ -57,23 +57,23 @@ class _TutorInterviewScreenState extends State<TutorInterviewScreen> {
     ),
     _Step(
       question: '每天大概能拿出多少时间?',
-      why: '少而稳比多而断更有效',
+      why: '用来定每天的任务量',
       options: ['10 分钟以内', '15 分钟左右', '30 分钟左右', '1 小时以上'],
     ),
     _Step(
       question: '现在读英文材料,你的感觉是?',
-      why: '我先按你的自评起步,后面用词汇量测试校准',
+      why: '先按自评起步，之后用词汇量测试校准',
       options: ['基本读不懂', '能读简单的,生词很多', '大意能懂,细节吃力', '读得比较顺,想再快点'],
     ),
     _Step(
       question: '你想读什么题材?(可多选)',
-      why: '题材决定了材料库给你推什么',
+      why: '用来决定推荐什么题材',
       options: ['科学与技术', '商业与政治', '健康与生活', '文化与艺术', '旅行与体验', '小说故事'],
       multi: true,
     ),
     _Step(
       question: '有没有你不想看的内容?',
-      why: '我会让 AI 避开这些题材',
+      why: '会避开这些内容',
       options: ['太学术的', '政治新闻', '恐怖/暴力', '恋爱八卦', '体育'],
       multi: true,
     ),

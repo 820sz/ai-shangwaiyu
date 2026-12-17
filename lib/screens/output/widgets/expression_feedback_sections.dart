@@ -52,8 +52,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
           const SizedBox(height: RfGap.xs),
           RfNotice(
             icon: Icons.filter_alt_off_outlined,
-            text: '另有 ${feedback.rejected} 条只说了"哪里不对"、没给具体改法的意见，'
-                '已按规则丢掉 —— 不拿空话充数。',
+            text: '另有 ${feedback.rejected} 条意见只说了问题、没给具体改法，已略去。',
           ),
         ],
       ],
@@ -85,8 +84,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
                 const SizedBox(width: RfGap.xs),
                 Expanded(
                   child: Text(
-                    '内容这块这次没给到（只有语言层反馈）—— 不假装完整，'
-                    '想要内容层面的判断可以再提交一次。',
+                    '内容这块这次没给到（只有语言层反馈），可以再提交一次。',
                     style: RfType.body(s).copyWith(fontSize: 13.5, height: 1.6),
                   ),
                 ),
@@ -156,7 +154,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
                     content.praise.trim().isEmpty) ...<Widget>[
                   const SizedBox(height: RfGap.xs),
                   Text(
-                    '内容这块这次没给到具体意见（只说结论、没说位置）—— 可以再提交一次。',
+                    '内容这块这次没给到具体意见，可以再提交一次。',
                     style: RfType.meta(s).copyWith(height: 1.5),
                   ),
                 ],
@@ -191,8 +189,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
                 const SizedBox(width: RfGap.xs),
                 Expanded(
                   child: Text(
-                    '语言这块这次没给到（只有内容层反馈）—— 不假装完整，'
-                    '想要词/语法层面的意见可以再提交一次。',
+                    '语言这块这次没给到（只有内容层反馈），可以再提交一次。',
                     style: RfType.body(s).copyWith(fontSize: 13.5, height: 1.6),
                   ),
                 ),
@@ -214,7 +211,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
                         const SizedBox(width: RfGap.xs),
                         Expanded(
                           child: Text(
-                            '这块没发现明显问题：词、语法、表达都没有需要改的地方。',
+                            '没发现明显问题。',
                             style: RfType.body(s).copyWith(
                               fontSize: 13.5,
                               height: 1.6,
@@ -289,7 +286,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.only(top: RfGap.xs),
           child: RfNotice(
-            text: '这次模型没按「内容 + 语言」返回，原文放在这里；再提交一次会要求它给具体位置和改法。',
+            text: '这次没按「内容 + 语言」返回，下面是原始反馈；可以再提交一次。',
           ),
         ),
       ],
@@ -300,9 +297,8 @@ class ExpressionFeedbackSections extends StatelessWidget {
   Widget _noActionableBlock(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
     final String extra = feedback.rejected > 0
-        ? '这次有 ${feedback.rejected} 条意见只说了"不错/再努力"这类评价、'
-            '没指出具体位置和改法，已按规则丢掉。'
-        : '这次模型只给了总体评价，没有指出任何具体位置。';
+        ? '这次有 ${feedback.rejected} 条意见只给了评价、没指出具体位置和改法，已略去。'
+        : '这次只给了总体评价，没有指出具体位置。';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -318,7 +314,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
                   const SizedBox(width: RfGap.xs),
                   Expanded(
                     child: Text(
-                      '没有可执行的建议，不拿空话充数。',
+                      '没有可执行的建议。',
                       style: RfType.body(s).copyWith(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
@@ -332,8 +328,7 @@ class ExpressionFeedbackSections extends StatelessWidget {
               Text(extra, style: RfType.meta(s).copyWith(height: 1.55)),
               const SizedBox(height: RfGap.xxs),
               Text(
-                '点底部「改一版」（或直接再提交一次），会让模型重新给'
-                '「内容 / 语言」两块、每条都带原句 + 为什么 + 怎么改。',
+                '再提交一次，会重新给「内容 / 语言」两块。',
                 style: RfType.meta(s).copyWith(height: 1.55),
               ),
             ],

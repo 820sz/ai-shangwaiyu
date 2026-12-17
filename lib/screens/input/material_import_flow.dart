@@ -23,7 +23,7 @@ import 'material_reader_screen.dart';
 /// 材料导入的通道。
 enum ImportChannel {
   /// 粘贴文本(自备材料)
-  paste('粘贴文本', Icons.content_paste_go, '直接贴英文正文,最快'),
+  paste('粘贴文本', Icons.content_paste_go, '直接贴英文正文'),
 
   /// 文件(txt/md/srt/csv/json/html)
   file('从文件导入', Icons.description_outlined,
@@ -33,7 +33,7 @@ enum ImportChannel {
   image('从图片提取', Icons.image_outlined, '拍照或选图 → AI 提取全文 → 可校对后入库'),
 
   /// 外部链接(网页正文)
-  link('从链接导入', Icons.link, '论文页 / 期刊 / 新闻 / 博客 —— 抓正文在软件内读');
+  link('从链接导入', Icons.link, '论文页 / 期刊 / 新闻 / 博客');
 
   const ImportChannel(this.label, this.icon, this.description);
 

@@ -111,8 +111,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
             icon: Icons.star_border,
             art: EmptyArtKind.floatingPages,
             title: '还没有收藏',
-            hint: '在追问回答、词条卡片、阅读器里点 ☆ 就会自动归到对应分区,'
-                '以后回来能按来源找',
+            hint: '在追问回答、词条卡片、阅读器里点 ☆ 就会收在这里。',
             action: FilledButton.icon(
               onPressed: () => Navigator.push(
                 context,

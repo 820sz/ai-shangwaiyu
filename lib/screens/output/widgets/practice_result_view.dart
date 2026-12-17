@@ -183,7 +183,7 @@ class PracticeResultView extends StatelessWidget {
           tilePadding: EdgeInsets.zero,
           childrenPadding: const EdgeInsets.only(bottom: RfGap.xs),
           title: Text(
-            '评分详情（可选）',
+            '评分详情',
             style: RfType.label(s).copyWith(color: s.inkSoft),
           ),
           subtitle: Text(
@@ -415,9 +415,7 @@ ExpressionFeedback synthesizeExpressionFeedback(ScoredOutput result) {
       ));
     }
   }
-  final defaultComment = passed
-      ? '意思基本传达到了；具体哪里可以更自然，看下面语言块。'
-      : '有一部分意思没写出来，先看下面内容块指出的位置。';
+  final defaultComment = passed ? '意思基本传达到了。' : '有一部分意思没写出来。';
   final comment =
       result.summary.trim().isNotEmpty ? result.summary.trim() : defaultComment;
 

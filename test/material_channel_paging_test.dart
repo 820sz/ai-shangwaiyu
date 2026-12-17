@@ -77,7 +77,7 @@ void main() {
         items: <Map<String, Object?>>[
           for (var i = 1; i <= 12; i++)
             channelCard(
-              '测试材料 ${i.toString().padLeft(2, '0')}',
+              'Test material ${i.toString().padLeft(2, '0')}',
               'https://example.com/item/$i',
               sourceLabel: '测试源',
               kind: 'news',
@@ -86,17 +86,26 @@ void main() {
         apiRequests: 0,
         costCny: 0,
         queriesUsed: const <String>[],
+        schema: kDirectionSnapshotSchema,
       );
     });
 
     tearDown(() async {
-      await DatabaseService.resetForTest();
-      await Hive.close();
+      // 页面有后台封面补抓（失败表写 Hive）等 fire-and-forget：收尾加超时吞错，
+      // 避免 Hive.close 等不到排空而把整个测试文件拖成 did not complete。
+      try {
+        await DatabaseService.resetForTest().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      try {
+        await Hive.close().timeout(const Duration(seconds: 2));
+      } catch (_) {}
       try {
         await databaseFactory
             .deleteDatabase(p.join(tmp.path, AppConstants.dbName));
       } catch (_) {}
-      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      try {
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      } catch (_) {}
     });
 
     Future<void> pumpScreen(WidgetTester tester) async {
@@ -127,8 +136,8 @@ void main() {
       expect(find.text('科学与技术'), findsOneWidget);
       expect(compactBarOpacity(tester), 0);
 
-      // 上滑 260px → 分类胶囊滚走、迷你玻璃条接住标题/改范围
-      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -260));
+      // 上滑 300px（从页头区域起手，避开卡片上的按钮）→ 分类胶囊滚走、迷你条接住
+      await tester.dragFrom(const Offset(195, 120), const Offset(0, -300));
       await tester.pumpAndSettle();
       expect(compactBarOpacity(tester), 1);
       expect(find.text('改范围'), findsOneWidget);
@@ -145,8 +154,8 @@ void main() {
       await pumpScreen(tester);
 
       // 第 1 批 10 条（首屏能看到 01；11/12 在第 2 批）
-      expect(find.text('测试材料 01'), findsOneWidget);
-      expect(find.text('测试材料 11'), findsNothing);
+      expect(find.text('Test material 01'), findsOneWidget);
+      expect(find.text('Test material 11'), findsNothing);
       expect(find.textContaining('共 12 篇'), findsOneWidget);
       expect(find.textContaining('第 1/2 批'), findsOneWidget);
       // v2.40：只留顶部「换一批」一套翻批；底部页码/继续找更多/还有 N 页删掉
@@ -158,16 +167,16 @@ void main() {
       // 换一批 → 第 2 批（2 条）：内容替换且不回顶部残留旧卡
       await tester.tap(find.text('换一批'));
       await tester.pumpAndSettle();
-      expect(find.text('测试材料 11'), findsOneWidget);
-      expect(find.text('测试材料 12'), findsOneWidget);
-      expect(find.text('测试材料 01'), findsNothing);
+      expect(find.text('Test material 11'), findsOneWidget);
+      expect(find.text('Test material 12'), findsOneWidget);
+      expect(find.text('Test material 01'), findsNothing);
       expect(find.textContaining('第 2/2 批'), findsOneWidget);
 
       // 最后一页再点换一批 → 如实提示「已看完 12 篇，点刷新看新文章」，当前结果保留
       await tester.tap(find.text('换一批'));
       await settleChannel(tester, rounds: 1, ms: 120);
       expect(find.textContaining('已看完 12 篇'), findsOneWidget);
-      expect(find.text('测试材料 11'), findsOneWidget);
+      expect(find.text('Test material 11'), findsOneWidget);
       // 不重新联网：没有公开源更新行/状态
       expect(find.textContaining('正在更新公开源'), findsNothing);
 

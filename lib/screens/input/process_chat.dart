@@ -1955,7 +1955,7 @@ class _ProcessChatScreenState extends State<ProcessChatScreen>
           Icons.auto_awesome,
           skin.accent,
           'AI 正在逐行识别…',
-          '图上的词会边识别边出现,不用等全部完成',
+          '图上的词会边识别边出现',
         ),
       _StreamPhase.results => (
           Icons.check_circle_rounded,

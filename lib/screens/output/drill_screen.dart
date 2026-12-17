@@ -430,7 +430,7 @@ class _DrillScreenState extends State<DrillScreen> {
     if (input.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('先写点什么再提交 —— 想不起来可以点「给点提示」或「看答案」'),
+          content: Text('先写点什么再提交'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -711,9 +711,7 @@ class _DrillScreenState extends State<DrillScreen> {
     return ProgressStageBar(
       stage: '第 ${_index + 1} / ${_questions.length} 题',
       value: _questions.isEmpty ? 0 : answered / _questions.length,
-      detail: _grandTotal > 0
-          ? '已答 $_grandTotal 题 · 对 $_grandCorrect 题'
-          : '作答后立刻给出为什么对/为什么错',
+      detail: _grandTotal > 0 ? '已答 $_grandTotal 题 · 对 $_grandCorrect 题' : null,
       startedAt: _startedAt,
       onCancel: () => _confirmQuit(),
     );
@@ -1262,7 +1260,6 @@ class _DrillScreenState extends State<DrillScreen> {
         if (wrongList.isNotEmpty) ...[
           const AppSectionTitle(
             title: '这次的错题',
-            subtitle: '点右边喇叭可以听一遍',
           ),
           for (var i = 0; i < wrongList.length; i++)
             AppStagger(
@@ -1327,12 +1324,6 @@ class _DrillScreenState extends State<DrillScreen> {
           ),
         ),
         const SizedBox(height: Gap.xs),
-        Center(
-          child: Text(
-            '明天的题量会按今天的正确率自动调整',
-            style: TextStyle(fontSize: 11, color: muted),
-          ),
-        ),
         const SizedBox(height: Gap.lg),
       ],
     );

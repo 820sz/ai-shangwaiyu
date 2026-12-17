@@ -670,8 +670,7 @@ class _ErrorArchiveScreenState extends State<ErrorArchiveScreen> {
                     const SizedBox(height: 4),
                     if (tag.evidence.isEmpty)
                       Text(
-                        '这条记录只存了次数与时间,没有留下样例文本 —— '
-                        '样例来自出错当时的上下文,旧数据可能缺失。',
+                        '这条记录没有留下样例文本。',
                         style: AppFont.bodyStyle.copyWith(
                           fontSize: 12,
                           height: 1.6,

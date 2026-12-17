@@ -9,6 +9,7 @@ import '../../providers/vocab_provider.dart';
 import '../../services/find_need_context.dart';
 import '../../services/input_prefs.dart';
 import '../../services/learner_model_store.dart';
+import '../../services/material_prefs.dart';
 import '../../services/material_channel.dart';
 import '../../services/material_ai_rewrite.dart';
 import '../../widgets/ai_rewrite_options_sheet.dart';
@@ -16,6 +17,7 @@ import '../../services/material_discovery.dart';
 import '../../services/search_query_planner.dart';
 import '../../services/material_need.dart';
 import '../../services/material_taxonomy.dart';
+import '../../services/material_title_translation.dart';
 import '../../services/original_search.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/material_result_list.dart';
@@ -48,11 +50,16 @@ class NeedSearchScreen extends StatefulWidget {
   /// **仅渲染测试用**:给结果时展示搜索过程卡
   final List<SearchEvent>? initialEvents;
 
+  /// **仅测试/渲染用**：注入中文标题译名服务（假 translator，不发网络）。
+  /// 不传 = 生产默认 [MaterialTitleTranslation.shared]（无 Key 回落英文主标题）。
+  final MaterialTitleTranslation? debugTitleTranslation;
+
   const NeedSearchScreen({
     super.key,
     this.initialContext,
     this.initialResults,
     this.initialEvents,
+    this.debugTitleTranslation,
   });
 
   @override
@@ -393,20 +400,15 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
           ),
           const SizedBox(width: Gap.sm),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('按我的情况找',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.3,
-                      color: skin.ink,
-                    )),
-                Text('读学习助理的统计,不用自己填条件',
-                    style: TextStyle(fontSize: 10, color: skin.inkFaint)),
-              ],
-            ),
+            child: Text('按我的情况找',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.3,
+                  color: skin.ink,
+                )),
           ),
           TextButton.icon(
             onPressed: _running ? null : _openNeedSettings,
@@ -430,7 +432,9 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
       return children;
     }
     final ctx = _ctx;
-    if (ctx != null) children.add(_basisCard(skin, ctx));
+    // v2.41 减负：不再 4 行「你的情况」+ 胶囊 +「为什么推这些」三块叠；条件压成
+    // 1–2 行短摘要（点卡片仍可看完整数据依据）。改需求仍在页头。
+    if (ctx != null) children.add(_needSummaryCard(skin, ctx));
     children.add(const SizedBox(height: Gap.sm));
     children.add(
       SizedBox(
@@ -452,8 +456,8 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
     children.add(const SizedBox(height: Gap.xs));
     children.add(
       Text(
-        '每次最多抓 8 篇正文;官方搜索按成功请求计费(几厘到几分钱)。',
-        style: TextStyle(fontSize: 10, color: skin.inkFaint, height: 1.4),
+        '官方搜索按成功请求计费（几厘到几分钱）；每次最多抓 8 篇正文。',
+        style: TextStyle(fontSize: 10.5, color: skin.inkFaint, height: 1.4),
       ),
     );
     children.add(const SizedBox(height: Gap.md));
@@ -478,6 +482,7 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
           items: _controller.items,
           page: _controller.page,
           busyUrl: _controller.busyUrl,
+          titleTranslation: widget.debugTitleTranslation,
           onPageChanged: (next) {
             _controller.goPage(next);
             _scrollToTop();
@@ -489,7 +494,6 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
           onContinue: _running ? null : () => _runSearch(more: true),
           continueEnabled: !_running,
           continueLabel: '继续找更多',
-          continueHint: '会让 AI 基于已找到的结果换检索词,追加新结果(页数随之增加)。',
         ),
       );
       return children;
@@ -498,7 +502,6 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
       children.add(_emptyAfterRun(skin));
       return children;
     }
-    children.add(_introCard(skin));
     return children;
   }
 
@@ -526,158 +529,90 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
     );
   }
 
-  /// 4 行真实依据 + 「为什么推这些」+ 两个动作
-  Widget _basisCard(V4Skin skin, FindNeedContext ctx) {
-    final rows = ctx.rows;
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(Icons.insights_rounded, size: 16, color: skin.accent),
-              const SizedBox(width: 5),
-              Text('你的情况',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: skin.ink,
-                  )),
-              const SizedBox(width: 6),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: skin.pastelAt(2).first.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text('来自学习助理',
-                    style: TextStyle(fontSize: 9, color: skin.ink)),
+  /// v2.41：条件压成 1–2 行短摘要（不再 4 行「你的情况」+ 胶囊 +「为什么推这些」
+  /// 三块叠）。点整卡仍可看完整数据依据（`_showBasisSheet`），改需求在页头。
+  Widget _needSummaryCard(V4Skin skin, FindNeedContext ctx) {
+    return InkWell(
+      onTap: () => _showBasisSheet(ctx),
+      borderRadius: BorderRadius.circular(18),
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: skin.pastelAt(2).first.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
               ),
-              const Spacer(),
-              InkWell(
-                onTap: () => _showBasisSheet(ctx),
-                child: Text('看数据依据',
-                    style: AppFont.tagStyle.copyWith(color: skin.accent)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          for (var i = 0; i < rows.length; i++) ...<Widget>[
-            if (i > 0) Divider(height: 1, color: skin.hairline),
-            _basisRow(skin, rows[i]),
-          ],
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            decoration: BoxDecoration(
-              color: skin.accent.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(12),
+              child: Icon(Icons.insights_rounded, size: 17, color: skin.ink),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('为什么推这些',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: skin.accent,
-                    )),
-                const SizedBox(height: 3),
-                for (final line in ctx.reasons)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(
-                      line,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.5,
-                        color: skin.inkSoft,
-                      ),
-                    ),
+            const SizedBox(width: Gap.xs),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text('你的情况',
+                      style: TextStyle(fontSize: 11, color: skin.inkFaint)),
+                  const SizedBox(height: 1),
+                  // 一句短摘要：固定两行（难度/目标 · 弱项/读完），不出现词中断行，
+                  // 也不让「·」孤零零掉到行首。
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      for (final String line in _needSummaryLines(ctx))
+                        Text(
+                          line,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                            color: skin.ink,
+                          ),
+                        ),
+                    ],
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 18, color: skin.inkFaint),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _basisRow(V4Skin skin, FindNeedRow row) {
-    final icon = switch (row.key) {
-      'band' => Icons.tune_rounded,
-      'goals' => Icons.flag_rounded,
-      'weak' => Icons.error_outline_rounded,
-      _ => Icons.auto_stories_outlined,
-    };
-    final tint = switch (row.key) {
-      'band' => skin.pastelAt(3).first,
-      'goals' => skin.pastelAt(0).first,
-      'weak' => skin.pastelAt(1).first,
-      _ => skin.pastelAt(2).first,
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: tint.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 16, color: skin.ink),
-          ),
-          const SizedBox(width: 9),
-          SizedBox(
-            width: 52,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Text(row.label,
-                  style: TextStyle(fontSize: 10.5, color: skin.inkFaint)),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    row.value,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.35,
-                      fontWeight:
-                          row.measured ? FontWeight.w600 : FontWeight.w400,
-                      color: row.measured ? skin.ink : skin.inkFaint,
-                    ),
-                  ),
-                  if (!row.measured && (row.hint ?? '').isNotEmpty)
-                    Text(
-                      row.hint!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        height: 1.35,
-                        color: skin.inkFaint,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  /// 短摘要（固定 1–2 行，每行内部用「 · 」连）：只留人话 —— 档名去 i+ 前缀 /
+  /// 目标 / 弱项 / 读完篇数，不编数字。第一行=难度档+目标；第二行=弱项+读完篇数。
+  /// 这样 390 宽 1.0/1.3 字号都在语义边界换行（不会「读完 / 4 篇」或「· 弱项」开头）。
+  static List<String> _needSummaryLines(FindNeedContext ctx) {
+    final List<String> a = <String>[
+      if (!ctx.need.band.isAny)
+        switch (ctx.need.band) {
+          MaterialBand.i1 => '轻松档',
+          MaterialBand.i10 => '挑战档',
+          MaterialBand.i100 => '快反馈档',
+          MaterialBand.any => '不限难度',
+        },
+      if (ctx.goals.isNotEmpty) ctx.goals.take(2).join('、'),
+    ];
+    final List<String> b = <String>[
+      if (ctx.weakTags.isNotEmpty) '弱项 ${ctx.weakTags.first}',
+      if ((ctx.materialsFinished30d ?? 0) > 0)
+        '读完 ${ctx.materialsFinished30d} 篇',
+    ];
+    final List<String> lines = <String>[
+      if (a.isNotEmpty) a.join(' · '),
+      if (b.isNotEmpty) b.join(' · '),
+    ];
+    if (lines.isEmpty) return <String>['还没设条件，先按通用难度找。'];
+    return lines;
   }
 
   Widget _processCard(V4Skin skin) {
@@ -731,58 +666,18 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
   }
 
   Widget _metaRow(V4Skin skin) {
+    // v2.41：页码在底部控件里已经有了；这里只说清"本次/上次 · 几篇"（花了钱如实说）。
     final parts = <String>[
       _searchedThisSession ? '本次结果' : '上次结果',
       '${_controller.items.length} 篇',
-      '第 ${_controller.safePage + 1}/${_controller.pageCount} 页',
       if (_apiRequests > 0)
-        '官方搜索约 ${_costCny.toStringAsFixed(3)} 元(模型未计)',
+        '官方搜索约 ${_costCny.toStringAsFixed(3)} 元',
     ];
-    return Row(
-      children: <Widget>[
-        Icon(Icons.history_rounded, size: 14, color: skin.inkFaint),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Text(
-            parts.join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppFont.metaStyle.copyWith(color: skin.inkSoft),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _introCard(V4Skin skin) {
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(Icons.auto_awesome_rounded,
-                  size: 18, color: skin.accent),
-              const SizedBox(width: 6),
-              Text('点上面的按钮开始找',
-                  style: AppFont.subheadStyle.copyWith(
-                    color: skin.ink,
-                    fontWeight: FontWeight.w800,
-                  )),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '· 按难度档/目标/弱项找真实原文;每篇抓正文算真实覆盖率\n'
-            '· 官方搜索按成功请求计费,页面显示本轮花费',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.6,
-              color: skin.inkSoft,
-            ),
-          ),
-        ],
-      ),
+    return Text(
+      parts.join(' · '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppFont.metaStyle.copyWith(color: skin.inkSoft),
     );
   }
 
@@ -1169,10 +1064,11 @@ class _NeedSearchScreenState extends State<NeedSearchScreen> {
 /// 比这更低的材料连"能读"都谈不上,给理由只会误导用户。
 const double needSearchMinReasonCoverage = 0.10;
 
-/// 生成一张结果卡的「为什么推这篇」。
+/// 生成一张结果卡的推荐理由（v2.41：**一句人话**）。
 ///
 /// 只有**补抓到正文、算过真实覆盖率**且覆盖率 ≥ [needSearchMinReasonCoverage]
-/// 时才返回文案;否则返回 null(卡片不显示理由行)。
+/// 时才返回文案;否则返回 null(卡片不显示理由行)。不再有「为什么推:」标签、
+/// 数字 / `i+1` / 目标引号堆叠：只说「刚好在你选的难度上」或「按你的水平挑的 · 目标」。
 String? needSearchReasonFor({
   required MaterialResultItem item,
   required MaterialNeed need,
@@ -1180,8 +1076,7 @@ String? needSearchReasonFor({
 }) {
   final coverage = item.analysis?.knownTokenRatio;
   if (coverage == null || coverage < needSearchMinReasonCoverage) return null;
-  final parts = <String>['难度 ${(coverage * 100).round()}%'];
-  if (!need.band.isAny) parts.add('落在你选的 ${need.band.label}');
-  if (goals.isNotEmpty) parts.add('命中目标「${goals.first}」');
-  return '为什么推:${parts.join(' · ')}';
+  final String base = need.band.isAny ? '按你的水平挑的' : '刚好在你选的难度上';
+  if (goals.isNotEmpty) return '$base · ${goals.first}';
+  return base;
 }

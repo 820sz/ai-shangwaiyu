@@ -632,13 +632,9 @@ $evidence''';
             const SizedBox(height: 8),
             Text(
               '· 词汇量 ${widget.snapshot.model.summaryText.isEmpty ? '(未测得)' : widget.snapshot.model.summaryText}\n'
-              '· 待复习 ${widget.snapshot.dueReviewCount} 个 · 读过 ${widget.snapshot.materialsFinished} 份材料\n'
-              '· 答案只依据这些真实数据,不会编造',
+              '· 待复习 ${widget.snapshot.dueReviewCount} 个 · 读过 ${widget.snapshot.materialsFinished} 份材料',
               style: theme.textTheme.bodySmall?.copyWith(color: muted, height: 1.5),
             ),
-            const SizedBox(height: 6),
-            Text('可以直接问下面的问题,或自己打字:',
-                style: theme.textTheme.bodySmall?.copyWith(color: muted)),
           ],
         ),
       ),

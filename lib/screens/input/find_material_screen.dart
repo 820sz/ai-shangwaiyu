@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../config/design_tokens.dart';
 import '../../config/v4_theme.dart';
+import '../../widgets/rf/rf.dart';
 import '../../services/find_need_context.dart';
 import '../../services/material_channel.dart';
 import 'free_search_screen.dart';
@@ -72,15 +73,15 @@ class _FindMaterialScreenState extends State<FindMaterialScreen> {
     try {
       ctx = await FindNeedContext.load();
     } catch (_) {
-      ctx = null;
+      ctx = _ctx; // 刷新失败保留已有内容，不把整页打回 loading
     }
-    var history = const <String>[];
+    List<String> history = _history;
     try {
       history = FindSearchHistory.load();
     } catch (_) {
-      history = const <String>[];
+      // 保留旧历史（首次失败 = 空）
     }
-    FindMaterialLastRun? lastRun;
+    FindMaterialLastRun? lastRun = _lastRun;
     try {
       final snapshot = await MaterialChannelStore.loadSnapshot('need:all');
       if (snapshot != null && snapshot.items.isNotEmpty) {
@@ -88,13 +89,15 @@ class _FindMaterialScreenState extends State<FindMaterialScreen> {
           count: snapshot.items.length,
           updatedAt: snapshot.updatedAt,
         );
+      } else {
+        lastRun = null;
       }
     } catch (_) {
-      lastRun = null;
+      // 保留旧的上次结果（首次失败 = 不显示）
     }
     if (!mounted) return;
     setState(() {
-      _ctx = ctx;
+      _ctx = ctx ?? _ctx;
       _history = history;
       _lastRun = lastRun;
       _loading = false;
@@ -139,230 +142,123 @@ class _FindMaterialScreenState extends State<FindMaterialScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
+    final V4Skin skin = V4Skin.of(context);
     final ctx = _ctx;
-    return Scaffold(
-      backgroundColor: skin.pageBg,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
+    final bool loading = _loading;
+    // v2.41 清爽入口（用户图 7）：
+    // - RfPage 统一玻璃页头（返回 / 找材料 / 历史）；
+    // - 两条路 = 上下全宽大卡：完整标题 + 一句短说明 + 箭头（没有 chips/上次搜过/基线盒）；
+    // - 最近搜过 = 单行横滑胶囊（空则整段隐藏）；上次结果 = 一行瘦身卡；
+    // - 删掉副标与底部解释段。
+    return RfPage(
+      title: '找材料',
+      back: true,
+      actions: <Widget>[
+        RfPillButton(
+          label: '历史',
+          icon: Icons.history_rounded,
+          onTap: _openHistory,
+        ),
+      ],
+      scroll: false,
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: skin.accent,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
           children: <Widget>[
-            const SizedBox(height: 8),
-            _topBar(skin),
-            Expanded(
-              child: _loading || ctx == null
-                  ? _loadingState(skin)
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(
-                            Gap.page, Gap.sm, Gap.page, Gap.xl),
-                        children: <Widget>[
-                          Text(
-                            '找材料',
-                            style: TextStyle(
-                              fontSize: 34,
-                              height: 1.05,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.9,
-                              color: skin.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '两条路:自己搜,或者让软件按你的情况找。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.5,
-                              color: skin.inkSoft,
-                            ),
-                          ),
-                          const SizedBox(height: Gap.md),
-                          SizedBox(
-                            height: 274,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                Expanded(
-                                  child: _freeCard(skin),
-                                ),
-                                const SizedBox(width: Gap.sm),
-                                Expanded(
-                                  child: _needCard(skin, ctx),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: Gap.lg),
-                          _recentHeader(skin),
-                          const SizedBox(height: Gap.xs),
-                          _recentChips(skin),
-                          if (_lastRun != null) ...<Widget>[
-                            const SizedBox(height: Gap.lg),
-                            _lastRunStrip(skin, _lastRun!),
-                          ],
-                          const SizedBox(height: Gap.lg),
-                          _footerNote(skin),
-                        ],
-                      ),
-                    ),
-            ),
+            if (loading)
+              _loadingBody(skin)
+            else if (ctx == null)
+              _loadErrorBody(skin)
+            else ...<Widget>[
+              _routeCard(
+                skin,
+                tint: skin.pastelAt(3).first,
+                icon: Icons.manage_search_rounded,
+                title: '自由搜',
+                desc: '输入关键词，搜公开原文。',
+                cta: '去搜',
+                onTap: () => _openFreeSearch(),
+              ),
+              const SizedBox(height: 12),
+              _routeCard(
+                skin,
+                tint: skin.pastelAt(0).first,
+                icon: Icons.auto_awesome_rounded,
+                title: '按我的情况找',
+                desc: '按水平、目标和弱项挑。',
+                cta: '按情况找',
+                onTap: _openNeedSearch,
+              ),
+              if (_history.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 20),
+                RfSectionTitle(
+                  title: '最近搜过',
+                  padding: const EdgeInsets.only(bottom: 8),
+                ),
+                _recentRow(),
+              ],
+              if (_lastRun != null) ...<Widget>[
+                const SizedBox(height: 16),
+                _lastRunRow(skin, _lastRun!),
+              ],
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _topBar(V4Skin skin) {
+  Widget _loadingBody(V4Skin skin) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.page, 2, Gap.page, 0),
-      child: Row(
+      padding: const EdgeInsets.only(top: 72),
+      child: Center(child: RfLoading(label: '正在准备…')),
+    );
+  }
+
+  /// 首次读取失败：给一句原因 + 重试（不永远转圈）。
+  Widget _loadErrorBody(V4Skin skin) {
+    return RfCard(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      child: Column(
         children: <Widget>[
-          _circle(skin, Icons.arrow_back_rounded,
-              () => Navigator.maybePop(context)),
-          const Spacer(),
-          // 设计 A:右上角 [历史]
-          InkWell(
-            onTap: _openHistory,
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 13),
-              decoration: BoxDecoration(
-                color: skin.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: skin.hairline),
-                boxShadow: skin.shadow,
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.history_rounded, size: 17, color: skin.ink),
-                  const SizedBox(width: 5),
-                  Text('历史',
-                      style: AppFont.metaStyle.copyWith(
-                        color: skin.ink,
-                        fontWeight: FontWeight.w700,
-                      )),
-                ],
-              ),
+          Text(
+            '学习情况暂时读不到',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: skin.ink,
             ),
+          ),
+          const SizedBox(height: 10),
+          RfSecondaryButton(
+            label: '重试',
+            icon: Icons.refresh_rounded,
+            height: 38,
+            onPressed: _load,
           ),
         ],
       ),
     );
   }
 
-  Widget _circle(V4Skin skin, IconData icon, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      customBorder: const CircleBorder(),
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: skin.surface,
-          shape: BoxShape.circle,
-          border: Border.all(color: skin.hairline),
-          boxShadow: skin.shadow,
-        ),
-        child: Icon(icon, size: 19, color: skin.ink),
-      ),
-    );
-  }
-
-  Widget _loadingState(V4Skin skin) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(Gap.page, Gap.sm, Gap.page, Gap.xl),
-      children: <Widget>[
-        Text('找材料',
-            style: TextStyle(
-              fontSize: 34,
-              height: 1.05,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.9,
-              color: skin.ink,
-            )),
-        const SizedBox(height: Gap.md),
-        Container(
-          height: 200,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: skin.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: skin.hairline),
-            boxShadow: skin.shadow,
-          ),
-          child: Text(
-            '正在读取你的学习情况…',
-            style: AppFont.metaStyle.copyWith(color: skin.inkFaint),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── 两张并列大卡 ────────────────────────────────────────────────────
-
-  Widget _freeCard(V4Skin skin) {
-    final lastQuery = _lastFreeKeyword();
-    return _bigCard(
-      skin,
-      tint: skin.pastelAt(3).first,
-      icon: Icons.manage_search_rounded,
-      title: '自由搜',
-      desc: '输关键词,直接搜公开源原文。\n看得到原文、能存到自己库里。',
-      chips: <String>['关键词', '来源', '类型', '难度'],
-      footLabel: '上次搜过',
-      footValue: lastQuery.isEmpty ? '还没搜过' : lastQuery,
-      cta: '去搜',
-      onTap: () => _openFreeSearch(
-        initialQuery: lastQuery.isEmpty ? null : lastQuery,
-      ),
-    );
-  }
-
-  Widget _needCard(V4Skin skin, FindNeedContext ctx) {
-    final bandChip = ctx.need.band.isAny ? '未设难度档' : ctx.need.band.label;
-    final goalChip = ctx.goals.isEmpty ? '未设目标' : ctx.goals.first;
-    final vocab = ctx.vocabEstimate;
-    // 弱项 chip 可选(没有错误档案时不显示) —— 用命令式追加,避免列表里的
-    // `if (x != null) x` 触发 use_null_aware_elements 风格告警。
-    final chips = <String>[bandChip, goalChip];
-    if (ctx.weakTags.isNotEmpty) chips.add(ctx.weakTags.first);
-    return _bigCard(
-      skin,
-      tint: skin.pastelAt(0).first,
-      icon: Icons.auto_awesome_rounded,
-      title: '按我的情况找',
-      desc: '读学习助理的统计:\n水平、目标、弱项、阅读。',
-      chips: chips,
-      footLabel: '基线',
-      footValue: vocab == null
-          ? '待测(去测一次词汇量)'
-          : '已掌握 ${_thousands(vocab)} 词',
-      cta: '按情况找',
-      onTap: _openNeedSearch,
-    );
-  }
-
-  Widget _bigCard(
+  /// 一条路 = 全宽大卡（上下排列）：图标块 + 完整标题 + 一句短说明 + 右侧箭头。
+  /// 标题**不设 maxLines / 不省略**——390 宽 + 1.3 字号下「按我的情况找」也完整。
+  Widget _routeCard(
     V4Skin skin, {
     required Color tint,
     required IconData icon,
     required String title,
     required String desc,
-    required List<String> chips,
-    required String footLabel,
-    required String footValue,
     required String cta,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return RfTapScale(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -376,283 +272,144 @@ class _FindMaterialScreenState extends State<FindMaterialScreen> {
           border: Border.all(color: skin.hairline),
           boxShadow: skin.shadow,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: skin.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: skin.hairline),
-              ),
-              child: Icon(icon, size: 21, color: skin.ink),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.4,
-                color: skin.ink,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              desc,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10.5,
-                height: 1.45,
-                color: skin.inkSoft,
-              ),
-            ),
-            const Spacer(),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: <Widget>[
-                for (final chip in chips)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: skin.surface.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: skin.hairline),
-                    ),
-                    child: Text(
-                      chip,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 9.5, color: skin.inkSoft),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: skin.surface.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(footLabel,
-                      style: TextStyle(fontSize: 9, color: skin.inkFaint)),
-                  const SizedBox(height: 1),
-                  Text(
-                    footValue,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: skin.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Text(cta,
-                    style: AppFont.metaStyle.copyWith(
-                      color: skin.accent,
-                      fontWeight: FontWeight.w800,
-                    )),
-                const SizedBox(width: 2),
-                Icon(Icons.arrow_forward_rounded,
-                    size: 14, color: skin.accent),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ── 最近搜过 / 上次结果 ──────────────────────────────────────────────
-
-  Widget _recentHeader(V4Skin skin) {
-    return Row(
-      children: <Widget>[
-        Text('最近搜过',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: skin.ink,
-            )),
-        const Spacer(),
-        InkWell(
-          onTap: _openHistory,
-          borderRadius: BorderRadius.circular(999),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Text('搜索历史 · 可清空',
-                style: TextStyle(fontSize: 10, color: skin.inkFaint)),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _recentChips(V4Skin skin) {
-    if (_history.isEmpty) {
-      return Text(
-        '还没有搜索记录 —— 点「自由搜」开始第一次。',
-        style: TextStyle(fontSize: 11, color: skin.inkFaint),
-      );
-    }
-    final shown = _history.take(4).toList();
-    return Wrap(
-      spacing: Gap.xs,
-      runSpacing: 6,
-      children: <Widget>[
-        for (final query in shown)
-          InkWell(
-            onTap: () => _openFreeSearch(initialQuery: query),
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 220),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: skin.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: skin.hairline),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.history_rounded,
-                      size: 12, color: skin.inkFaint),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      query,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: skin.inkSoft),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _lastRunStrip(V4Skin skin, FindMaterialLastRun run) {
-    return InkWell(
-      onTap: _openNeedSearch,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: BoxDecoration(
-          color: skin.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: skin.hairline),
-          boxShadow: skin.shadow,
-        ),
         child: Row(
           children: <Widget>[
             Container(
-              width: 30,
-              height: 30,
+              width: 46,
+              height: 46,
               decoration: BoxDecoration(
-                color: skin.pastelAt(2).first.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(10),
+                color: skin.surface,
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: skin.hairline),
               ),
-              child: Icon(Icons.travel_explore_rounded,
-                  size: 16, color: skin.ink),
+              alignment: Alignment.center,
+              child: Icon(icon, size: 22, color: skin.ink),
             ),
-            const SizedBox(width: Gap.xs),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Text('上次找的结果还在',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: skin.ink,
-                      )),
                   Text(
-                    '${run.count} 篇 · ${_ago(run.updatedAt)}',
-                    style: TextStyle(fontSize: 10, color: skin.inkFaint),
+                    title,
+                    style: TextStyle(
+                      fontSize: 21,
+                      height: 1.15,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.5,
+                      color: skin.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    desc,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: skin.inkSoft,
+                    ),
                   ),
                 ],
               ),
             ),
-            Text('继续看',
-                style: AppFont.tagStyle.copyWith(
-                  color: skin.accent,
-                  fontWeight: FontWeight.w700,
-                )),
-            Icon(Icons.chevron_right_rounded,
-                size: 16, color: skin.accent),
+            const SizedBox(width: 8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  cta,
+                  style: AppFont.tagStyle.copyWith(
+                    color: skin.accent,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(Icons.arrow_forward_rounded,
+                    size: 15, color: skin.accent),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _footerNote(V4Skin skin) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
-      decoration: BoxDecoration(
-        color: skin.surfaceAlt.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(12),
-      ),
+  /// 最近搜过：只留**单行横向滚动**的胶囊（不是第二主角）；没有记录时整段隐藏。
+  Widget _recentRow() {
+    final List<String> shown = _history.take(6).toList();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(Icons.info_outline_rounded, size: 14, color: skin.inkFaint),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              '两张卡各进一个独立页面:自由搜只找公开源原文,不花 AI 钱;'
-              '按情况找会读学习助理的统计(没数据的地方写「待测」,不编数字)。',
-              style: TextStyle(
-                fontSize: 10,
-                height: 1.45,
-                color: skin.inkSoft,
-              ),
+          for (int i = 0; i < shown.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: RfGap.xs),
+            RfPillButton(
+              label: shown[i],
+              icon: Icons.history_rounded,
+              onTap: () => _openFreeSearch(initialQuery: shown[i]),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  // ── 小工具 ──────────────────────────────────────────────────────────
-
-  String _lastFreeKeyword() {
-    for (final item in _history) {
-      if (item.trim().isNotEmpty) return item.trim();
-    }
-    return '';
-  }
-
-  static String _thousands(int value) {
-    final text = '$value';
-    final buffer = StringBuffer();
-    for (var i = 0; i < text.length; i++) {
-      if (i > 0 && (text.length - i) % 3 == 0) buffer.write(',');
-      buffer.write(text[i]);
-    }
-    return buffer.toString();
+  /// 上次结果：一行瘦身（标题 / 几篇·多久 / 继续看），点它回按需找。
+  Widget _lastRunRow(V4Skin skin, FindMaterialLastRun run) {
+    return RfCard(
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      radius: 18,
+      child: RfTapScale(
+        onTap: _openNeedSearch,
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: skin.pastelAt(2).first.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: Icon(Icons.travel_explore_rounded,
+                  size: 17, color: skin.ink),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '上次找的结果还在',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: skin.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    '${run.count} 篇 · ${_ago(run.updatedAt)}',
+                    style: TextStyle(fontSize: 11, color: skin.inkSoft),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              '继续看',
+              style: AppFont.tagStyle.copyWith(
+                color: skin.accent,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 17, color: skin.accent),
+          ],
+        ),
+      ),
+    );
   }
 
   static String _ago(DateTime time) {
@@ -666,6 +423,7 @@ class _FindMaterialScreenState extends State<FindMaterialScreen> {
   }
 }
 
+/// 搜索历史 sheet(D6):列全部历史、点一条回填搜索、可清空。
 /// 搜索历史 sheet(D6):列全部历史、点一条回填搜索、可清空。
 class _HistorySheet extends StatefulWidget {
   final List<String> history;

@@ -32,7 +32,7 @@ void main() {
       items: <Map<String, Object?>>[
         for (var i = 1; i <= 12; i++)
           channelCard(
-            '测试材料 ${i.toString().padLeft(2, '0')}',
+            'Test material ${i.toString().padLeft(2, '0')}',
             'https://example.com/item/$i',
             sourceLabel: 'NPR',
             kind: 'news',
@@ -70,12 +70,12 @@ void main() {
     await settleChannel(tester, rounds: 2, ms: 150);
 
     // 1. 换一批：池内下一批（替换当前批），**不联网**
-    expect(find.text('测试材料 01'), findsOneWidget);
+    expect(find.text('Test material 01'), findsOneWidget);
     expect(find.textContaining('第 1/2 批'), findsOneWidget);
     await tester.tap(find.text('换一批'));
     await tester.pumpAndSettle();
-    expect(find.text('测试材料 11'), findsOneWidget);
-    expect(find.text('测试材料 01'), findsNothing);
+    expect(find.text('Test material 11'), findsOneWidget);
+    expect(find.text('Test material 01'), findsNothing);
     expect(find.textContaining('第 2/2 批'), findsOneWidget);
     expect(calls, isEmpty, reason: '换一批只翻池内下一页，不发任何请求');
 
@@ -90,8 +90,8 @@ void main() {
           .toSet(),
       reason: '刷新 = 每个公开源各拉一次',
     );
-    expect(find.text('测试材料 11'), findsNothing);
-    expect(find.text('测试材料 01'), findsNothing);
+    expect(find.text('Test material 11'), findsNothing);
+    expect(find.text('Test material 01'), findsNothing);
     expect(find.text('新鲜黑洞发现令天文学家震惊'), findsOneWidget);
     expect(find.text(freshTitle), findsOneWidget, reason: '中文主标题 + 英文副题');
     expect(find.text('NPR'), findsWidgets);

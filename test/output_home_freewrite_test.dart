@@ -80,7 +80,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(FreeWriteScreen), findsOneWidget);
     expect(find.text('自由写'), findsWidgets);
-    expect(find.textContaining('随便写，写完我给你人话反馈'), findsOneWidget);
+    expect(find.textContaining('写完给你人话反馈'), findsOneWidget);
   });
 
   testWidgets('四阶降级但没删：系统练习 section 里四格都还在', (tester) async {
@@ -113,7 +113,7 @@ void main() {
     expect(home.contains('outputTierCatalog'), isTrue,
         reason: '四阶阶梯不能被删');
     // 考试冲刺不该被这轮改动碰掉
-    expect(home.contains("OutputMode.exam => '可选模式 · 默认收起'"), isTrue);
+    expect(home.contains("OutputMode.exam => '考试冲刺'"), isTrue);
     expect(home.contains("title: '真题作文'"), isTrue);
     expect(home.contains("title: 'rubric 维度分'"), isTrue);
   });

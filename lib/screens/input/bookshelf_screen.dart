@@ -521,8 +521,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         final ok = await confirmDestructive(
           context,
           title: '移出书架',
-          message: '只把《${book.title}》从书架移出,材料本身与阅读进度都不会被删除,'
-              '随时可以重新加入。',
+          message: '只把《${book.title}》从书架移出,材料本身与阅读进度都不会被删除。',
           confirmText: '移出',
         );
         if (!ok || !mounted) return;

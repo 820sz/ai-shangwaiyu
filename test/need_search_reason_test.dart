@@ -56,17 +56,45 @@ void main() {
       }
     });
 
-    test('覆盖率 ≥ 10% → 显示理由，且带真实数字/难度档/目标', () {
+    test('覆盖率 ≥ 10% → 一句人话：有难度档说「刚好在你选的难度上」+ 目标', () {
       final reason = needSearchReasonFor(
         item: item(coverage: 0.96),
         need: const MaterialNeed(band: MaterialBand.i10),
         goals: const <String>['四六级'],
       );
-      expect(reason, isNotNull);
-      expect(reason, contains('为什么推'));
-      expect(reason, contains('96%'));
-      expect(reason, contains('i+10'));
-      expect(reason, contains('四六级'));
+      expect(reason, '刚好在你选的难度上 · 四六级');
+      // v2.41：不再有「为什么推:」标签、数字、i+1、引号堆叠
+      expect(reason, isNot(contains('为什么推')));
+      expect(reason, isNot(contains('%')));
+      expect(reason, isNot(contains('i+1')));
+      expect(reason, isNot(contains('难度 96')));
+    });
+
+    test('不限难度档：按你的水平挑的 · 目标；没有目标就只说前一句', () {
+      expect(
+        needSearchReasonFor(
+          item: item(coverage: 0.9),
+          need: const MaterialNeed(),
+          goals: const <String>['兴趣阅读', '四六级'],
+        ),
+        '按你的水平挑的 · 兴趣阅读',
+      );
+      expect(
+        needSearchReasonFor(
+          item: item(coverage: 0.9),
+          need: const MaterialNeed(),
+          goals: const <String>[],
+        ),
+        '按你的水平挑的',
+      );
+      expect(
+        needSearchReasonFor(
+          item: item(coverage: 0.9),
+          need: const MaterialNeed(band: MaterialBand.i10),
+          goals: const <String>[],
+        ),
+        '刚好在你选的难度上',
+      );
     });
 
     test('阈值常量 = 0.10（与注释口径一致）', () {

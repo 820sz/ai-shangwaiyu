@@ -30,11 +30,12 @@ Future<void> showListeningTranscriptSheet({
   required ValueNotifier<Duration> position,
   required Duration duration,
   required ValueChanged<Duration> onSeek,
+  String sourceLabel = '来源公开文稿',
 }) {
   return showRfSheet<void>(
     context: context,
     title: '录音稿全文',
-    subtitle: '来源公开文稿 · 随播放高亮 · 点句子跳转',
+    subtitle: '$sourceLabel · 随播放高亮 · 点句子跳转',
     scrollable: false,
     expand: true,
     body: (BuildContext ctx) => _TranscriptFullView(
@@ -42,6 +43,7 @@ Future<void> showListeningTranscriptSheet({
       position: position,
       duration: duration,
       onSeek: onSeek,
+      sourceLabel: sourceLabel,
     ),
   );
 }
@@ -52,12 +54,14 @@ class _TranscriptFullView extends StatefulWidget {
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.sourceLabel = '来源公开文稿',
   });
 
   final ListeningTranscript transcript;
   final ValueNotifier<Duration> position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
+  final String sourceLabel;
 
   @override
   State<_TranscriptFullView> createState() => _TranscriptFullViewState();
@@ -181,7 +185,9 @@ class _TranscriptFullViewState extends State<_TranscriptFullView> {
         ),
         const SizedBox(height: 4),
         Text(
-          '来源公开文稿 · 非 AI 生成 · 点句子跳转 · 时间按朗读节奏估算',
+          widget.sourceLabel == 'AI 转写'
+              ? 'AI 转写 · 来自本集音频 · 点句子跳转 · 时间按朗读节奏估算'
+              : '来源公开文稿 · 非 AI 生成 · 点句子跳转 · 时间按朗读节奏估算',
           style: RfType.metaFaint(s),
         ),
         const SizedBox(height: 8),

@@ -21,6 +21,7 @@ import '../../../services/listening/listening_display.dart';
 import '../../../services/listening/listening_probe.dart';
 import '../../../services/listening/listening_source.dart';
 import '../../../widgets/rf/rf.dart';
+import 'listening_episode_row.dart';
 
 class ListeningSourceSheetBody extends StatefulWidget {
   const ListeningSourceSheetBody({
@@ -239,14 +240,13 @@ class _ListeningSourceSheetBodyState extends State<ListeningSourceSheetBody> {
             ),
           ),
         for (int i = 0; i < eps.length; i++)
-          RfListRow(
-            title: eps[i].title,
+          ListeningEpisodeRow(
+            episode: eps[i],
             // v2.40:不直接显示 RFC822 原始串；统一成 今天/昨天/MM-DD 口径
             subtitle: () {
               final String day = listeningPublishedLabel(eps[i].published);
               return day.isEmpty ? '点开收听' : day;
             }(),
-            icon: Icons.play_circle_outline_rounded,
             tintIndex: i % 4,
             // v2.35:域名进过失败账本的单集先标灰,别让用户点进去才失望
             trailing: ListeningBadDomains.contains(eps[i].audioUrl)

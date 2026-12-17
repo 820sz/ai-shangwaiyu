@@ -230,7 +230,7 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
       back: true,
       eyebrow: '原文 vs 我的 · 不打分',
       title: '回译对照',
-      subtitle: '贴上原文，再贴上你的译文，我给你逐句对照',
+      subtitle: '原文和你的译文，逐句对照',
       actions: <Widget>[
         RfHeaderAction(
           icon: Icons.refresh_rounded,
@@ -249,11 +249,6 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const RfNotice(
-          icon: Icons.compare_arrows_rounded,
-          text: '两份都要有内容才能对照：参考原文 + 我的译文。可以粘贴、拍照或语音转文字。',
-        ),
-
         RfSectionTitle(
           index: '01',
           title: '参考原文',
@@ -264,7 +259,6 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
             controller: _refCtrl,
             images: _refImages,
             hint: '贴一段英文原文（或别人给定的中文译文）……',
-            imageHint: '手写/截图也行 —— 先转成文字，再参与对照',
             onImages: (next) => setState(() {
               _refImages
                 ..clear()
@@ -284,7 +278,6 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
             controller: _mineCtrl,
             images: _mineImages,
             hint: '写下你的译文 / 你的写法……',
-            imageHint: '手写的稿子拍照也行 —— 先转成文字',
             onImages: (next) => setState(() {
               _mineImages
                 ..clear()
@@ -331,7 +324,6 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
     required TextEditingController controller,
     required List<File> images,
     required String hint,
-    required String imageHint,
     required ValueChanged<List<File>> onImages,
   }) {
     final V4Skin s = V4Skin.of(context);
@@ -378,7 +370,7 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
             const SizedBox(width: RfGap.xs),
             Expanded(
               child: Text(
-                _busy ? '正在对照…' : '不用写满，一句也行',
+                _busy ? '正在对照…' : '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: RfType.metaFaint(s),
@@ -390,7 +382,7 @@ class _BackTranslateScreenState extends State<BackTranslateScreen> {
         AnswerImageInput(
           images: images,
           enabled: !_busy,
-          hint: imageHint,
+          hint: '',
           onChanged: onImages,
         ),
       ],

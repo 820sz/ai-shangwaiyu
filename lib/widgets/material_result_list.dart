@@ -45,6 +45,7 @@ import '../services/material_channel.dart';
 import '../services/material_discovery.dart';
 import '../services/material_library.dart';
 import '../services/material_source.dart';
+import '../services/material_title_translation.dart';
 import 'material_cover.dart';
 import 'rf/rf.dart';
 import 'shelf_cover_grid.dart';
@@ -677,10 +678,61 @@ class MaterialResultCoverThumb extends StatelessWidget {
   }
 }
 
+/// 来源站名清洗（v2.41 清爽版，纯函数）：
+/// - 剥掉内部检索来源 `DeepSeek 搜索` 前缀（`DeepSeek 搜索 · NPR` → `NPR`）；
+/// - 剩下的站名如果为空 / 过长（>16 字，多半是论文名或栏目名）/ 仍带 DeepSeek，
+///   就回落页面 URL 的主域名（去 www、常见二级后缀保留两级）；
+/// - 都没有 → `网页`。绝不在卡片上显示 `DeepSeek 搜索`。
+String materialResultCleanSource(String raw, String url) {
+  String s = raw.replaceAll(
+    RegExp(r'DeepSeek\s*搜索', caseSensitive: false),
+    '',
+  );
+  s = s
+      .replaceAll(RegExp(r'^[\s·•\-—|/]+|[\s·•\-—|/]+$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final String host = materialResultHostLabel(url);
+  if (s.isEmpty || s.length > 16 || s.toLowerCase().contains('deepseek')) {
+    if (host.isNotEmpty) return host;
+    return s.isEmpty ? '网页' : s;
+  }
+  return s;
+}
+
+/// 页面 URL → 主域名（`www.npr.org` → `npr.org`；`bulletins.cas.cn` → `cas.cn`）。
+String materialResultHostLabel(String url) {
+  final String raw = url.trim();
+  if (raw.isEmpty) return '';
+  Uri? uri = Uri.tryParse(raw);
+  if (uri == null || uri.host.isEmpty) {
+    uri = Uri.tryParse('https://$raw');
+  }
+  String host = (uri?.host ?? '').toLowerCase();
+  if (host.isEmpty) return '';
+  if (host.startsWith('www.')) host = host.substring(4);
+  final List<String> parts = host.split('.').where((String p) => p.isNotEmpty).toList();
+  if (parts.length <= 2) return host;
+  const Set<String> twoLevel = <String>{
+    'com.cn', 'org.cn', 'edu.cn', 'net.cn', 'gov.cn', 'co.uk', 'org.uk',
+    'ac.uk', 'com.au', 'co.jp', 'com.hk', 'com.tw', 'com.sg',
+  };
+  final String tail2 = parts.sublist(parts.length - 2).join('.');
+  if (twoLevel.contains(tail2) && parts.length >= 3) {
+    return parts.sublist(parts.length - 3).join('.');
+  }
+  return tail2;
+}
+
 /// 结果卡:标题 + 来源/类型/难度胶囊 + 摘要 + 按钮行。
 ///
 /// **封面只在真的有图时出现**;没有图不留封面位、不画渐变假封面,
 /// 直接把"标题 + 来源/类型/难度"做成文字版式(用户 2026-11-06 真机反馈)。
+///
+/// v2.41 新增 [clean] 清爽版（按需找/自由搜经 [MaterialResultList] 默认启用）：
+/// 中文主标题（[titleCn]）+ 英文副题、删 raw 摘要/覆盖率/权威度/内部来源、
+/// 理由一行大白话、卡间 12px 留白。`clean == false` 的旧版渲染逐字不变
+/// （频道页直接建卡仍走旧版）。
 class MaterialResultCard extends StatelessWidget {
   final String title;
   final String url;
@@ -711,6 +763,15 @@ class MaterialResultCard extends StatelessWidget {
 
   /// 「为什么推这篇」一行(按需找专用;必须由调用方保证是有真实依据才传)
   final String? reason;
+
+  /// v2.41 清爽版：**中文主标题**（`MaterialTitleTranslation` 的译名；空 = 无译名，
+  /// 只显示原题）。`clean == false` 的旧版忽略此字段。
+  final String titleCn;
+
+  /// v2.41 清爽版（按需找/自由搜共用）：中文主标题+英文副题、去覆盖率/权威度/
+  /// 内部来源/raw 摘要、卡间留白。**默认 false = 旧版**（频道页直接建卡零改动）；
+  /// [MaterialResultList] 默认 clean=true（仅自由搜/按需找在用）。
+  final bool clean;
 
   /// "抓不到正文"的说明文案(有值才显示;频道页与两个新页共用同一套解释)
   final String? unavailableHint;
@@ -749,6 +810,8 @@ class MaterialResultCard extends StatelessWidget {
     this.contentUnavailable = false,
     this.pdf = false,
     this.reason,
+    this.titleCn = '',
+    this.clean = false,
     this.unavailableHint,
     this.onRead,
     this.onSave,
@@ -760,6 +823,7 @@ class MaterialResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (clean) return _buildClean(context);
     final V4Skin skin = V4Skin.of(context);
     final TextStyle meta = RfType.meta(skin);
     // 来源 / 类型 / 难度 / 权威度 —— 与发布时间同属**一行元信息**（Wrap 自然换行，
@@ -955,6 +1019,205 @@ class MaterialResultCard extends StatelessWidget {
       ),
     );
   }
+
+  /// v2.41 清爽版（按需找 / 自由搜共用）：
+  /// 中文主标题 + 英文副题 → 清洗来源 · 类型 · 日期 → 一句人话理由 →
+  /// 开始读/保存到我的 一行 + 打开原文 下一行。删 raw snippet、覆盖率、CEFR、
+  /// 权威度、内部来源、`为什么推:` 标签堆叠；留白靠 [MaterialResultList] 的
+  /// 12px 卡间距 + 本卡 16/14 内距。
+  Widget _buildClean(BuildContext context) {
+    final V4Skin skin = V4Skin.of(context);
+    final TextStyle meta = RfType.meta(skin);
+    final String rawTitle = title.trim().isEmpty ? '（无标题）' : title.trim();
+    final String cn = titleCn.trim();
+    final bool useCn = cn.isNotEmpty && cn != rawTitle;
+    final String mainTitle = useCn ? cn : rawTitle;
+    final String subTitle = useCn ? rawTitle : '';
+    final String source = materialResultCleanSource(sourceLabel, url);
+    final String kindLabel = materialResultKindChipLabel(kind);
+    final String? reasonText =
+        (reason ?? '').trim().isEmpty ? null : reason!.trim();
+    final Widget? dateWidget = date == null
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.schedule_rounded, size: 12, color: skin.accent),
+              const SizedBox(width: 3),
+              Text(
+                materialResultFormatDay(date!),
+                style: meta.copyWith(
+                  color: skin.accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          );
+    return RfCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      radius: 22,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              _MaterialResultCardCover(
+                imageUrl: imageUrl,
+                pageUrl: url,
+                title: rawTitle,
+                kind: kind,
+                enableLazyCoverFetch: enableLazyCoverFetch,
+                probe: coverProbe,
+                imageProvider: coverImageOverride,
+                explicitOnly: true,
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      mainTitle,
+                      maxLines: useCn ? 2 : 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: RfType.cardTitle(skin).copyWith(
+                        fontSize: 17,
+                        height: 1.32,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (subTitle.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 3),
+                      Text(
+                        subTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: meta.copyWith(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: skin.inkSoft,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '$source · $kindLabel${isAiRewrite ? ' · AI 改写' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: meta.copyWith(
+                    color: skin.inkSoft,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (dateWidget != null) ...<Widget>[
+                const SizedBox(width: 8),
+                dateWidget,
+              ],
+            ],
+          ),
+          if (reasonText != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(Icons.auto_awesome_rounded,
+                      size: 13, color: skin.accent),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    reasonText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: meta.copyWith(
+                      color: skin.accent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: RfPrimaryButton(
+                  label: '开始读',
+                  icon: Icons.menu_book_rounded,
+                  expand: false,
+                  height: 42,
+                  onPressed: onRead,
+                ),
+              ),
+              const SizedBox(width: RfGap.xs),
+              RfSecondaryButton(
+                label: saved ? '已在我的' : '保存到我的',
+                icon: saved
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_add_outlined,
+                height: 42,
+                onPressed: onSave,
+              ),
+            ],
+          ),
+          if (url.trim().isNotEmpty || busy)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(
+                children: <Widget>[
+                  if (url.trim().isNotEmpty)
+                    RfTertiaryButton(
+                      label: pdf ? '打开 PDF' : '打开原文',
+                      icon: pdf
+                          ? Icons.picture_as_pdf_outlined
+                          : Icons.open_in_new_rounded,
+                      onPressed: onOpenOriginal,
+                    ),
+                  if (busy)
+                    Padding(
+                      padding: EdgeInsets.only(
+                          left: url.trim().isNotEmpty ? 10 : 0),
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(skin.accent),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if ((unavailableHint ?? '').trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: RfGap.xs),
+              child: Text(
+                unavailableHint!.trim(),
+                style: meta.copyWith(color: skin.inkFaint, height: 1.45),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 让 Rf 按钮在 `Wrap` 里按内容自撑（见 [MaterialResultCard] 按钮行注释）。
@@ -977,6 +1240,11 @@ class _MaterialResultCardCover extends StatefulWidget {
   final MaterialCoverProbe? probe;
   final ImageProvider? imageProvider;
 
+  /// v2.41 clean 卡：**只认数据里自带的真图** `imageUrl`（或渲染注入的
+  /// `imageProvider`）—— 不算公版书推导封面、不做页面懒探测：没真图就不占位、
+  /// 更不画灰色假封面/图标占位（用户："有真图才缩略、无图不占位"）。
+  final bool explicitOnly;
+
   const _MaterialResultCardCover({
     required this.imageUrl,
     required this.pageUrl,
@@ -985,6 +1253,7 @@ class _MaterialResultCardCover extends StatefulWidget {
     required this.enableLazyCoverFetch,
     this.probe,
     this.imageProvider,
+    this.explicitOnly = false,
   });
 
   @override
@@ -1023,6 +1292,7 @@ class _MaterialResultCardCoverState extends State<_MaterialResultCardCover> {
   }
 
   void _resolve() {
+    if (widget.explicitOnly) return; // clean：不推导公版封面、不懒探测
     if (_localCover != null) return;
     if (!widget.enableLazyCoverFetch) return;
     final page = widget.pageUrl.trim();
@@ -1044,7 +1314,13 @@ class _MaterialResultCardCoverState extends State<_MaterialResultCardCover> {
 
   @override
   Widget build(BuildContext context) {
-    final cover = _localCover ?? _lazyCover ?? '';
+    final String cover;
+    if (widget.explicitOnly) {
+      final String direct = (widget.imageUrl ?? '').trim();
+      cover = shelfCoverHasImage(direct) ? direct : '';
+    } else {
+      cover = _localCover ?? _lazyCover ?? '';
+    }
     if (!shelfCoverHasImage(cover)) return const SizedBox.shrink();
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1160,7 +1436,7 @@ class MaterialResultPageBar extends StatelessWidget {
 /// 结构与频道页一致:页内分组小标题 → 本页卡片 → 页码控件 → 「继续找更多」。
 /// 父级负责滚动与「切页回顶」(把 page 状态和 ScrollController 放父级,
 /// 这样两个新页、以后的频道页都能复用同一套行为)。
-class MaterialResultList extends StatelessWidget {
+class MaterialResultList extends StatefulWidget {
   final List<MaterialResultItem> items;
   final int page;
   final String? busyUrl;
@@ -1169,8 +1445,15 @@ class MaterialResultList extends StatelessWidget {
   final ValueChanged<MaterialResultItem> onSave;
   final ValueChanged<MaterialResultItem> onOpenOriginal;
 
-  /// 每张卡的「为什么推这篇」文案(按需找用;返回 null 就不显示)
+  /// 每张卡的「为什么推这篇」文案(按需找用;返回 null 就不显示;v2.41 已是人话一句)
   final String? Function(MaterialResultItem item)? reasonFor;
+
+  /// v2.41 清爽结果卡（中文主标题+英文副题、去内部字段、卡间 12px 留白）。
+  /// 默认 true —— 只有自由搜 / 按需找在用本列表；频道页直接建旧版 [MaterialResultCard]。
+  final bool clean;
+
+  /// 标题译名服务（默认 [MaterialTitleTranslation.shared]；测试注入假 translator）。
+  final MaterialTitleTranslation? titleTranslation;
 
   /// 「继续找更多」:不传 = 不显示按钮
   final VoidCallback? onContinue;
@@ -1188,6 +1471,8 @@ class MaterialResultList extends StatelessWidget {
     required this.onSave,
     required this.onOpenOriginal,
     this.reasonFor,
+    this.clean = true,
+    this.titleTranslation,
     this.onContinue,
     this.continueEnabled = true,
     this.continueLabel = '继续找更多',
@@ -1195,12 +1480,72 @@ class MaterialResultList extends StatelessWidget {
   });
 
   @override
+  State<MaterialResultList> createState() => _MaterialResultListState();
+}
+
+class _MaterialResultListState extends State<MaterialResultList> {
+  /// 英文原题(trim) → 中文主标题（只记 `isUsableChineseTitle` 通过的）。
+  final Map<String, String> _titleCn = <String, String>{};
+  final Set<String> _asked = <String>{};
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureTitles();
+  }
+
+  @override
+  void didUpdateWidget(covariant MaterialResultList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // items 是 controller 原地 add 的同一个 List → 不能只比身份；每次 rebuild
+    // 都补问新标题（问过的不重问；命中 Hive 缓存时几乎零成本）。
+    _ensureTitles();
+  }
+
+  /// 批量补中文标题：`MaterialTitleTranslation` 自带 30 天缓存 / 并发去重 / 上限；
+  /// 无 Key / 失败 → 拿不到就不记，卡片回落英文主标题（不拼「英文(英文)」）。
+  Future<void> _ensureTitles() async {
+    if (!widget.clean || _asking) return;
+    final List<String> need = <String>[];
+    for (final MaterialResultItem item in widget.items) {
+      final String t = item.title.trim();
+      if (t.isEmpty || _titleCn.containsKey(t) || _asked.contains(t)) continue;
+      if (RegExp(r'[\u4e00-\u9fff]').hasMatch(t)) continue; // 中文原题不翻
+      need.add(t);
+    }
+    if (need.isEmpty) return;
+    _asked.addAll(need);
+    _asking = true;
+    try {
+      final MaterialTitleTranslation tr =
+          widget.titleTranslation ?? MaterialTitleTranslation.shared;
+      final Map<String, String> got = await tr.translateAll(need);
+      if (!mounted) return;
+      final Map<String, String> ok = <String, String>{};
+      got.forEach((String en, String cn) {
+        final String key = en.trim();
+        if (isUsableChineseTitle(key, cn)) ok[key] = cn.trim();
+      });
+      if (ok.isNotEmpty) {
+        setState(() => _titleCn.addAll(ok));
+      }
+    } catch (_) {
+      // 翻译失败：保持英文主标题
+    } finally {
+      _asking = false;
+      // 等翻译期间结果可能又追加了新条目（didUpdateWidget 因 _asking 跳过）
+      if (mounted) _ensureTitles();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final skin = V4Skin.of(context);
-    final pageCount = materialResultPageCount(items.length);
-    final safePage = materialResultPageClamp(page, items.length);
+    final V4Skin skin = V4Skin.of(context);
+    final int pageCount = materialResultPageCount(widget.items.length);
+    final int safePage = materialResultPageClamp(widget.page, widget.items.length);
     final groups = groupMaterialResultItems<MaterialResultItem>(
-      items,
+      widget.items,
       kindOf: (item) => item.kind,
       coverageOf: (item) => item.analysis?.knownTokenRatio,
       authorityOf: (item) => item.authority,
@@ -1209,7 +1554,7 @@ class MaterialResultList extends StatelessWidget {
     final slices = materialResultPageSlices<MaterialResultItem>(
       groups,
       safePage,
-      items.length,
+      widget.items.length,
     );
     final children = <Widget>[];
     for (final slice in slices) {
@@ -1220,10 +1565,16 @@ class MaterialResultList extends StatelessWidget {
           total: slice.groupTotal,
         ),
       );
-      for (final item in slice.items) {
+      if (widget.clean) children.add(const SizedBox(height: 8));
+      for (int i = 0; i < slice.items.length; i++) {
+        final MaterialResultItem item = slice.items[i];
+        // v2.41 卡间 12px 留白（旧版 0 间距 → 用户图 6「不同材料之间缺少分隔」）
+        if (widget.clean && i > 0) children.add(const SizedBox(height: 12));
         children.add(
           MaterialResultCard(
             title: item.title,
+            titleCn: _titleCn[item.title.trim()] ?? '',
+            clean: widget.clean,
             url: item.url,
             sourceLabel: item.sourceLabel,
             kind: item.kind,
@@ -1237,19 +1588,21 @@ class MaterialResultList extends StatelessWidget {
             estimateLabel: item.estimateLabel,
             saved: item.saved,
             isAiRewrite: item.isAiRewrite,
-            busy: busyUrl != null && busyUrl == item.url,
+            busy: widget.busyUrl != null && widget.busyUrl == item.url,
             contentUnavailable: item.contentUnavailable,
             pdf: MaterialDiscovery.looksLikePdfUrl(item.url),
-            reason: reasonFor?.call(item),
-            onRead: item.contentUnavailable || busyUrl != null
+            reason: widget.reasonFor?.call(item),
+            onRead: item.contentUnavailable || widget.busyUrl != null
                 ? null
-                : () => onRead(item),
+                : () => widget.onRead(item),
             onSave: item.contentUnavailable ||
                     item.saved ||
-                    busyUrl != null
+                    widget.busyUrl != null
                 ? null
-                : () => onSave(item),
-            onOpenOriginal: busyUrl != null ? null : () => onOpenOriginal(item),
+                : () => widget.onSave(item),
+            onOpenOriginal: widget.busyUrl != null
+                ? null
+                : () => widget.onOpenOriginal(item),
           ),
         );
       }
@@ -1259,28 +1612,28 @@ class MaterialResultList extends StatelessWidget {
       MaterialResultPageBar(
         page: safePage,
         pageCount: pageCount,
-        total: items.length,
-        onGo: onPageChanged,
+        total: widget.items.length,
+        onGo: widget.onPageChanged,
       ),
     );
-    if (onContinue != null) {
+    if (widget.onContinue != null) {
       children.add(const SizedBox(height: Gap.sm));
       children.add(
         RfSecondaryButton(
-          label: continueLabel,
+          label: widget.continueLabel,
           icon: Icons.travel_explore_rounded,
           expand: true,
           height: 44,
-          onPressed: continueEnabled ? onContinue : null,
+          onPressed: widget.continueEnabled ? widget.onContinue : null,
         ),
       );
     }
-    if ((continueHint ?? '').trim().isNotEmpty) {
+    if ((widget.continueHint ?? '').trim().isNotEmpty) {
       children.add(const SizedBox(height: Gap.xs));
       children.add(
         Center(
           child: Text(
-            continueHint!,
+            widget.continueHint!,
             style: AppFont.tagStyle.copyWith(color: skin.inkFaint),
           ),
         ),

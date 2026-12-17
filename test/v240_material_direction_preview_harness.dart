@@ -226,7 +226,7 @@ DateTime _at(int daysAgo) => mcpNow.subtract(Duration(days: daysAgo));
 Widget _header(V4Skin s) => RfPageHeader(
       title: '按题材 · 整个方向',
       eyebrow: '材料中心 · 按方向找',
-      subtitle: '来自 10 个公开源 · 按发布时间排序',
+      subtitle: '按质量与发布时间排序',
       showBack: true,
       onBack: () {},
       actions: <Widget>[
@@ -252,13 +252,6 @@ Widget _positioningNote(V4Skin s) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const SizedBox(height: RfGap.xs),
-        Text(
-          '公开源：NPR、ScienceDaily、TechXplore 等',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: RfType.metaFaint(s).copyWith(height: 1.45),
-        ),
-        const SizedBox(height: 2),
         Text(
           '按方向找只看方向，不按你的需求；按需找去「找材料」',
           maxLines: 2,

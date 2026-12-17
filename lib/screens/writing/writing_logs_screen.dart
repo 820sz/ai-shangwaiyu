@@ -130,8 +130,7 @@ class _WritingLogsScreenState extends State<WritingLogsScreen> {
             icon: Icons.edit_note,
             art: EmptyArtKind.scatteredLetters,
             title: '还没有写译记录',
-            hint: '批改完点「保存记录」就会按日期归档到这里;'
-                '攒几篇回看,能看出自己反复踩的坑',
+            hint: '批改完点「保存记录」就会按日期归档到这里。',
             action: FilledButton.icon(
               onPressed: () => Navigator.push(
                 context,

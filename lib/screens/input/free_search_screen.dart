@@ -21,6 +21,7 @@ import '../../services/material_need.dart';
 import '../../services/material_prefs.dart';
 import '../../services/material_source.dart';
 import '../../services/material_taxonomy.dart';
+import '../../services/material_title_translation.dart';
 import '../../services/original_search.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/design_kit.dart';
@@ -119,6 +120,10 @@ class FreeSearchScreen extends StatefulWidget {
   /// **仅测试用**:注入检索词规划器(默认 DeepSeek)
   final SearchQueryPlanner? queryPlanner;
 
+  /// **仅测试/渲染用**：注入中文标题译名服务（假 translator，不发网络）。
+  /// 不传 = 生产默认 [MaterialTitleTranslation.shared]（无 Key 回落英文主标题）。
+  final MaterialTitleTranslation? debugTitleTranslation;
+
   const FreeSearchScreen({
     super.key,
     this.initialQuery,
@@ -129,6 +134,7 @@ class FreeSearchScreen extends StatefulWidget {
     this.aiRewriter,
     this.debugRun,
     this.queryPlanner,
+    this.debugTitleTranslation,
   });
 
   @override
@@ -1646,6 +1652,7 @@ class _FreeSearchScreenState extends State<FreeSearchScreen> {
           items: _controller.items,
           page: _controller.page,
           busyUrl: _controller.busyUrl,
+          titleTranslation: widget.debugTitleTranslation,
           onPageChanged: (next) {
             _controller.goPage(next);
             _scrollToTop();
@@ -1656,7 +1663,6 @@ class _FreeSearchScreenState extends State<FreeSearchScreen> {
           onContinue: _running ? null : () => _runSearch(broaden: true),
           continueEnabled: !_running,
           continueLabel: '继续找更多',
-          continueHint: '放宽来源再搜一轮;没有新增就说明找全了。',
         ),
       );
       children.add(const SizedBox(height: Gap.md));
