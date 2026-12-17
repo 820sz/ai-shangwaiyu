@@ -47,7 +47,8 @@ class ListeningEpisodeThumb extends StatelessWidget {
   final int tintIndex;
   final IconData placeholderIcon;
 
-  Widget _placeholder(V4Skin s) => Container(
+  Widget _placeholder(V4Skin s, String id) => Container(
+        key: ValueKey<String>('listening-thumb-placeholder-$id'),
         decoration: BoxDecoration(
           gradient: RfGlass.tileGradient(s, tintIndex),
           borderRadius: BorderRadius.circular(_radius),
@@ -61,8 +62,8 @@ class ListeningEpisodeThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
-    final Widget placeholder = _placeholder(s);
     final String id = episode.id.trim();
+    final Widget placeholder = _placeholder(s, id);
 
     String? url;
     if (id.isNotEmpty) {
@@ -81,6 +82,16 @@ class ListeningEpisodeThumb extends StatelessWidget {
               key: listeningThumbImageKey(id),
               fit: BoxFit.cover,
               gaplessPlayback: true,
+              // 本地缓存解码头一帧前也先显示干净占位；不要留透明空格。
+              frameBuilder: (
+                BuildContext context,
+                Widget child,
+                int? frame,
+                bool wasSynchronouslyLoaded,
+              ) =>
+                  wasSynchronouslyLoaded || frame != null
+                      ? child
+                      : placeholder,
               errorBuilder: (_, _, _) => placeholder,
             ),
           ),
@@ -113,10 +124,20 @@ class ListeningEpisodeThumb extends StatelessWidget {
                 key: listeningThumbImageKey(id),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
+                // 关键：Image.network 在首块数据/首帧到达前 loadingBuilder 的
+                // progress 是 null，旧写法 `progress == null ? child : placeholder`
+                // 会返回一张空 RawImage → 46px 格子全白（模拟机实测多行空白）。
+                // 用 frameBuilder 在首帧前始终画占位，首帧到了再换成真图。
+                frameBuilder: (
+                  BuildContext context,
+                  Widget child,
+                  int? frame,
+                  bool wasSynchronouslyLoaded,
+                ) =>
+                    wasSynchronouslyLoaded || frame != null
+                        ? child
+                        : placeholder,
                 errorBuilder: (_, _, _) => placeholder,
-                loadingBuilder:
-                    (BuildContext c, Widget w, ImageChunkEvent? p) =>
-                        p == null ? w : placeholder,
               ),
       ),
     );

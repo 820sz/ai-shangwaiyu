@@ -148,6 +148,17 @@ void main() {
     }
   });
 
+  testWidgets('网络图首帧前 / 失败都显示带 key 的耳机占位（不留空白格）', (tester) async {
+    await pumpThumb(tester, _ep(id: 'ep-thumb-loading', imageUrl: _brightspot(_s3)));
+    expect(tester.takeException(), isNull);
+    // 46×46 格子任何时候都要有内容：首帧未到显示占位；RSS 图失败 errorBuilder 也回到同一占位。
+    expect(
+      find.byKey(const ValueKey<String>('listening-thumb-placeholder-ep-thumb-loading')),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.headphones_rounded), findsOneWidget);
+  });
+
   testWidgets('ListeningEpisodeRow：缩略图 + 标题/副标/trailing/点击都正常', (tester) async {
     int taps = 0;
     await tester.pumpWidget(

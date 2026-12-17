@@ -39,6 +39,7 @@
 | `08-material-center-carousel-light.png` | 材料中心首页（v2.40 横滑轮播仍在；真数据/真封面）——顺手确认没回归 |
 | `09-free-write-after-slop-light.png` | 图8 回归：自由写已删「没有字数要求，写一句也行」「手写稿/截图也行…」；拍照/相册/语音入口仍在 |
 | `10-reader-blocked-junk-page-night.png` | 拦截页在夜间纸面下同样可读（浅色 App + 墨夜纸） |
+| `11-listening-episode-placeholders-light.png` | 最终 x64 包复核 NPR Planet Money 选集弹层：网络图未到首帧时每行都显示彩色耳机占位（旧 `loadingBuilder(progress==null)` 留出 46px 空白格，v2.41.1 已改用 `frameBuilder` 首帧前占位）；模拟机慢网所以本张全为占位，真封面见 `real/v241-listening-list-cover-*` |
 
 `v241/transcode-probe-result.json`：AVD 上真实 NPR Life Kit MP3（14,741,034B / 921.31s / `audio/mpeg`）经 `tool/audio_transcode_probe.dart` 原生转码的干净结果——9 块 WAV 全 `valid:true`（3,360,044B×8 @105s + 2,602,050B @81.31s，16k/mono/16-bit），`elapsedMs=82307`。
 

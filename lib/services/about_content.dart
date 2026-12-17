@@ -45,7 +45,7 @@ class AboutContent {
 
   /// 版本号:发版时与 `pubspec.yaml` 的 versionName 同步（项目里没有运行时
   /// 读取版本的依赖，也没有现成常量；这里集中一处，便于发版时改一行）。
-  static const String versionLabel = 'v2.41.0';
+  static const String versionLabel = 'v2.41.1';
 
   static final Map<AboutDoc, String> _cache = <AboutDoc, String>{};
   static final Set<AboutDoc> _missing = <AboutDoc>{};
