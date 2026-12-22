@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/big_fish_copy.dart';
 import '../../config/constants.dart';
 import '../../config/design_tokens.dart';
 import '../../config/v4_theme.dart';
@@ -30,8 +31,11 @@ import '../../services/reader_settings.dart';
 import '../../services/reader_units.dart';
 import '../../services/reading_quiz.dart';
 import '../../services/translation_diagnostics.dart';
+import '../../services/listening/listening_reader_material.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/audio_player_bar.dart';
+import '../../widgets/big_fish_mascot.dart';
+import '../../widgets/big_fish_motifs.dart';
 import '../../widgets/material_blocks.dart';
 import '../../widgets/reader_action_bar.dart';
 import '../../widgets/reader_console.dart';
@@ -77,12 +81,22 @@ class MaterialReaderScreen extends StatefulWidget {
   /// 仅测试用：拦截「重新抓正文」的抓取实现（默认真实 `MaterialImport.fromAnyUrl`）。
   final Future<MaterialDoc> Function(String url, {String? title})? contentRefetcher;
 
+  /// 仅测试用：替换顶部音频条（避免 widget 测试里真实探测/播放网络音频）。
+  /// 生产为 null → 现有 `AudioPlayerBar`（v2.42：听力稿可带初始续播位置）。
+  final Widget Function(
+    BuildContext context,
+    String url,
+    String title,
+    Duration initialPosition,
+  )? audioBarBuilder;
+
   const MaterialReaderScreen({
     super.key,
     required this.materialId,
     this.translateApi,
     this.heroCoverBuilder,
     this.contentRefetcher,
+    this.audioBarBuilder,
   });
 
   @override
@@ -157,6 +171,12 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   /// [#_buildUnit] 里上千个 TapGestureRecognizer 与译文卡片跟着重建,低端机
   /// 必然掉帧;而进度只需要重建 3 个像素级小组件。
   final ValueNotifier<double> _readingPercent = ValueNotifier<double>(0);
+
+  /// 听力稿影子材料（v2.42）：来源是 `listening`，在阅读器里只做适配特判。
+  bool get _isListeningMaterial => isListeningMaterial(_material);
+
+  bool get _isAiListeningTranscript =>
+      isAiListeningTranscriptRef(_material?['transcript_ref']?.toString());
 
   // ═══════════ v2.40 · 顶栏随滚动自然收起(用户 2026-12-16 下午)═══════════
   //
@@ -865,6 +885,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       pickedCount: _pickedWords.length,
       finished: _finished,
       onShelf: _onShelf,
+      showShelf: !_isListeningMaterial,
       fontLabel:
           '${ReaderSettings.cFontLabel(t.body)} · ${ReaderSettings.lineHeightLabel(_lineHeight)}',
       modelLabel:
@@ -1221,7 +1242,10 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     final t = _type;
     final kind = '${_material?['kind'] ?? 'article'}';
     final wordCount = _intOf(_material?['word_count']);
-    final kicker = 'READING · ${MaterialLibrary.kindLabel(kind)}'.toUpperCase();
+    final bool listening = _isListeningMaterial;
+    final kicker = listening
+        ? 'READING · 听力稿'
+        : 'READING · ${MaterialLibrary.kindLabel(kind)}'.toUpperCase();
     final author = '${_material?['author'] ?? ''}'.trim();
     final String coverUrl = usableMaterialCoverUrl('${_material?['cover_url'] ?? ''}')
         ? '${_material!['cover_url']}'.trim()
@@ -1286,6 +1310,25 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
               color: p.inkSoft,
             ),
           ),
+          if (listening) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              // 公开稿与 AI 转写必须一眼分清；不把 AI 稿说成来源公开原文。
+              _isAiListeningTranscript
+                  ? (author.isNotEmpty
+                      ? '来自 $author · AI 转写 · 时间轴为估算'
+                      : 'AI 转写 · 来自本集音频 · 时间轴为估算')
+                  : (author.isNotEmpty ? '来自 $author · 公开文稿' : '公开文稿'),
+              key: const ValueKey<String>('reader-listening-source'),
+              style: TextStyle(
+                fontSize: t.signature,
+                height: ReaderType.signatureHeight,
+                letterSpacing: ReaderType.signatureSpacing,
+                fontWeight: FontWeight.w700,
+                color: p.accent,
+              ),
+            ),
+          ],
           if (coverUrl.isNotEmpty)
             ReaderHeroCover(
               url: coverUrl,
@@ -1593,8 +1636,9 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
           await DatabaseService.getMaterialProgress(widget.materialId);
       final savedBlocks = await blocks.loadBlocks(widget.materialId);
       if (!mounted) return;
+      final bool listeningMaterial = isListeningMaterial(material);
       // 书架状态(用户 10/4 第 4 条):决定 AppBar 上的 ☆ 是实心还是空心
-      unawaited(_loadShelfState());
+      if (!listeningMaterial) unawaited(_loadShelfState());
       MaterialAnalysis? analysis;
       final raw = material?['difficulty'];
       if (raw is Map) {
@@ -1631,7 +1675,9 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       // 只有结构可疑、用户配了文本 Key 时才再问一次 AI（超时/失败保留结构结论）。
       final String materialTitle = '${material?['title'] ?? ''}'.trim();
       MaterialContentFinding? contentReview;
-      if (chunks.isNotEmpty) {
+      // 听力稿是口语轮次/短句，容易被栏目/短段规则误判；按来源跳过正文体检
+      // 与「重新抓正文」，普通材料路径保持不变。
+      if (chunks.isNotEmpty && !listeningMaterial) {
         contentReview =
             MaterialContentReview.evaluateChunks(chunks, title: materialTitle);
         final MaterialContentFinding firstReview = contentReview;
@@ -2197,6 +2243,10 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   }
 
   Future<void> _loadShelfState() async {
+    if (isListeningMaterial(_material)) {
+      if (mounted) setState(() => _onShelf = false);
+      return;
+    }
     final id = _materialId;
     if (id == null) return;
     final on = await DatabaseService.isOnBookshelf(id);
@@ -2205,6 +2255,8 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   }
 
   Future<void> _toggleShelf() async {
+    // 听力稿影子材料不进材料库/书架：书架星标/退出询问都不对它生效。
+    if (isListeningMaterial(_material)) return;
     final id = _materialId;
     if (id == null) return;
     if (_onShelf) {
@@ -2230,6 +2282,7 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
 
   /// 收藏这篇材料(进「文章」收藏夹)
   Future<void> _bookmarkCurrent() async {
+    if (isListeningMaterial(_material)) return;
     final title = '${_material?['title'] ?? ''}';
     if (title.isEmpty) return;
     final bp = context.read<BookmarkProvider>();
@@ -2259,6 +2312,8 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
   ///
   /// 只在"真读过一点"且**还没在书架上**时问 —— 刚点开就退出不问,已经在架子上的也不问。
   Future<void> _askShelfOnExit() async {
+    // 听力稿不弹「放进书架/收藏夹」；进度仍由 _persist 正常落盘。
+    if (isListeningMaterial(_material)) return;
     final id = _materialId;
     if (id == null || _askedShelf || _onShelf) return;
     if (_chunks.isEmpty) return;
@@ -2696,8 +2751,14 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
     final V4Skin s = V4Skin.of(context);
     final p = _palette;
     final theme = Theme.of(context);
-    final playable =
-        AudioService.looksPlayable(_material?['audio_url'] as String?);
+    final String audioUrl = '${_material?['audio_url'] ?? ''}'.trim();
+    // 听力稿的 enclosure 来自 RSS，地址不一定带音频后缀；有 http(s) 地址就出条，
+    // 打不开由音频条自己显示人话 + 重试。普通材料仍沿用原 looksPlayable 判断。
+    final bool playable = AudioService.looksPlayable(audioUrl) ||
+        (_isListeningMaterial && usableMaterialCoverUrl(audioUrl));
+    final Duration audioStart = _isListeningMaterial
+        ? listeningReaderInitialPosition(_material?['source_id']?.toString())
+        : Duration.zero;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final bool glass = _skin == ReaderSkin.glass;
     // 顶栏渐隐底色:玻璃皮肤取玻璃卡底色,纸面取纸色
@@ -2846,10 +2907,17 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
       child: Column(
         children: <Widget>[
           if (playable)
-            AudioPlayerBar(
-              url: '${_material!['audio_url']}',
-              title: '${_material!['title'] ?? ''}',
-            ),
+            widget.audioBarBuilder?.call(
+                  context,
+                  audioUrl,
+                  '${_material?['title'] ?? ''}',
+                  audioStart,
+                ) ??
+                AudioPlayerBar(
+                  url: audioUrl,
+                  title: '${_material?['title'] ?? ''}',
+                  initialPosition: audioStart,
+                ),
           Expanded(child: body),
         ],
       ),
@@ -3224,9 +3292,45 @@ class _MaterialReaderScreenState extends State<MaterialReaderScreen> {
                         block: b,
                         onDelete: () => _deleteBlock(b),
                         onRegenerate: () => _regenerateBlock(b),
-                      ),
+                ),
               ),
             ],
+          // 大肥鱼主题：正文中间绝不插画；只在整篇最后一个单元之后放「读完」
+          // 的安静收尾。默认果冻主题走不到这里，普通材料展示不变。
+          if (isBigFishTheme(context) && index == _units.length - 1) ...[
+            const SizedBox(height: 16),
+            _bigFishReaderEnd(p),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 阅读器文末的小肥鱼：趴在书堆旁合上书 + 一句软软的话（v2.43）。
+  Widget _bigFishReaderEnd(ReaderPalette p) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ExcludeSemantics(
+            child: BigFishArtImage(
+              key: const ValueKey<String>('bigfish-reader-end'),
+              asset: BigFishArt.readerEnd,
+              height: 170,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            BigFishCopy.readerEnd,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: p.inkSoft,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const BigFishWaveDivider(width: 92, height: 11, opacity: 0.52),
         ],
       ),
     );

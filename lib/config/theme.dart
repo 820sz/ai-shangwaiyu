@@ -75,8 +75,20 @@ class AppTheme {
   static const Color darkOutlineVariant = Color(0xFF3D4553);
 
   // ── 主题数据 ──
-  static ThemeData get lightTheme => _build(Brightness.light);
-  static ThemeData get darkTheme => _build(Brightness.dark);
+  /// 默认「明亮果冻」——保留旧含义,旧测试与旧调用点不用改。
+  static ThemeData get lightTheme => _build(Brightness.light, V4Flavor.jelly);
+  static ThemeData get darkTheme => _build(Brightness.dark, V4Flavor.jelly);
+
+  /// 按「主题风格 + 明暗」构建 ThemeData（app.dart 切换风格时用）。
+  ///
+  /// 果冻仍走 [lightTheme]/[darkTheme]；大肥鱼与深浅模式独立选择。
+  /// 颜色同时落到 `colorScheme`、按钮、输入框、Chip、底栏等 Material 角色上，
+  /// 页面里的 V4Skin 与主题不会各说各话。
+  static ThemeData forFlavor({
+    required V4Flavor flavor,
+    required Brightness brightness,
+  }) =>
+      _build(brightness, flavor);
 
   /// 按主题设置解析 MaterialApp.themeMode(纯函数,便于单测)
   static ThemeMode themeModeOf(String? id) => switch (id) {
@@ -204,56 +216,112 @@ class AppTheme {
         ThemeMode.system => 'system',
       };
 
-  static ThemeData _build(Brightness brightness) {
-    final dark = brightness == Brightness.dark;
-    final scheme = dark
-        ? ColorScheme.fromSeed(
-            seedColor: darkPrimary,
-            brightness: Brightness.dark,
-          ).copyWith(
-            primary: darkPrimary,
-            onPrimary: const Color(0xFF0B1220),
-            secondary: darkAccent,
-            surface: darkSurface,
-            onSurface: darkTextPrimary,
-            onSurfaceVariant: darkTextSecondary,
-            surfaceContainerHighest: darkSurfaceVariant,
-            outline: darkOutline,
-            outlineVariant: darkOutlineVariant,
-            error: const Color(0xFFFF6B6B),
-          )
-        : ColorScheme.fromSeed(
-            seedColor: primary,
-            primary: primary,
-            onPrimary: Colors.white,
-            secondary: accent,
-            surface: surface,
-            error: error,
-          ).copyWith(
-            onSurface: textPrimary,
-            onSurfaceVariant: textSecondary,
-            // 浅色下"浅色容器"统一成暖灰(而不是 M3 从种子色生成的偏冷灰),
-            // 这样次要文字压在上面仍是 5:1+(theme_test 有闸门)。
-            surfaceContainerHighest: surfaceAlt,
-            surfaceContainer: surfaceAlt,
-            // v2.4:浅色描边整体加深到"看得见"为止(默认生成的太淡,见上方注释)
-            outline: outlineLight,
-            outlineVariant: outlineVariantLight,
-          );
+  /// 主题风格 → 持久化 id（只开放果冻/大肥鱼；mono 未落地，落盘时归 jelly）。
+  static String flavorId(V4Flavor flavor) =>
+      flavor == V4Flavor.fish ? 'fish' : 'jelly';
 
-    final bg = dark ? darkBackground : background;
-    final card = dark ? darkSurface : surface;
-    final line = dark ? darkDivider : divider;
-    final titleColor = dark ? darkTextPrimary : textPrimary;
-    final mutedColor = dark ? darkTextSecondary : textSecondary;
+  /// 持久化 id → 主题风格（缺失/脏数据一律回退默认果冻）。
+  static V4Flavor flavorOf(String? id) =>
+      id == 'fish' ? V4Flavor.fish : V4Flavor.jelly;
+
+  /// 果冻保持原 ColorScheme 代码不变；大肥鱼按当前 skin 配对生成。
+  static ColorScheme _schemeFor({
+    required Brightness brightness,
+    required V4Flavor flavor,
+    required V4Skin skin,
+  }) {
+    final dark = brightness == Brightness.dark;
+    if (flavor != V4Flavor.fish) {
+      return dark
+          ? ColorScheme.fromSeed(
+              seedColor: darkPrimary,
+              brightness: Brightness.dark,
+            ).copyWith(
+              primary: darkPrimary,
+              onPrimary: const Color(0xFF0B1220),
+              secondary: darkAccent,
+              surface: darkSurface,
+              onSurface: darkTextPrimary,
+              onSurfaceVariant: darkTextSecondary,
+              surfaceContainerHighest: darkSurfaceVariant,
+              outline: darkOutline,
+              outlineVariant: darkOutlineVariant,
+              error: const Color(0xFFFF6B6B),
+            )
+          : ColorScheme.fromSeed(
+              seedColor: primary,
+              primary: primary,
+              onPrimary: Colors.white,
+              secondary: accent,
+              surface: surface,
+              error: error,
+            ).copyWith(
+              onSurface: textPrimary,
+              onSurfaceVariant: textSecondary,
+              // 浅色下"浅色容器"统一成暖灰(而不是 M3 从种子色生成的偏冷灰),
+              // 这样次要文字压在上面仍是 5:1+(theme_test 有闸门)。
+              surfaceContainerHighest: surfaceAlt,
+              surfaceContainer: surfaceAlt,
+              // v2.4:浅色描边整体加深到"看得见"为止(默认生成的太淡,见上方注释)
+              outline: outlineLight,
+              outlineVariant: outlineVariantLight,
+            );
+    }
+    final base = ColorScheme.fromSeed(
+      seedColor: skin.accent,
+      brightness: brightness,
+    );
+    return base.copyWith(
+      primary: skin.accent,
+      onPrimary: skin.onAccent,
+      secondary: skin.accentAlt,
+      onSecondary: skin.onAccent,
+      surface: skin.surface,
+      onSurface: skin.ink,
+      onSurfaceVariant: skin.inkSoft,
+      surfaceContainerHighest: skin.surfaceAlt,
+      surfaceContainer: skin.surfaceAlt,
+      // 非文字边界也要 ≥3:1（theme_test 的边界组会量 outlined / input / chip）。
+      outline: dark ? const Color(0xFF7C92B2) : const Color(0xFF66758C),
+      outlineVariant: dark ? const Color(0xFF60789C) : const Color(0xFF7A879C),
+      error: dark ? const Color(0xFFFF6B6B) : const Color(0xFFC62828),
+    );
+  }
+
+  static ThemeData _build(Brightness brightness, V4Flavor flavor) {
+    final dark = brightness == Brightness.dark;
+    final fish = flavor == V4Flavor.fish;
+    // 果冻的 skin 值与原常量逐项相同；大肥鱼一套 token 驱动全部颜色派生。
+    final V4Skin skin = fish
+        ? (dark ? V4Skin.fishDark : V4Skin.fishLight)
+        : (dark ? V4Skin.jellyDark : V4Skin.jellyLight);
+    final scheme = _schemeFor(
+      brightness: brightness,
+      flavor: flavor,
+      skin: skin,
+    );
+
+    final bg = skin.pageBg;
+    final card = skin.surface;
+    final line = skin.hairline;
+    final titleColor = skin.ink;
+    final mutedColor = skin.inkSoft;
 
     /// 强调色 = 主色(浅色蓝 / 深色亮蓝)。
     /// v2.12:从"浅色用 highlight(#4A90D9)"改成主色 —— 全 App 的选中态、图标、
     /// 页签指示器必须是**同一个蓝**,否则会出现两种蓝(用户说的"配色杂乱")。
-    final accentColor = dark ? darkPrimary : primary;
+    final accentColor = skin.accent;
 
-    /// v4 视觉基调令牌(明亮果冻)。换皮肤 = 换这一行,不用动页面。
-    final skin = dark ? V4Skin.jellyDark : V4Skin.jellyLight;
+    /// SnackBar：大肥鱼用墨蓝/深面反色；果冻保持原配色（默认主题像素不变）。
+    final Color snackBg = fish
+        ? (dark ? skin.surfaceAlt : skin.ink)
+        : (dark ? skin.surfaceAlt : const Color(0xFF23263A));
+    final Color snackFg =
+        fish ? (dark ? skin.ink : skin.surface) : (dark ? skin.ink : Colors.white);
+
+    /// chip 描边:果冻深色仍用它原来的 #767E8D；其余(含大肥鱼)走 scheme.outline。
+    final Color chipBorder =
+        (dark && !fish) ? const Color(0xFF767E8D) : scheme.outline;
 
     return ThemeData(
       useMaterial3: true,
@@ -338,7 +406,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: accentColor,
-          foregroundColor: dark ? const Color(0xFF14161F) : Colors.white,
+          foregroundColor: skin.onAccent,
           minimumSize: const Size(0, 52),
           shape: const RoundedRectangleBorder(
             borderRadius: Radii.pillRadius,
@@ -371,7 +439,7 @@ class AppTheme {
       // 输入框:v4 圆角 16、浅色底用淡靛灰(比页面稍深一档 = "凹进去")
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: dark ? darkSurfaceVariant : surfaceAlt,
+        fillColor: skin.surfaceAlt,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         hintStyle: TextStyle(color: mutedColor),
@@ -397,25 +465,25 @@ class AppTheme {
       // 混色压在半透明底上,浅色下就是"白底浅灰字"。这里统一钉成 onSurface
       // (对 surface 4.5:1+),并把描边从 outlineVariant 提到 outline(3:1+)。
       chipTheme: ChipThemeData(
-        backgroundColor: dark ? darkSurfaceVariant : surfaceAlt,
+        backgroundColor: skin.surfaceAlt,
         selectedColor: accentColor.withAlpha(dark ? 60 : 30),
         secondarySelectedColor: accentColor.withAlpha(dark ? 60 : 30),
         labelStyle: TextStyle(
           fontSize: 13,
-          color: dark ? darkTextPrimary : textPrimary,
+          color: skin.ink,
           fontWeight: FontWeight.w500,
         ),
         secondaryLabelStyle: TextStyle(
           fontSize: 13,
-          color: dark ? darkTextPrimary : textPrimary,
+          color: skin.ink,
         ),
-        iconTheme: IconThemeData(color: dark ? darkTextPrimary : textPrimary),
-        checkmarkColor: dark ? darkTextPrimary : textPrimary,
+        iconTheme: IconThemeData(color: skin.ink),
+        checkmarkColor: skin.ink,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        // 深色下 chip 底比页面亮一档(#1F232B),原来的 outline(#5A6270)
-        // 对它只有 2.31:1 —— 描边等于看不见。换成更亮一档的 #767E8D(3.45:1)。
+        // 深色下 chip 底比页面亮一档；果冻仍用原 #767E8D（3.45:1），
+        // 大肥鱼按自己的鱼蓝底色取 scheme.outline（≥3:1，theme_test 守门）。
         side: BorderSide(
-          color: dark ? const Color(0xFF767E8D) : scheme.outline,
+          color: chipBorder,
         ),
         // v2.12:标签改成**胶囊形**(样图里的分类标签/难度徽标都是胶囊;
         // 8 圆角的小方块在真机上像表单控件,不像标签)
@@ -440,9 +508,9 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.fixed,
-        backgroundColor: dark ? darkSurfaceVariant : const Color(0xFF23263A),
+        backgroundColor: snackBg,
         contentTextStyle: TextStyle(
-          color: dark ? darkTextPrimary : Colors.white,
+          color: snackFg,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(skin.controlRadius),

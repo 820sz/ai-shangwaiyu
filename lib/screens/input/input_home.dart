@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../providers/article_provider.dart';
 import '../../providers/vocab_provider.dart';
+import '../../config/big_fish_copy.dart';
 import '../../config/constants.dart';
 import '../../config/v4_theme.dart';
 import '../../models/saved_session.dart';
@@ -18,6 +19,7 @@ import '../../services/material_library.dart';
 import '../../services/material_prefs.dart';
 import '../../services/material_resume.dart';
 import '../../widgets/material_cover.dart';
+import '../../widgets/big_fish_mascot.dart';
 import '../../widgets/rf/rf.dart';
 import 'find_material_screen.dart';
 import 'material_center_screen.dart';
@@ -434,6 +436,7 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
     final int articleCount = context.watch<ArticleProvider>().articles.length;
     final int vocabCount = context.watch<VocabProvider>().vocabularies.length;
     final List<SavedSession> sessions = _savedSessions;
+    final bool fish = V4Skin.of(context).flavor == V4Flavor.fish;
     return RfPage(
       back: false,
       eyebrow: _dateLine(),
@@ -461,7 +464,22 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _buildContinueHero(),
-          const RfSectionTitle(index: '01', title: '今天读什么'),
+          RfSectionTitle(
+            index: '01',
+            title: '今天读什么',
+            // 大肥鱼主题：「顶一只」探头，趴在区块标题右沿；默认主题不占位。
+            action: fish
+                ? const IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: BigFishArtImage(
+                        key: ValueKey<String>('bigfish-input-peek'),
+                        asset: BigFishArt.peek,
+                        height: 36,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
           RfCard(
             padding: EdgeInsets.zero,
             child: Column(
@@ -611,12 +629,13 @@ class _InputHomeScreenState extends State<InputHomeScreen> {
       return RfCard(child: RfLoading(label: '正在看你读到哪了…'));
     }
     final V4Skin s = V4Skin.of(context);
+    final bool fish = s.flavor == V4Flavor.fish;
     final item = _continueItem;
     if (item == null) {
       return RfHeroCard(
         eyebrow: '今天读什么',
         title: '还没有在读的材料',
-        meta: '挑一篇开始读,进度会记在这里',
+        meta: fish ? BigFishCopy.inputEmptyMeta : '挑一篇开始读,进度会记在这里',
         actionLabel: '去找材料',
         actionIcon: Icons.explore_outlined,
         onAction: _openFindMaterial,

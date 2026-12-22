@@ -24,7 +24,8 @@ void main() async {
   await Hive.initFlutter();
   await Hive.openBox(AppConstants.hiveBoxSettings);
 
-  // 主题档位要在 runApp 之前读回来,否则首帧会先亮白底再跳深色(闪一下)
+  // 主题档位 + 主题风格(果冻/大肥鱼)一起在 runApp 前读回来,
+  // 否则首帧会先亮默认主题再跳到用户上次的选择(闪一下)。
   ThemeController.load();
 
   runApp(

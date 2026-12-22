@@ -69,6 +69,10 @@ class MaterialTranslation {
 }
 
 class DatabaseService {
+  /// 听力稿影子材料来源标记（v2.42）：只在听力收藏/播放页读稿入口使用，
+  /// 不进材料库/书架/推荐/最近在读；阅读器 `getMaterialById` 仍可直达。
+  static const String listeningSource = 'listening';
+
   static Database? _db;
 
   static Future<Database> get database async {
@@ -3028,10 +3032,11 @@ class DatabaseService {
                p.finished_at AS finished_at
         FROM materials m
         LEFT JOIN material_progress p ON p.material_id = m.id
+        WHERE COALESCE(m.source, '') != ?
         ORDER BY COALESCE(p.updated_at, m.created_at) DESC, m.id DESC
         LIMIT ?
       ''',
-        [limit],
+        [listeningSource, limit],
       );
     } catch (e) {
       debugPrint('ReadFlow getRecentMaterials failed: $e');
@@ -4771,8 +4776,9 @@ class DatabaseService {
         FROM bookshelf b
         JOIN materials m ON m.id = b.material_id
         LEFT JOIN material_progress p ON p.material_id = m.id
+        WHERE COALESCE(m.source, '') != ?
         ORDER BY b.slot ASC, b.id ASC
-      ''');
+      ''', [listeningSource]);
     } catch (e) {
       debugPrint('ReadFlow bookshelfItems failed: $e');
       return [];

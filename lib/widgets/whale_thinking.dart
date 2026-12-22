@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../config/design_tokens.dart';
+import '../config/v4_theme.dart';
+import 'big_fish_mascot.dart';
 
 /// 项目自定的"AI 思考中"形象:**鲸鱼尾**(用户 2026-10-25 指定)。
 ///
@@ -17,6 +19,10 @@ import '../config/design_tokens.dart';
 ///
 /// 为什么不是纯装饰动画:它是**状态指示器** —— 有它=AI 正在工作,
 /// 所以尺寸小、颜色跟主色,不做夸张弹跳(用户反感"眼花缭乱")。
+///
+/// v2.43 大肥鱼主题：鱼主题开启时显示小肥鱼托腮「思考中小表情」；
+/// 其他主题（含默认果冻）继续使用用户指定的鲸鱼尾。尺寸/节拍保持同一套
+/// 状态语义（小、低振幅、不抢正文）。
 class WhaleThinking extends StatefulWidget {
   /// 尾巴高度(px)。默认 22:比正文略大,塞进气泡/按钮都不挤。
   final double size;
@@ -51,16 +57,19 @@ class _WhaleThinkingState extends State<WhaleThinking>
 
   @override
   Widget build(BuildContext context) {
+    final bool fish = V4Skin.of(context).flavor == V4Flavor.fish;
     final color = widget.color ?? Theme.of(context).colorScheme.primary;
-    final h = widget.size;
+    // 思考脸细节更多一点；compact 的 15px 提到 18px 仍放得进原行高。
+    final double h = fish ? math.max(widget.size, 18.0) : widget.size;
     return AnimatedBuilder(
       animation: _c,
       builder: (context, child) {
         final t = _c.value * 2 * math.pi;
         // 摆动 ±8°(0.14 rad):足够看出"在游",又不至于晃眼
-        final angle = math.sin(t) * 0.14;
+        // 鱼主题的思考脸只做更轻的歪头(±3.4°),像在认真动脑。
+        final angle = math.sin(t) * (fish ? 0.06 : 0.14);
         // 上下浮动:用 |sin(2t)| 让一次摆动里"沉-浮"两下,更像划水
-        final dy = math.sin(t * 2).abs() * h * 0.06;
+        final dy = math.sin(t * 2).abs() * h * (fish ? 0.04 : 0.06);
         return Transform.translate(
           offset: Offset(0, -dy),
           child: Transform.rotate(
@@ -70,16 +79,27 @@ class _WhaleThinkingState extends State<WhaleThinking>
           ),
         );
       },
-      child: ColorFiltered(
-        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-        child: Image.asset(
-          'assets/images/whale_tail.png',
-          height: h,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.high,
-          excludeFromSemantics: true,
-        ),
-      ),
+      child: fish
+          ? Image.asset(
+              BigFishArt.think.assetPath,
+              height: h,
+              width: h,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
+              errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
+                  SizedBox(width: h, height: h),
+            )
+          : ColorFiltered(
+              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+              child: Image.asset(
+                'assets/images/whale_tail.png',
+                height: h,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+                excludeFromSemantics: true,
+              ),
+            ),
     );
   }
 }

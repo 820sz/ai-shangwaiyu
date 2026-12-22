@@ -69,7 +69,7 @@ void main() {
       expect(AboutNotice.shouldShow, isTrue);
     });
 
-    test('文档元数据:三份文档路径/标题/公告定位齐全，版本号 v2.28.0', () {
+    test('文档元数据:三份文档路径/标题/公告定位齐全，版本号跟关于页常量一致', () {
       expect(AboutDoc.values.length, 3);
       for (final AboutDoc doc in AboutDoc.values) {
         expect(doc.assetPath, startsWith('assets/about/'));
@@ -77,7 +77,7 @@ void main() {
         expect(doc.title.trim(), isNotEmpty);
         expect(doc.noticeLabel.trim(), isNotEmpty);
       }
-      expect(AboutContent.versionLabel, 'v2.28.0');
+      expect(AboutContent.versionLabel, matches(RegExp(r'^v\d+\.\d+\.\d+$')));
     });
 
     testWidgets('公告页(firstRun):三块摘要 + 「我已阅读并继续」+ 版本号',
@@ -87,12 +87,13 @@ void main() {
         const MaterialApp(home: AboutNoticeScreen()),
       );
       await settle(tester);
-      expect(find.text('花一分钟，认识这个软件'), findsOneWidget);
+      // 大页头 + 收起条各渲染一份标题（同屏两个 Text 是现有 RfPage 行为）。
+      expect(find.text('花一分钟，认识这个软件'), findsWidgets);
       expect(find.text('软件声明'), findsOneWidget);
       expect(find.text('软件特色'), findsOneWidget);
       expect(find.text('软件思想'), findsOneWidget);
       expect(find.text('我已阅读并继续'), findsOneWidget);
-      expect(find.textContaining('v2.28.0'), findsWidgets);
+      expect(find.textContaining(AboutContent.versionLabel), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
@@ -102,7 +103,7 @@ void main() {
         const MaterialApp(home: AboutNoticeScreen(firstRun: false)),
       );
       await settle(tester);
-      expect(find.text('这个软件是什么、怎么想'), findsOneWidget);
+      expect(find.text('这个软件是什么、怎么想'), findsWidgets);
       expect(find.text('关闭'), findsOneWidget);
       expect(find.text('我已阅读并继续'), findsNothing);
     });
@@ -124,7 +125,7 @@ void main() {
       expect(find.text('软件思想'), findsOneWidget);
       expect(find.text('开屏公告'), findsOneWidget);
       expect(find.text('开源许可'), findsOneWidget);
-      expect(find.textContaining('v2.28.0'), findsWidgets);
+      expect(find.textContaining(AboutContent.versionLabel), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 

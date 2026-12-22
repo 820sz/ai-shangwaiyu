@@ -7,7 +7,7 @@
 
 Flutter Android App「AI上外语 / ReadFlow」：拍照取词、生词归档与复习、AI 文章/写译批改、材料中心 + 阅读器。
 **不含任何内置 API Key**，全靠用户自备（火山方舟 `ark-` 做视觉，DeepSeek `sk-` 做文本）。
-技术栈 Flutter · Provider · SQLite(sqflite) · Hive · Dio；版本号在 `pubspec.yaml`（当前 2.41.1+120）。
+技术栈 Flutter · Provider · SQLite(sqflite) · Hive · Dio；版本号在 `pubspec.yaml`（当前 2.42.0+121）。
 功能清单、安装、权限、发布 checklist 看 `README.md`。
 
 ## 目录与架构地图

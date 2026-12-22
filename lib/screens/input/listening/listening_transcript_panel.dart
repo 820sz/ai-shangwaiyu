@@ -26,6 +26,7 @@ import '../../../services/listening/listening_transcript.dart';
 import '../../../widgets/rf/rf.dart';
 import 'listening_ai_transcript_block.dart';
 import 'listening_ai_transcript_controller.dart';
+import 'listening_read_button.dart';
 import 'listening_transcript_row.dart';
 import 'listening_transcript_sheet.dart';
 
@@ -59,6 +60,10 @@ const ValueKey<String> kTranscriptFollowKey =
 const ValueKey<String> kTranscriptFullKey =
     ValueKey<String>('transcript-full-button');
 
+/// `读稿` 按钮 key（v2.42：有文稿时进入与材料中心同一套阅读器）。
+const ValueKey<String> kTranscriptReadKey =
+    ValueKey<String>('transcript-read-button');
+
 /// 失败态 `重试` 按钮 key。
 const ValueKey<String> kTranscriptRetryKey =
     ValueKey<String>('transcript-retry');
@@ -78,6 +83,8 @@ class ListeningTranscriptPanel extends StatefulWidget {
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.sourceLabel = '听力',
+    this.onBeforeRead,
     this.debugResolveTranscript,
     this.debugAiConfigured,
     this.debugStartAiTranscript,
@@ -94,6 +101,12 @@ class ListeningTranscriptPanel extends StatefulWidget {
 
   /// 点句跳转：播放页负责 `_position = target` + `audio.seek(target)`
   final ValueChanged<Duration> onSeek;
+
+  /// 听力源标签（读稿时写入影子材料的来源/作者）。
+  final String sourceLabel;
+
+  /// 点「读稿」进入阅读器前：播放页先落进度并暂停音频。
+  final Future<void> Function()? onBeforeRead;
 
   /// **仅 widget 测试用**：注入文稿解析器（真实走 [ListeningTranscriptService.resolve]）
   final ListeningTranscriptResolver? debugResolveTranscript;
@@ -457,6 +470,14 @@ class _ListeningTranscriptPanelState extends State<ListeningTranscriptPanel> {
             Text(isAi ? 'AI 转写' : '来源公开文稿',
                 style: RfType.badgeAccent(s)),
             const Spacer(),
+            ListeningReadButton(
+              key: kTranscriptReadKey,
+              episode: widget.episode,
+              sourceLabel: widget.sourceLabel,
+              initialTranscript: t,
+              beforeOpen: widget.onBeforeRead,
+            ),
+            const SizedBox(width: 6),
             RfPillButton(
               key: kTranscriptFullKey,
               label: '全文',

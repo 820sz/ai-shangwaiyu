@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:readflow/config/constants.dart';
 import 'package:readflow/config/theme.dart';
+import 'package:readflow/config/v4_theme.dart';
 import 'package:readflow/screens/output/widgets/paper_kit.dart';
 
 /// 深色模式(v2.2)的回归测试。
@@ -467,6 +468,351 @@ void main() {
       expect(light.cardTheme.color, PaperPalette.light.surface);
       expect(light.textTheme.bodyMedium?.color, PaperPalette.light.ink);
       expect(light.scaffoldBackgroundColor, PaperPalette.light.bg);
+    });
+  });
+
+  // ── 大肥鱼(v2.42):可选皮肤 token / ThemeData 配对 / 默认果冻不动 ──
+  group('大肥鱼主题（fishLight / fishDark）', () {
+    const Map<String, V4Skin> fishSkins = <String, V4Skin>{
+      '海盐奶油': V4Skin.fishLight,
+      '深海夜航': V4Skin.fishDark,
+    };
+
+    void need(
+      List<String> failures,
+      String label,
+      Color fg,
+      Color bg,
+      double min,
+    ) {
+      final double ratio = contrast(fg, bg);
+      if (ratio < min) {
+        failures.add('$label = ${ratio.toStringAsFixed(2)}:1（要求 ≥$min）');
+      }
+    }
+
+    test('token 带 fish 标记；深浅两套成立；默认仍指向果冻', () {
+      expect(V4Skin.fishLight.flavor, V4Flavor.fish);
+      expect(V4Skin.fishDark.flavor, V4Flavor.fish);
+      expect(V4Skin.fishLight.dark, isFalse);
+      expect(V4Skin.fishDark.dark, isTrue);
+      expect(V4Skin.fishLight.pageBg, isNot(V4Skin.fishDark.pageBg));
+      // 深海夜航:页面 < 卡片 < 输入框,靠亮度差分层,不用纯黑。
+      expect(
+        V4Skin.fishDark.surface.computeLuminance(),
+        greaterThan(V4Skin.fishDark.pageBg.computeLuminance()),
+      );
+      expect(
+        V4Skin.fishDark.surfaceAlt.computeLuminance(),
+        greaterThan(V4Skin.fishDark.surface.computeLuminance()),
+      );
+      expect(V4Skin.fishDark.pageBg, isNot(const Color(0xFF000000)));
+      // 默认两套 getter 仍是果冻;forFlavor(fish) 才拿鱼 token。
+      expect(AppTheme.lightTheme.extension<V4Skin>(), same(V4Skin.jellyLight));
+      expect(AppTheme.darkTheme.extension<V4Skin>(), same(V4Skin.jellyDark));
+      final ThemeData fishLight = AppTheme.forFlavor(
+        flavor: V4Flavor.fish,
+        brightness: Brightness.light,
+      );
+      final ThemeData fishDark = AppTheme.forFlavor(
+        flavor: V4Flavor.fish,
+        brightness: Brightness.dark,
+      );
+      expect(fishLight.extension<V4Skin>(), same(V4Skin.fishLight));
+      expect(fishDark.extension<V4Skin>(), same(V4Skin.fishDark));
+    });
+
+    test('正文 / 次要 / 极淡字 / 链接 / 按钮都过 WCAG AA(4.5:1)', () {
+      final failures = <String>[];
+      for (final entry in fishSkins.entries) {
+        final V4Skin s = entry.value;
+        final Map<String, Color> bgs = <String, Color>{
+          'pageBg': s.pageBg,
+          'surface': s.surface,
+          'surfaceAlt': s.surfaceAlt,
+        };
+        bgs.forEach((String bgName, Color bg) {
+          need(failures, '${entry.key}/正文 ink on $bgName', s.ink, bg, 4.5);
+          need(
+            failures,
+            '${entry.key}/次要 inkSoft on $bgName',
+            s.inkSoft,
+            bg,
+            4.5,
+          );
+          need(
+            failures,
+            '${entry.key}/极淡 inkFaint on $bgName',
+            s.inkFaint,
+            bg,
+            4.5,
+          );
+          need(
+            failures,
+            '${entry.key}/链接 accent on $bgName',
+            s.accent,
+            bg,
+            4.5,
+          );
+          need(
+            failures,
+            '${entry.key}/辅色 accentAlt on $bgName',
+            s.accentAlt,
+            bg,
+            4.5,
+          );
+        });
+        need(
+          failures,
+          '${entry.key}/onAccent on accent',
+          s.onAccent,
+          s.accent,
+          4.5,
+        );
+        for (var i = 0; i < s.accentGradient.length; i++) {
+          need(
+            failures,
+            '${entry.key}/onAccent on accentGradient[$i]',
+            s.onAccent,
+            s.accentGradient[i],
+            4.5,
+          );
+        }
+      }
+      expect(failures, isEmpty, reason: failures.join('\n'));
+    });
+
+    test('边界/输入框/Chip 达非文字 3:1;Chip 文字达 AA', () {
+      final failures = <String>[];
+      for (final (String name, ThemeData t) in <(String, ThemeData)>[
+        (
+          '海盐奶油',
+          AppTheme.forFlavor(
+            flavor: V4Flavor.fish,
+            brightness: Brightness.light,
+          ),
+        ),
+        (
+          '深海夜航',
+          AppTheme.forFlavor(
+            flavor: V4Flavor.fish,
+            brightness: Brightness.dark,
+          ),
+        ),
+      ]) {
+        final ColorScheme cs = t.colorScheme;
+        final Color card = t.cardTheme.color!;
+        final Color fill = t.inputDecorationTheme.fillColor!;
+        need(failures, '$name/outline/card', cs.outline, card, 3.0);
+        need(
+          failures,
+          '$name/outlineVariant/card',
+          cs.outlineVariant,
+          card,
+          3.0,
+        );
+        need(failures, '$name/outline/surfaceAlt', cs.outline, fill, 3.0);
+        need(
+          failures,
+          '$name/输入框描边/填充底',
+          t.inputDecorationTheme.enabledBorder!.borderSide.color,
+          fill,
+          3.0,
+        );
+        final ChipThemeData chip = t.chipTheme;
+        final Color chipBg = chip.backgroundColor!;
+        need(failures, '$name/chip 文字/底', chip.labelStyle!.color!, chipBg, 4.5);
+        need(failures, '$name/chip 描边/底', chip.side!.color, chipBg, 3.0);
+        need(failures, '$name/chip 描边/卡片', chip.side!.color, card, 3.0);
+      }
+      expect(failures, isEmpty, reason: failures.join('\n'));
+    });
+
+    test('成功 / 警告 / 危险语义色在 fish 两套底上仍 ≥4.5', () {
+      final failures = <String>[];
+      need(
+        failures,
+        'light success/surface',
+        AppTheme.lightSuccess,
+        V4Skin.fishLight.surface,
+        4.5,
+      );
+      need(
+        failures,
+        'light warning/surface',
+        AppTheme.lightWarning,
+        V4Skin.fishLight.surface,
+        4.5,
+      );
+      need(
+        failures,
+        'light danger/surface',
+        AppTheme.lightDanger,
+        V4Skin.fishLight.surface,
+        4.5,
+      );
+      need(
+        failures,
+        'dark success/surface',
+        AppTheme.darkSuccess,
+        V4Skin.fishDark.surface,
+        4.5,
+      );
+      need(
+        failures,
+        'dark warning/surface',
+        AppTheme.darkWarning,
+        V4Skin.fishDark.surface,
+        4.5,
+      );
+      need(
+        failures,
+        'dark danger/surface',
+        AppTheme.darkDanger,
+        V4Skin.fishDark.surface,
+        4.5,
+      );
+      expect(failures, isEmpty, reason: failures.join('\n'));
+    });
+
+    test('ThemeData 的 ColorScheme / 按钮 / 输入 / Chip / 底栏随 fish 配对', () {
+      for (final (String name, V4Skin s) in <(String, V4Skin)>[
+        ('海盐奶油', V4Skin.fishLight),
+        ('深海夜航', V4Skin.fishDark),
+      ]) {
+        final ThemeData t = AppTheme.forFlavor(
+          flavor: V4Flavor.fish,
+          brightness: s.dark ? Brightness.dark : Brightness.light,
+        );
+        final ColorScheme cs = t.colorScheme;
+        expect(cs.primary, s.accent, reason: name);
+        expect(cs.onPrimary, s.onAccent, reason: name);
+        expect(cs.secondary, s.accentAlt, reason: name);
+        expect(cs.onSecondary, s.onAccent, reason: name);
+        expect(cs.surface, s.surface, reason: name);
+        expect(cs.onSurface, s.ink, reason: name);
+        expect(cs.onSurfaceVariant, s.inkSoft, reason: name);
+        expect(cs.surfaceContainerHighest, s.surfaceAlt, reason: name);
+        expect(t.scaffoldBackgroundColor, s.pageBg, reason: name);
+        expect(t.cardTheme.color, s.surface, reason: name);
+        expect(t.dividerColor, s.hairline, reason: name);
+        expect(t.inputDecorationTheme.fillColor, s.surfaceAlt, reason: name);
+        expect(
+          t.inputDecorationTheme.hintStyle?.color,
+          s.inkSoft,
+          reason: name,
+        );
+        expect(t.chipTheme.backgroundColor, s.surfaceAlt, reason: name);
+        expect(t.chipTheme.labelStyle?.color, s.ink, reason: name);
+        expect(t.chipTheme.side?.color, cs.outline, reason: name);
+        expect(
+          t.bottomNavigationBarTheme.backgroundColor,
+          s.surface,
+          reason: name,
+        );
+        expect(
+          t.bottomNavigationBarTheme.selectedItemColor,
+          s.accent,
+          reason: name,
+        );
+        expect(
+          t.bottomNavigationBarTheme.unselectedItemColor,
+          s.inkSoft,
+          reason: name,
+        );
+        expect(t.appBarTheme.foregroundColor, s.ink, reason: name);
+        expect(t.dialogTheme.backgroundColor, s.surface, reason: name);
+        expect(t.bottomSheetTheme.backgroundColor, s.surface, reason: name);
+        final ButtonStyle filled = t.filledButtonTheme.style!;
+        expect(
+          filled.backgroundColor!.resolve(<WidgetState>{}),
+          s.accent,
+          reason: name,
+        );
+        expect(
+          filled.foregroundColor!.resolve(<WidgetState>{}),
+          s.onAccent,
+          reason: name,
+        );
+        final ButtonStyle outlined = t.outlinedButtonTheme.style!;
+        expect(
+          outlined.foregroundColor!.resolve(<WidgetState>{}),
+          s.ink,
+          reason: name,
+        );
+        expect(
+          outlined.side!.resolve(<WidgetState>{})?.color,
+          cs.outline,
+          reason: name,
+        );
+        expect(
+          t.snackBarTheme.backgroundColor,
+          s.dark ? s.surfaceAlt : s.ink,
+          reason: name,
+        );
+        expect(
+          t.snackBarTheme.contentTextStyle?.color,
+          s.dark ? s.ink : s.surface,
+          reason: name,
+        );
+      }
+    });
+
+    test('flavor 解析:仅 fish/jelly 可往返；缺失/坏值回退果冻；mono 不落盘', () {
+      expect(AppTheme.flavorOf('fish'), V4Flavor.fish);
+      expect(AppTheme.flavorOf('jelly'), V4Flavor.jelly);
+      for (final String? bad in <String?>[
+        null,
+        '',
+        'mono',
+        'DARK',
+        '大肥鱼',
+        'fish ',
+        'bigfish',
+      ]) {
+        expect(AppTheme.flavorOf(bad), V4Flavor.jelly, reason: 'bad=$bad');
+      }
+      expect(AppTheme.flavorId(V4Flavor.fish), 'fish');
+      expect(AppTheme.flavorId(V4Flavor.jelly), 'jelly');
+      expect(AppTheme.flavorId(V4Flavor.mono), 'jelly');
+      expect(AppConstants.themeFlavorOptions.keys.toSet(), <String>{
+        'jelly',
+        'fish',
+      });
+      for (final String id in AppConstants.themeFlavorOptions.keys) {
+        expect(AppTheme.flavorId(AppTheme.flavorOf(id)), id);
+      }
+    });
+
+    test('默认果冻 ThemeData 关键值保持原样（重构不回归）', () {
+      final ThemeData l = AppTheme.lightTheme;
+      final ThemeData d = AppTheme.darkTheme;
+      expect(l.scaffoldBackgroundColor, AppTheme.background);
+      expect(l.cardTheme.color, AppTheme.surface);
+      expect(l.dividerColor, AppTheme.divider);
+      expect(l.colorScheme.primary, AppTheme.primary);
+      expect(l.colorScheme.surface, AppTheme.surface);
+      expect(l.inputDecorationTheme.fillColor, AppTheme.surfaceAlt);
+      expect(l.chipTheme.backgroundColor, AppTheme.surfaceAlt);
+      expect(l.chipTheme.side?.color, AppTheme.outlineLight);
+      expect(
+        l.filledButtonTheme.style!.backgroundColor!.resolve(<WidgetState>{}),
+        AppTheme.primary,
+      );
+      expect(
+        l.filledButtonTheme.style!.foregroundColor!.resolve(<WidgetState>{}),
+        Colors.white,
+      );
+      expect(d.scaffoldBackgroundColor, AppTheme.darkBackground);
+      expect(d.cardTheme.color, AppTheme.darkSurface);
+      expect(d.colorScheme.primary, AppTheme.darkPrimary);
+      expect(d.inputDecorationTheme.fillColor, AppTheme.darkSurfaceVariant);
+      expect(d.chipTheme.backgroundColor, AppTheme.darkSurfaceVariant);
+      expect(d.chipTheme.side?.color, const Color(0xFF767E8D));
+      expect(
+        d.filledButtonTheme.style!.foregroundColor!.resolve(<WidgetState>{}),
+        const Color(0xFF14161F),
+      );
     });
   });
 

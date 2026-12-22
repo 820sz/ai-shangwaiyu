@@ -4,6 +4,17 @@
 > 看设计稿请用 `docs/ui-preview/real/*`；`build/ui_real/` 是测试运行时写出的临时副本（build/ 不入库）。
 > 方案稿（拍板用）在 `docs/ui-preview/plan/`。
 
+## v2.42.0（听力录音稿进阅读器 + 可选大肥鱼主题）
+
+| 文件 | 内容 |
+|---|---|
+| `v242-theme-appearance-fish-{light,dark}.png` | 外观页「主题风格」：明亮果冻 / 大肥鱼 + 鲸鱼小标志 + 浅/深双色样 + 预览；同时有主题尾鳍水印/浪花 |
+| `v243-bigfish-splash-{light,dark}.png` | 鱼主题开屏：女仆装抱鲸鱼坐书堆、底部浪花、鲸鱼小标志跳过行；`dark=深海夜航` |
+| `v243-bigfish-exit-{light,dark}.png` | 鱼主题退出弹层：冬装鲸鱼帽趴睡 + 浪花 +「辛苦啦用户~ / 本鱼先睡啦~」 |
+| `v243-bigfish-material-find-light.png` | 组件级草图：找材料卡上沿「监工鱼」+ 鲸鱼气泡（加常驻小监工/分区探头前的版本；最终以模拟机 `emu/v242/` 为准） |
+
+> 模拟机实截（最终扩展版：常驻小监工、输出/我的/听力分区探头、空态/加载思考脸、阅读器工具坞探头）见 `docs/ui-preview/emu/v242/` 与 `emu/README.md`；组件/渲染测试源码：`test/theme_test.dart`、`test/v242_theme_*.dart`、`test/v243_bigfish_*.dart`。
+
 ## v2.41（真机反馈修复：阅读器体检/墨夜/正文封面 · 方向旧快照+封面+AI 选材 · 找材料重做 · 去 slop · 听力缩略图/AI 转写）
 
 | 文件 | 内容 |

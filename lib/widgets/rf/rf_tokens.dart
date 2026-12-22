@@ -18,6 +18,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../config/v4_theme.dart';
+import '../big_fish_motifs.dart';
 
 /// 间距刻度：4 / 8 / 12 / 16 / 20 / 24。
 ///
@@ -294,6 +295,16 @@ class RfBackdrop extends StatelessWidget {
               right: -120,
               child: rfOrb(s.pastelAt(0).first, 380),
             ),
+            // 大肥鱼主题：页面底加一层很淡的尾鳍水印 + 浪花（内容在其上，
+            // 低对比、不接点击；默认果冻主题完全不画）。
+            if (s.flavor == V4Flavor.fish)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: BigFishAmbientMotifs(opacity: opacity),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

@@ -526,6 +526,16 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     }
   }
 
+  /// 从录音稿面板去阅读器前：先停 AI 朗读、把当前位置写入听力进度（阅读器顶部
+  /// 音频条据此续播），再暂停当前播放，避免两个出声音源打架。
+  Future<void> _prepareReaderOpen() async {
+    await _stopAiRead();
+    if (widget.debugLoadError == null) {
+      await _persist(_episode, _position);
+      _pauseQuietly();
+    }
+  }
+
   Future<void> _cycleSpeed() async {
     final double next = AudioService.nextSpeed(_speed);
     await _audio.setSpeed(next);
@@ -751,6 +761,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     position: _position,
                     duration: _duration,
                     onSeek: _seekTo,
+                    sourceLabel: widget.sourceLabel,
+                    onBeforeRead: _prepareReaderOpen,
                     debugResolveTranscript: widget.debugResolveTranscript,
                     debugAiConfigured: widget.debugAiConfigured,
                     debugStartAiTranscript: widget.debugStartAiTranscript,

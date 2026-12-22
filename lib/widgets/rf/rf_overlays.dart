@@ -12,6 +12,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../config/v4_theme.dart';
+import '../big_fish_mascot.dart';
 import 'rf_buttons.dart';
 import 'rf_tokens.dart';
 
@@ -199,6 +200,7 @@ class RfEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
+    final bool fish = s.flavor == V4Flavor.fish;
     return Center(
       child: Padding(
         padding: EdgeInsets.symmetric(
@@ -208,16 +210,26 @@ class RfEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              width: compact ? 44 : 56,
-              height: compact ? 44 : 56,
-              decoration: BoxDecoration(
-                gradient: RfGlass.tileGradient(s, 3),
-                borderRadius: BorderRadius.circular(RfRadius.tile + 4),
+            // 大肥鱼主题：空态换成探头小肥鱼（compact 换鲸鱼小标志），
+            // 别的主题保留原来的图标块。空态本来就是留白，不放更大图不挤内容。
+            if (fish)
+              ExcludeSemantics(
+                child: BigFishArtImage(
+                  asset: compact ? BigFishArt.whaleMark : BigFishArt.peek,
+                  height: compact ? 24 : 62,
+                ),
+              )
+            else
+              Container(
+                width: compact ? 44 : 56,
+                height: compact ? 44 : 56,
+                decoration: BoxDecoration(
+                  gradient: RfGlass.tileGradient(s, 3),
+                  borderRadius: BorderRadius.circular(RfRadius.tile + 4),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: compact ? 20 : 24, color: s.inkSoft),
               ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: compact ? 20 : 24, color: s.inkSoft),
-            ),
             const SizedBox(height: RfGap.sm),
             Text(
               title,
@@ -252,20 +264,29 @@ class RfLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
+    final bool fish = s.flavor == V4Flavor.fish;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.2,
-                valueColor: AlwaysStoppedAnimation<Color>(s.accent),
+            if (fish)
+              ExcludeSemantics(
+                child: BigFishArtImage(
+                  asset: BigFishArt.think,
+                  height: 46,
+                ),
+              )
+            else
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  valueColor: AlwaysStoppedAnimation<Color>(s.accent),
+                ),
               ),
-            ),
             const SizedBox(height: RfGap.sm),
             Text(label, style: RfType.meta(s)),
           ],

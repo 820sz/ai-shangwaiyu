@@ -9,6 +9,7 @@ import '../../services/learner_model_store.dart';
 import '../../services/output_composer.dart';
 import '../../services/output_draft.dart';
 import '../../widgets/app_page_route.dart';
+import '../../widgets/big_fish_mascot.dart';
 import '../../widgets/rf/rf.dart';
 import '../review/review_screen.dart';
 import '../writing/write_review_screen.dart';
@@ -286,7 +287,13 @@ class _OutputHomeScreenState extends State<OutputHomeScreen> {
         RfSectionTitle(
           index: '01',
           title: '系统练习',
-          action: const RfTag(label: 'i+0 → i+3'),
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const BigFishSectionPeek(height: 32),
+              const RfTag(label: 'i+0 → i+3'),
+            ],
+          ),
         ),
         if (_loading)
           const RfCard(child: RfLoading(label: '正在读取练习进度…'))

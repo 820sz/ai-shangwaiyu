@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import '../../../services/material_daily.dart';
 import '../../../services/material_need.dart';
 import '../../../services/material_taxonomy.dart';
+import '../../../widgets/big_fish_mascot.dart';
 import '../../../widgets/rf/rf.dart';
 import 'material_hub_daily.dart';
 import 'material_hub_sections.dart';
@@ -136,6 +137,7 @@ class MaterialHubHomeView extends StatelessWidget {
                 RfSectionTitle(
                   index: '02',
                   title: '按方向找',
+                  action: const BigFishSectionPeek(height: 34),
                   padding: const EdgeInsets.only(top: RfGap.lg, bottom: RfGap.xs),
                 ),
                 MaterialDirectionGrid(onOpenDirection: onOpenDirection),

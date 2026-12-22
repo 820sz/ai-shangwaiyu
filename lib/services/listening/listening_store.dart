@@ -21,6 +21,11 @@ class ListeningProgress {
     required this.updatedAt,
     this.audioUrl = '',
     this.finished = false,
+    this.link = '',
+    this.summary = '',
+    this.published,
+    this.imageUrl,
+    this.author,
   });
 
   final String episodeId;
@@ -34,10 +39,22 @@ class ListeningProgress {
 
   final bool finished;
 
+  /// v2.42：继续听拿公开稿需要 link；顺带存整集元信息，不再只存播放所需字段。
+  final String link;
+  final String summary;
+  final String? published;
+  final String? imageUrl;
+  final String? author;
+
   Map<String, Object?> toMap() => <String, Object?>{
         'title': title,
         'sourceId': sourceId,
         'audioUrl': audioUrl,
+        'link': link,
+        'summary': summary,
+        if (published != null) 'published': published,
+        if (imageUrl != null) 'imageUrl': imageUrl,
+        if (author != null) 'author': author,
         'positionSec': position.inSeconds,
         'finished': finished,
         'updatedAt': updatedAt.toIso8601String(),
@@ -51,6 +68,11 @@ class ListeningProgress {
       sourceId: sourceId,
       title: title,
       audioUrl: audioUrl,
+      link: link,
+      summary: summary,
+      published: published,
+      imageUrl: imageUrl,
+      author: author,
     );
   }
 
@@ -65,6 +87,11 @@ class ListeningProgress {
       audioUrl: (raw['audioUrl'] ?? '').toString(),
       position: Duration(seconds: positionSec),
       finished: raw['finished'] == true,
+      link: (raw['link'] ?? '').toString(),
+      summary: (raw['summary'] ?? '').toString(),
+      published: raw['published']?.toString(),
+      imageUrl: raw['imageUrl']?.toString(),
+      author: raw['author']?.toString(),
       updatedAt:
           DateTime.tryParse((raw['updatedAt'] ?? '').toString()) ?? DateTime(2026),
     );
@@ -109,10 +136,11 @@ class ListeningStore {
     final Map<String, Object?> all = _allProgress();
     final Object? raw = all[episodeId];
     if (raw is! Map) return null;
-    return ListeningProgress.fromMap(
+    final ListeningProgress? p = ListeningProgress.fromMap(
       episodeId,
       raw.cast<Object?, Object?>(),
     );
+    return p == null ? null : _hydrateFromSaved(p);
   }
 
   /// 记住"听到哪了"。播放中节流调用(界面每 5s 一次就够)。
@@ -124,14 +152,20 @@ class ListeningStore {
     final Box<dynamic>? box = _box;
     if (box == null) return;
     final Map<String, Object?> all = _allProgress();
-    all[episode.id] = <String, Object?>{
-      'title': episode.title,
-      'sourceId': episode.sourceId,
-      'audioUrl': episode.audioUrl,
-      'positionSec': position.inSeconds,
-      'finished': finished,
-      'updatedAt': DateTime.now().toIso8601String(),
-    };
+    all[episode.id] = ListeningProgress(
+      episodeId: episode.id,
+      title: episode.title,
+      sourceId: episode.sourceId,
+      position: position,
+      updatedAt: DateTime.now(),
+      audioUrl: episode.audioUrl,
+      finished: finished,
+      link: episode.link,
+      summary: episode.summary,
+      published: episode.published,
+      imageUrl: episode.imageUrl,
+      author: episode.author,
+    ).toMap();
     await box.put(keyProgress, all);
   }
 
@@ -149,12 +183,54 @@ class ListeningStore {
     for (final MapEntry<String, Object?> e in _allProgress().entries) {
       final Object? raw = e.value;
       if (raw is! Map) continue;
-      final ListeningProgress? p =
+      final ListeningProgress? rawP =
           ListeningProgress.fromMap(e.key, raw.cast<Object?, Object?>());
+      final ListeningProgress? p = rawP == null ? null : _hydrateFromSaved(rawP);
       if (p == null || p.finished) continue;
       if (best == null || p.updatedAt.isAfter(best.updatedAt)) best = p;
     }
     return best;
+  }
+
+  /// 老进度没有 link/summary（v2.41 及以前）：收藏里有同一集时补全，保护「继续听」
+  /// 进入播放页后能正常找公开文稿；新写入的进度本来就有全字段。
+  static ListeningProgress _hydrateFromSaved(ListeningProgress p) {
+    if (p.link.trim().isNotEmpty) return p;
+    for (final ListeningEpisode e in saved()) {
+      if (e.id != p.episodeId) continue;
+      return ListeningProgress(
+        episodeId: p.episodeId,
+        title: p.title.trim().isEmpty ? e.title : p.title,
+        sourceId: p.sourceId.trim().isEmpty ? e.sourceId : p.sourceId,
+        position: p.position,
+        updatedAt: p.updatedAt,
+        audioUrl: p.audioUrl.trim().isEmpty ? e.audioUrl : p.audioUrl,
+        finished: p.finished,
+        link: e.link,
+        summary: p.summary.trim().isEmpty ? e.summary : p.summary,
+        published: p.published ?? e.published,
+        imageUrl: p.imageUrl ?? e.imageUrl,
+        author: p.author ?? e.author,
+      );
+    }
+    return p;
+  }
+
+  /// 影子材料 `(source, source_id='sourceId:episodeId')` → 该集听力进度。
+  /// 阅读器音频条用它在打开时续到「上次听到的位置」。
+  static ListeningProgress? progressForMaterialSourceId(String? materialSourceId) {
+    final String target = (materialSourceId ?? '').trim();
+    if (target.isEmpty) return null;
+    for (final MapEntry<String, Object?> e in _allProgress().entries) {
+      final Object? raw = e.value;
+      if (raw is! Map) continue;
+      final ListeningProgress? p =
+          ListeningProgress.fromMap(e.key, raw.cast<Object?, Object?>());
+      if (p == null) continue;
+      if ('${p.sourceId.trim()}:${p.episodeId.trim()}' != target) continue;
+      return _hydrateFromSaved(p);
+    }
+    return null;
   }
 
   /// 听过的集数(本周/累计都从这一份算)

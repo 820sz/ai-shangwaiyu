@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../config/v4_theme.dart';
 import '../services/splash_settings.dart';
 import '../widgets/splash_graphics.dart';
 
@@ -105,6 +106,7 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final bool bigFish = V4Skin.of(context).flavor == V4Flavor.fish;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
       child: _done
@@ -123,6 +125,7 @@ class _SplashScreenState extends State<SplashScreen>
                     t: _ctrl.value * 1.5,
                     dark: dark,
                     tagline: _tagline,
+                    bigFish: bigFish,
                   ),
                 ),
               ),

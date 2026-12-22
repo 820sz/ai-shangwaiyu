@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../config/big_fish_copy.dart';
 import '../../config/constants.dart';
 import '../../config/design_tokens.dart';
+import '../../config/v4_theme.dart';
 import '../../services/api_endpoint.dart';
 import '../../services/database.dart';
 import '../../services/doubao_api.dart';
@@ -613,6 +615,7 @@ $evidence''';
   }
 
   Widget _buildIntro(ThemeData theme, Color muted) {
+    final bool fish = V4Skin.of(context).flavor == V4Flavor.fish;
     return Card(
       color: theme.colorScheme.primary.withAlpha(10),
       child: Padding(
@@ -624,7 +627,10 @@ $evidence''';
               children: [
                 aiAvatar(radius: 14, modelName: _model, context: context),
                 const SizedBox(width: 8),
-                Text('助理知道你现在的全部学习数据',
+                Text(
+                    fish
+                        ? BigFishCopy.tutorIntro
+                        : '助理知道你现在的全部学习数据',
                     style: theme.textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.w600)),
               ],

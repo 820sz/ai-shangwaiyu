@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'config/theme.dart';
+import 'config/v4_theme.dart';
 import 'services/theme_controller.dart';
 import 'services/update_service.dart';
 import 'widgets/bottom_nav.dart';
@@ -89,25 +90,36 @@ class _ReadFlowAppState extends State<ReadFlowApp>
   @override
   Widget build(BuildContext context) {
     // 主题切换要重建整棵 MaterialApp(theme/darkTheme/themeMode 都是它的入参),
-    // 所以这里监听 ValueNotifier 而不是用 Builder 局部刷新
+    // 所以这里同时监听「深浅模式」与「主题风格」两个 ValueNotifier,而不是局部刷新。
+    // 主题风格与深浅模式正交:大肥鱼也能跟随系统在浅色/深色两套 token 间切换。
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: ThemeController.mode,
-      builder: (context, themeMode, _) => MaterialApp(
-        title: 'AI上外语',
-        debugShowCheckedModeBanner: false,
-        navigatorKey: appNavigatorKey,
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: themeMode,
-        // v2.5(M3):开屏动画(logo 渐显 + 文案渐显)包在主界面外面,
-        // 动画结束或用户点一下即进入;分页切换等仍走原来的路由
-        home: SplashScreen(
-          // v2.28.0：首次启动「关于」开屏公告（只弹一次；组件内部用 Hive 标记，
-          // 首帧后检查，不影响开屏动画与启动速度）。
-          child: AboutNoticeGate(
-            child: _RootShell(
-              currentTab: _currentTab,
-              onTabChanged: (tab) => setState(() => _currentTab = tab),
+      builder: (context, themeMode, _) => ValueListenableBuilder<V4Flavor>(
+        valueListenable: ThemeController.flavor,
+        builder: (context, flavor, _) => MaterialApp(
+          title: 'AI上外语',
+          debugShowCheckedModeBanner: false,
+          navigatorKey: appNavigatorKey,
+          // 默认果冻仍与 AppTheme.lightTheme/darkTheme 等价;大肥鱼按 flavor 换整套。
+          theme: AppTheme.forFlavor(
+            flavor: flavor,
+            brightness: Brightness.light,
+          ),
+          darkTheme: AppTheme.forFlavor(
+            flavor: flavor,
+            brightness: Brightness.dark,
+          ),
+          themeMode: themeMode,
+          // v2.5(M3):开屏动画(logo 渐显 + 文案渐显)包在主界面外面,
+          // 动画结束或用户点一下即进入;分页切换等仍走原来的路由
+          home: SplashScreen(
+            // v2.28.0：首次启动「关于」开屏公告（只弹一次；组件内部用 Hive 标记，
+            // 首帧后检查，不影响开屏动画与启动速度）。
+            child: AboutNoticeGate(
+              child: _RootShell(
+                currentTab: _currentTab,
+                onTabChanged: (tab) => setState(() => _currentTab = tab),
+              ),
             ),
           ),
         ),

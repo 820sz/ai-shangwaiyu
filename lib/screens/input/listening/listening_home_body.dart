@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../config/v4_theme.dart';
+import '../../../widgets/big_fish_mascot.dart';
 import '../../../services/listening/listening_catalog.dart';
 import '../../../services/listening/listening_probe.dart';
 import '../../../services/listening/listening_reachability.dart';
@@ -27,6 +28,7 @@ import '../../../services/listening/listening_store.dart';
 import '../../../widgets/rf/rf.dart';
 import 'listening_episode_row.dart';
 import 'listening_player_screen.dart';
+import 'listening_read_button.dart';
 import 'listening_source_sheet.dart';
 
 /// 频道页的难度筛选(按源难度档,不是单集:源才有稳定难度口径)
@@ -293,7 +295,11 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
           ),
           const SizedBox(height: RfGap.xs),
         ],
-        const RfSectionTitle(index: '01', title: '选一个源'),
+        const RfSectionTitle(
+          index: '01',
+          title: '选一个源',
+          action: BigFishSectionPeek(height: 34),
+        ),
         // 搜索 + 刷新:一行工具栏;刷新是"绕过缓存重新拉 + 重新探测"
         RfCard(
           padding: const EdgeInsets.fromLTRB(RfGap.md, RfGap.xs, RfGap.xs, RfGap.xs),
@@ -577,32 +583,46 @@ class _ListeningHomeBodyState extends State<ListeningHomeBody> {
       title: '收藏的集',
       body: (BuildContext ctx) => Column(
         children: <Widget>[
-          for (int i = 0; i < _savedList.length; i++)
-            ListeningEpisodeRow(
-              episode: _savedList[i],
-              subtitle: ListeningSources.byId(_savedList[i].sourceId)?.label ??
-                  '我的订阅',
-              tintIndex: i % 4,
-              trailing: ListeningBadDomains.contains(_savedList[i].audioUrl)
-                  ? const RfTag(label: '可能打不开', tintIndex: 0)
-                  : null,
-              onTap: () {
-                final ListeningSource src =
-                    ListeningSources.byId(_savedList[i].sourceId) ??
-                        const ListeningSource(
-                          id: '',
-                          label: '我的订阅',
-                          feedUrl: '',
-                          description: '',
-                          license: '',
-                        );
-                Navigator.of(ctx).pop();
-                _openPlayer(src, <ListeningEpisode>[_savedList[i]], 0);
-              },
-              last: i == _savedList.length - 1,
-            ),
+          for (int i = 0; i < _savedList.length; i++) _savedRow(ctx, i),
         ],
       ),
+    );
+  }
+
+  /// 收藏弹层的一行：点行听播放页，点「读稿」进阅读器（v2.42）。
+  /// 每行都有读稿入口；没有稿时由按钮提示并「去播放页」。
+  Widget _savedRow(BuildContext sheetCtx, int i) {
+    final ListeningEpisode ep = _savedList[i];
+    final ListeningSource src = ListeningSources.byId(ep.sourceId) ??
+        const ListeningSource(
+          id: '',
+          label: '我的订阅',
+          feedUrl: '',
+          description: '',
+          license: '',
+        );
+    final String label = ListeningSources.byId(ep.sourceId)?.label ?? '我的订阅';
+    final String subtitle = ListeningBadDomains.contains(ep.audioUrl)
+        ? '$label · 可能打不开'
+        : label;
+    return ListeningEpisodeRow(
+      episode: ep,
+      subtitle: subtitle,
+      tintIndex: i % 4,
+      trailing: ListeningReadButton(
+        key: listeningReadButtonKey(ep.id),
+        episode: ep,
+        sourceLabel: src.label,
+        onNeedPlayer: () {
+          Navigator.of(sheetCtx).pop();
+          _openPlayer(src, <ListeningEpisode>[ep], 0);
+        },
+      ),
+      onTap: () {
+        Navigator.of(sheetCtx).pop();
+        _openPlayer(src, <ListeningEpisode>[ep], 0);
+      },
+      last: i == _savedList.length - 1,
     );
   }
 

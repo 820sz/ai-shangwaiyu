@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../config/big_fish_copy.dart';
+import '../config/v4_theme.dart';
 import '../services/splash_settings.dart';
+import 'big_fish_mascot.dart';
+import 'big_fish_motifs.dart';
 
 /// 退出确认的**字幕式底部弹层**(v2.5,M3 用户要求)。
 ///
@@ -31,6 +35,10 @@ class ExitPrompt {
     final result = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
+      // 大肥鱼主题的趴睡插画比旧图标高：允许弹层按内容撑高 + 可滚动，
+      // 小屏/横屏也不溢出；旧果冻主题的内容高度不变，仍在底部。
+      isScrollControlled: true,
+      useSafeArea: true,
       // 弹层自己带动画:滑入 + 内容错峰淡入
       transitionAnimationController: AnimationController(
         vsync: Navigator.of(context),
@@ -79,7 +87,8 @@ class _ExitSheetState extends State<_ExitSheet>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    return Padding(
+    final bool fish = V4Skin.of(context).flavor == V4Flavor.fish;
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(12),
       child: Card(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -88,25 +97,49 @@ class _ExitSheetState extends State<_ExitSheet>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              FadeTransition(
-                opacity: _fade(0),
-                child: Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withAlpha(24),
-                    shape: BoxShape.circle,
+              if (fish)
+                FadeTransition(
+                  opacity: _fade(0),
+                  child: ExcludeSemantics(
+                    child: BigFishArtImage(
+                      key: const ValueKey<String>('bigfish-exit-sleep'),
+                      asset: BigFishArt.exitSleep,
+                      height: 150,
+                    ),
                   ),
-                  child: Icon(Icons.nightlight_outlined,
-                      size: 24, color: theme.colorScheme.primary),
+                )
+              else
+                FadeTransition(
+                  opacity: _fade(0),
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary.withAlpha(24),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.nightlight_outlined,
+                        size: 24, color: theme.colorScheme.primary),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
+              if (fish) ...<Widget>[
+                const SizedBox(height: 4),
+                FadeTransition(
+                  opacity: _fade(0.08),
+                  child: const BigFishWaveDivider(
+                    width: 88,
+                    height: 11,
+                    opacity: 0.52,
+                  ),
+                ),
+                const SizedBox(height: 2),
+              ] else
+                const SizedBox(height: 14),
               // 字幕一:留下
               FadeTransition(
                 opacity: _fade(0.15),
                 child: Text(
-                  SplashSettings.exitStay,
+                  fish ? BigFishCopy.exitTitle : SplashSettings.exitStay,
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w600),
                 ),
@@ -131,7 +164,9 @@ class _ExitSheetState extends State<_ExitSheet>
                       // 退出 App(不杀进程,交给系统)
                       SystemNavigator.pop();
                     },
-                    child: Text(SplashSettings.exitLeave),
+                    child: Text(
+                      fish ? BigFishCopy.exitLeave : SplashSettings.exitLeave,
+                    ),
                   ),
                 ),
               ),

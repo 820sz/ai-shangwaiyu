@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'big_fish_splash.dart';
+
 /// 开屏视觉件(v2.29.0,2026-11-07)。
 ///
 /// 用户原话:「现在素白背景,我想改成你软件内置那个琉璃玻璃,然后 logo 和开屏动画
@@ -190,16 +192,28 @@ class SplashKineticA extends StatelessWidget {
   /// 低端机降级:背景不用大半径模糊
   final bool plainBackdrop;
 
+  /// 大肥鱼主题专属开屏（v2.43）。默认 false = 原品牌开屏，其他主题一点都不变。
+  final bool bigFish;
+
   const SplashKineticA({
     super.key,
     required this.t,
     required this.dark,
     required this.tagline,
     this.plainBackdrop = false,
+    this.bigFish = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (bigFish) {
+      return BigFishSplash(
+        t: t,
+        dark: dark,
+        tagline: tagline,
+        plainBackdrop: plainBackdrop,
+      );
+    }
     // 2026-12-12 用户拍板：定稿「墨线语 + 对话气泡 + 红花瓣」标，白底（深色主题反白）。
     // 动效只做三件事：标淡入上浮 → 字标 → 文案；不再有玻璃/光斑/引号汇合。
     final markT = _ease(_seg(t, 0.04, 0.52));

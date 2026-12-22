@@ -20,6 +20,7 @@ import '../../services/translation_diagnostics.dart';
 import '../../services/update_service.dart';
 import '../../services/widget_service.dart';
 import '../../utils/crash_logger.dart';
+import '../../widgets/big_fish_mascot.dart';
 import '../../widgets/profile_name_card.dart';
 import '../../widgets/rf/rf.dart';
 import '../../widgets/update_dialog.dart';
@@ -186,7 +187,11 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
             ProfileNameCard(vocabCount: stats.totalVocab),
 
             // ── 01 数据 ──
-            const RfSectionTitle(index: '01', title: '数据'),
+            const RfSectionTitle(
+              index: '01',
+              title: '数据',
+              action: BigFishSectionPeek(height: 34),
+            ),
             _group(<Widget>[
               RfListRow(
                 icon: Icons.insights_rounded,

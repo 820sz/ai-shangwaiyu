@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../config/constants.dart';
 import '../../config/design_tokens.dart';
 import '../../config/theme.dart';
+import '../../config/v4_theme.dart';
 import '../../services/splash_settings.dart';
 import '../../services/theme_controller.dart';
 import '../../widgets/app_ui.dart';
 import '../../widgets/design_kit.dart';
 import '../../widgets/rf/rf.dart';
+import '../../widgets/theme_flavor_picker.dart';
 import '../../widgets/voice_settings_section.dart';
 
 /// 外观设置(v2.2 深色模式)。
@@ -65,16 +67,29 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
               ),
             ),
 
-            // ── 02 预览 ──
-            const AppSectionHeader(indexLabel: '02', title: '预览'),
+            // ── 02 主题风格（与 01 的深浅模式正交）──
+            const AppSectionHeader(indexLabel: '02', title: '主题风格'),
+            ValueListenableBuilder<V4Flavor>(
+              valueListenable: ThemeController.flavor,
+              builder: (context, flavor, _) => ThemeFlavorPicker(
+                value: flavor,
+                onChanged: (V4Flavor next) {
+                  ThemeController.setFlavor(next);
+                },
+              ),
+            ),
+
+            // ── 03 预览：卡片/按钮/文字都从 Theme + V4Skin 取色，
+            // 选完主题风格后这里会立刻用新皮肤重画（无需退出页面）──
+            const AppSectionHeader(indexLabel: '03', title: '预览'),
             const _ThemePreview(),
 
-            // ── 03 开屏文案 ──
-            const AppSectionHeader(indexLabel: '03', title: '开屏文案'),
+            // ── 04 开屏文案 ──
+            const AppSectionHeader(indexLabel: '04', title: '开屏文案'),
             const _SplashTaglineCard(),
 
-            // ── 04 语音与发音（v2.33：朗读引擎 / 口音 / 慢速 / 语音识别）──
-            const AppSectionHeader(indexLabel: '04', title: '语音与发音'),
+            // ── 05 语音与发音（v2.33：朗读引擎 / 口音 / 慢速 / 语音识别）──
+            const AppSectionHeader(indexLabel: '05', title: '语音与发音'),
             const VoiceSettingsSection(),
 
           ],

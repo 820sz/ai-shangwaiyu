@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../config/v4_theme.dart';
+import 'big_fish_mascot.dart';
 import 'reader_progress.dart';
 import 'rf/rf.dart';
 
@@ -77,7 +78,7 @@ class _ReaderToolDockState extends State<ReaderToolDock> {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
-    return Padding(
+    final Widget dock = Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + widget.bottomInset),
       child: GestureDetector(
         key: const ValueKey<String>('reader-tool-dock'),
@@ -146,6 +147,28 @@ class _ReaderToolDockState extends State<ReaderToolDock> {
           ),
         ),
       ),
+    );
+    if (!isBigFishTheme(context)) return dock;
+    // 鱼主题：阅读时也在工具坞上沿趴一只探头小肥鱼，像在旁边一起看/监督。
+    // 只趴在坞的顶边上（不挡工具按钮），装饰、不接点击。
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        dock,
+        Positioned(
+          right: 22,
+          top: -34,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: BigFishArtImage(
+                key: const ValueKey<String>('bigfish-reader-dock-peek'),
+                asset: BigFishArt.peek,
+                height: 46,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

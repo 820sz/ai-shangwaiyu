@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../config/design_tokens.dart';
 import '../config/v4_theme.dart';
+import 'big_fish_companion.dart';
 
 /// 底部导航。v3 起四栏文案为:**输入 / 输出 / 我的 / 助理** ——
 /// 顺序沿用 v2.2 用户真机实测后的调整:学习助理(原「导师」)从最左挪到最右,
@@ -31,65 +32,85 @@ class ReadFlowBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = V4Skin.of(context);
+    final bool fish = skin.flavor == V4Flavor.fish;
     return SafeArea(
       top: false,
       child: Padding(
+        // 鱼主题：胶囊上方在底栏内部留 28px 给小监工探头；body 自然缩到
+        // 底栏之上，所以既不会盖内容，也不会挤掉四个 tab 的点击区域。
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: skin.glass,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: skin.dark
-                      ? skin.hairline
-                      : Colors.white.withValues(alpha: 0.9),
-                  width: 1,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(height: fish ? 28 : 0),
+                ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  height: 64,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: skin.glass,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: skin.dark
+                          ? skin.hairline
+                          : Colors.white.withValues(alpha: 0.9),
+                      width: 1,
+                    ),
+                    boxShadow: skin.heroShadow,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      _NavItem(
+                        icon: Icons.auto_stories_outlined,
+                        activeIcon: Icons.auto_stories_rounded,
+                        // v3(B0-5):从"材料"改回"输入"—— 四个 tab 收敛成语言学习的
+                        // **输入 / 输出**闭环(输入=读/听与收词,输出=说/写与练习)。
+                        label: '输入',
+                        isActive: currentTab == ReadFlowTab.input,
+                        onTap: () => _select(context, ReadFlowTab.input),
+                      ),
+                      _NavItem(
+                        icon: Icons.assignment_outlined,
+                        activeIcon: Icons.assignment_rounded,
+                        label: '输出',
+                        isActive: currentTab == ReadFlowTab.output,
+                        onTap: () => _select(context, ReadFlowTab.output),
+                      ),
+                      _NavItem(
+                        icon: Icons.person_outline,
+                        activeIcon: Icons.person_rounded,
+                        label: '我的',
+                        isActive: currentTab == ReadFlowTab.profile,
+                        onTap: () => _select(context, ReadFlowTab.profile),
+                      ),
+                      _NavItem(
+                        icon: Icons.assistant_outlined,
+                        activeIcon: Icons.assistant_rounded,
+                        // "学习助理" → "助理":底栏宽度有限,四个字会挤。
+                        label: '助理',
+                        isActive: currentTab == ReadFlowTab.tutor,
+                        onTap: () => _select(context, ReadFlowTab.tutor),
+                      ),
+                    ],
+                  ),
                 ),
-                boxShadow: skin.heroShadow,
               ),
-              child: Row(
-                children: <Widget>[
-                  _NavItem(
-                    icon: Icons.auto_stories_outlined,
-                    activeIcon: Icons.auto_stories_rounded,
-                    // v3(B0-5):从"材料"改回"输入"—— 四个 tab 收敛成语言学习的
-                    // **输入 / 输出**闭环(输入=读/听与收词,输出=说/写与练习)。
-                    label: '输入',
-                    isActive: currentTab == ReadFlowTab.input,
-                    onTap: () => _select(context, ReadFlowTab.input),
-                  ),
-                  _NavItem(
-                    icon: Icons.assignment_outlined,
-                    activeIcon: Icons.assignment_rounded,
-                    label: '输出',
-                    isActive: currentTab == ReadFlowTab.output,
-                    onTap: () => _select(context, ReadFlowTab.output),
-                  ),
-                  _NavItem(
-                    icon: Icons.person_outline,
-                    activeIcon: Icons.person_rounded,
-                    label: '我的',
-                    isActive: currentTab == ReadFlowTab.profile,
-                    onTap: () => _select(context, ReadFlowTab.profile),
-                  ),
-                  _NavItem(
-                    icon: Icons.assistant_outlined,
-                    activeIcon: Icons.assistant_rounded,
-                    // "学习助理" → "助理":底栏宽度有限,四个字会挤。
-                    label: '助理',
-                    isActive: currentTab == ReadFlowTab.tutor,
-                    onTap: () => _select(context, ReadFlowTab.tutor),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ),
+            if (fish)
+              const Positioned(
+                right: 16,
+                top: 0,
+                child: BigFishCompanion(),
+              ),
+          ],
         ),
       ),
     );

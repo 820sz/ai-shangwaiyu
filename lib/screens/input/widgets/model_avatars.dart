@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../config/theme.dart';
+import '../../../config/v4_theme.dart';
+import '../../../widgets/big_fish_mascot.dart';
 
 /// 用户头像:主色圆 + 人形图标
 Widget userAvatar({required BuildContext context, double radius = 16}) {
@@ -28,6 +30,36 @@ Widget aiAvatar({
       ? AppTheme.dangerColor(context)
       : AppTheme.readableOn(context, _colorFor(name));
   final double size = radius * 2;
+
+  // 大肥鱼主题：AI 对话/追问的助手头像换成软萌版大肥鱼小脸（v2.43）。
+  // 模型名仍显示在气泡/选择器里；设置里选模型仍用厂商 logo，不混淆型号。
+  if (!error && V4Skin.of(context).flavor == V4Flavor.fish) {
+    final V4Skin skin = V4Skin.of(context);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: skin.surface,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: skin.accent.withValues(alpha: 0.35),
+          width: 0.8,
+        ),
+      ),
+      child: ClipOval(
+        child: Image.asset(
+          BigFishArt.avatar.assetPath,
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          excludeFromSemantics: true,
+          errorBuilder: (context, err, stack) =>
+              _avatarFallback(radius, color, name),
+        ),
+      ),
+    );
+  }
 
   // 错误状态：红底 + 错误图标
   if (error) {

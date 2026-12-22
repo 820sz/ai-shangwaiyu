@@ -18,7 +18,15 @@ class AudioPlayerBar extends StatefulWidget {
   /// 标题(如节目名),用于显示
   final String? title;
 
-  const AudioPlayerBar({super.key, required this.url, this.title});
+  /// 打开时先跳到「上次听到的位置」（v2.42 听力稿阅读器续播；普通材料默认 0）。
+  final Duration initialPosition;
+
+  const AudioPlayerBar({
+    super.key,
+    required this.url,
+    this.title,
+    this.initialPosition = Duration.zero,
+  });
 
   @override
   State<AudioPlayerBar> createState() => _AudioPlayerBarState();
@@ -80,6 +88,16 @@ class _AudioPlayerBarState extends State<AudioPlayerBar> {
     });
     try {
       await _audio.load(widget.url);
+      final Duration start = widget.initialPosition;
+      if (start.inMilliseconds > 0) {
+        try {
+          await _audio.seek(start);
+          if (mounted) _position = start;
+        } catch (e) {
+          // 续播定位失败不该拦播放：退回从头播，用户仍能手动 ±15s。
+          debugPrint('ReadFlow 音频续播定位失败(从头播): $e');
+        }
+      }
       if (mounted) setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;

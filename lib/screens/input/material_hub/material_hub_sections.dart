@@ -9,8 +9,10 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../config/big_fish_copy.dart';
 import '../../../config/v4_theme.dart';
 import '../../../services/material_taxonomy.dart';
+import '../../../widgets/big_fish_mascot.dart';
 import '../../../widgets/rf/rf.dart';
 
 /// 「找材料」整行入口：自由搜 / 描述需求 / 按学习情况找。
@@ -22,7 +24,8 @@ class MaterialFindRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final V4Skin s = V4Skin.of(context);
-    return RfCard(
+    final bool fish = s.flavor == V4Flavor.fish;
+    final Widget card = RfCard(
       radius: 22,
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
       onTap: onTap,
@@ -58,6 +61,38 @@ class MaterialFindRow extends StatelessWidget {
           Icon(Icons.chevron_right_rounded, size: 18, color: s.inkFaint),
         ],
       ),
+    );
+    if (!fish) return card;
+
+    // 大肥鱼主题：找材料卡的上沿坐一只「监工鱼」，配一句短气泡。
+    // 只在主题里多留 86px 呼吸位，不遮住标题/副标/箭头，也不拦截点击。
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        Padding(padding: const EdgeInsets.only(top: 86), child: card),
+        Positioned(
+          right: 34,
+          top: 2,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: BigFishArtImage(
+                key: const ValueKey<String>('bigfish-material-find-sit'),
+                asset: BigFishArt.sit,
+                height: 116,
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 116,
+          top: 16,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: BigFishSpeech(text: BigFishCopy.materialCenterBubble),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

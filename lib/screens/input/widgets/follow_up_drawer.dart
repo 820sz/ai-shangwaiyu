@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import '../../../config/big_fish_copy.dart';
 import '../../../config/constants.dart';
 import '../../../config/theme.dart';
 import '../../../config/v4_theme.dart';
@@ -703,9 +704,12 @@ class _FollowUpSheet extends StatelessWidget {
               valueListenable: controller.messages,
               builder: (ctx, msgs, child) {
                 if (msgs.isEmpty) {
+                  final bool fish =
+                      V4Skin.of(ctx).flavor == V4Flavor.fish;
                   return Center(
                     child: Text(
-                      controller.emptyHint,
+                      fish ? BigFishCopy.followUpEmpty : controller.emptyHint,
+                      textAlign: TextAlign.center,
                       // P2-31:次要文字对比度不足 → 用主题的次要文字色(深浅色都达 AA)
                       style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
                     ),

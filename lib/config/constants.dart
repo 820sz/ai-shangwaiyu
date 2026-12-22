@@ -200,6 +200,14 @@ class AppConstants {
     'dark': '深色',
   };
 
+  /// 主题风格(v2.42 大肥鱼):与深浅模式正交。'jelly' | 'fish',默认明亮果冻。
+  /// 只认这两个 id;缺失/脏数据/读失败一律回退 jelly(见 ThemeController)。
+  static const String keyThemeFlavor = 'theme_flavor';
+  static const Map<String, String> themeFlavorOptions = {
+    'jelly': '明亮果冻',
+    'fish': '大肥鱼',
+  };
+
   /// 开屏文案(v2.5,M3):用户可自定义;空串 = 用默认「让语言,回归本质」
   static const String keySplashTagline = 'splash_tagline';
 

@@ -38,6 +38,7 @@ class ReaderConsoleData {
     required this.pickedCount,
     required this.finished,
     required this.onShelf,
+    this.showShelf = true,
     required this.fontLabel,
     required this.modelLabel,
     required this.hasRichForms,
@@ -71,6 +72,9 @@ class ReaderConsoleData {
   final int pickedCount;
   final bool finished;
   final bool onShelf;
+
+  /// 书架入口（v2.42）：听力稿影子材料不进材料库/书架 → 传 false 隐藏星标。
+  final bool showShelf;
 
   /// 「18 号 · 标准」
   final String fontLabel;
@@ -127,17 +131,18 @@ class ReaderConsoleSheet extends StatelessWidget {
                 RfTag(label: '已收 ${data.pickedCount} 词', tintIndex: 1),
                 const SizedBox(width: 6),
               ],
-              RfHeaderAction(
-                key: const ValueKey<String>('reader-console-shelf'),
-                icon: data.onShelf
-                    ? Icons.collections_bookmark_rounded
-                    : Icons.collections_bookmark_outlined,
-                tooltip: data.onShelf ? '已在书架上(点一下移出)' : '加入书架',
-                size: 20,
-                dimension: 32,
-                color: data.onShelf ? s.accent : s.inkSoft,
-                onTap: () => _closeThen(context, data.onToggleShelf),
-              ),
+              if (data.showShelf)
+                RfHeaderAction(
+                  key: const ValueKey<String>('reader-console-shelf'),
+                  icon: data.onShelf
+                      ? Icons.collections_bookmark_rounded
+                      : Icons.collections_bookmark_outlined,
+                  tooltip: data.onShelf ? '已在书架上(点一下移出)' : '加入书架',
+                  size: 20,
+                  dimension: 32,
+                  color: data.onShelf ? s.accent : s.inkSoft,
+                  onTap: () => _closeThen(context, data.onToggleShelf),
+                ),
               RfHeaderAction(
                 key: const ValueKey<String>('reader-console-close'),
                 icon: Icons.keyboard_arrow_down_rounded,

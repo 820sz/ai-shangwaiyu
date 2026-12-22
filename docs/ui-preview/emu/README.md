@@ -25,6 +25,32 @@
 | `07-find-material-hub-unclear.jpg` | 找材料入口：两个小卡、标题截断「按我的情…」、标签/统计/底部解释堆叠 |
 | `08-free-write-slop-hint.jpg` | 自由写 slop：「没有字数要求，写一句也行」「手写稿/截图也行…」 |
 
+## `v242/` · v2.42.0 大肥鱼主题（2026-12-23，1080×2400）
+
+同代码 x64 debug 包 + 生产页面；模拟机里在「外观 → 主题风格」切到大肥鱼（浅色「海盐奶油」），深色页见 `01-appearance-fish-dark.png`（系统深色时）。逐张 `read_image` 看过。**12 张**：
+
+| 文件 | 内容 |
+|---|---|
+| `01-appearance-fish-dark.png` | 外观页：大肥鱼选中 + 鲸鱼小标志 + 主题色样（深色「深海夜航」） |
+| `02-appearance-fish-light.png` | 外观页浅色「海盐奶油」：主题风格 / 预览 / 深色页头尾巴水印 |
+| `03-profile-fish-light.png` | 我的：分区标题「01 数据」旁顶一只 + 底栏上沿常驻小监工（不遮内容） |
+| `04-assistant-fish-light.png` | 助理首页：底栏上沿小监工 + 主题页底浪花/尾鳍 |
+| `05-output-fish-light.png` | 输出首页：「01 系统练习」旁顶一只 + 小监工 |
+| `06-input-fish-light.png` | 输入首页：无在读材料的新副标「挑一篇开始读,本鱼帮你记进度~」+「今天读什么」旁顶一只 + 小监工 |
+| `07-material-center-fish-light.png` | 材料中心（已加载）：找材料卡上沿「监工鱼」+ 鲸鱼标志气泡；「02 按方向找」旁顶一只；尾鳍水印/浪花 |
+| `08-material-center-loading-fish-light.png` | 材料中心加载态：今日精读卡里托腮思考的小肥鱼 + 小思考泡（替换加载圈） |
+| `09-reader-fish-light-top.png` | 阅读器加载完成：正文/顶栏/工具坞正常；工具坞上沿趴一只探头小肥鱼 |
+| `10-reader-fish-light-end.png` | 阅读器文末：书堆旁合上书的小肥鱼 +「读到这儿啦，本鱼也合上书~」+ 小浪花 |
+| `11-exit-fish-light.png` | 退出弹层：冬装鲸鱼帽趴睡 + 浪花 +「辛苦啦用户~ / 本鱼先睡啦~」 |
+| `12-assistant-chat-fish-light.png` | 与 AI 聊聊：AI 头像换成软萌大肥鱼 +「本鱼知道你现在的全部学习数据~」 |
+
+说明：
+- 这一轮用真实 DeepSeek Key 在模拟机里生成过一次「这一集讲什么」的中文导读（成功），验证了文本 Key 链路；**测试后已 `pm clear` 清掉 App 数据（含 Key）并关机**。Key 未进入代码、文档或截图。
+- 试的 NPR Life Kit 单集（"How to survive (and thrive) this holiday season"）公开文稿没有拿到，所以模拟机没截到「读稿」按钮；读稿的有稿/无稿/更新/隔离/音频续播/离线快照由 **18 项读稿测试**覆盖（`test/listening_reader_*`），真机有 Key 请再实点一集有稿的收藏。
+- 深色：模拟机实截了外观页；其余深色图见 `docs/ui-preview/real/v243-bigfish-{splash,exit}-dark.png` / `v242-theme-appearance-fish-dark.png`（同代码渲染）。
+- 旧 `v243/` 是加常驻小监工/分区探头之前的中间版，已删除；最终以本目录为准。
+- 截图里部分旧内容（NPR 文章来源页尾的 `Facebook / Flipboard / Email`）是来源页抓取文本的历史行为，不是主题元素。
+
 ## `v241/` · v2.41 修复后模拟机实截（1080×2400）
 
 | 文件 | 验证的问题 |
